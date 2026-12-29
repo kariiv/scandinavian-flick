@@ -182,8 +182,8 @@ fn afloat(pool: f64, speed: f64, surf: usize) -> f64 {
     if pool <= FILM {
         return 1.0;
     }
-    let most = if surf == 6 { 0.62 } else { 0.42 };
-    1.0 - most * smooth(FILM, 0.022, pool) * smooth(13.0, 32.0, speed)
+    let (most, from) = if surf == 6 { (0.5, 17.0) } else { (0.42, 13.0) };
+    1.0 - most * smooth(FILM, 0.022, pool) * smooth(from, 32.0, speed)
 }
 
 /// Rotation matrix whose columns are the car's left, up and forward axes.
@@ -380,6 +380,8 @@ pub struct Vehicle {
     good: Good,
     pub restored: u32,
     tyre_grip: [f64; 8],
+    /// Tyres for asphalt: they give most at a small angle, so the steering keeps closer to it.
+    slick: bool,
     wear_rate: f64,
     pub puncture_rate: f64,
     pub wear: [f64; 4],
@@ -587,6 +589,7 @@ impl Vehicle {
             good: Good::default(),
             restored: 0,
             tyre_grip: [1.0; 8],
+            slick: false,
             wear_rate: 1.0,
             puncture_rate: 1.0,
             wear: z,
@@ -627,6 +630,7 @@ impl Vehicle {
 
     pub fn set_tyre(&mut self, t: &TyreSet) {
         self.tyre_grip = t.grip;
+        self.slick = t.course == "tarmac";
         self.rain = t.wet;
         self.wear_rate = t.wear;
         self.puncture_rate = t.puncture;
@@ -917,6 +921,10 @@ impl Vehicle {
         self.rnd = self.rnd.wrapping_mul(1103515245).wrapping_add(12345) & 2147483647;
         self.rnd as f64 / 2147483647.0
     }
+    /// Friction under each tyre.
+    pub fn grip(&self) -> [f64; 4] {
+        self.mu
+    }
 
     pub fn step(&mut self, stage: &Stage, t: f64, input: Option<&Input>) {
         if t.is_nan() || t <= 0.0 {
@@ -1114,9 +1122,9 @@ impl Vehicle {
             }
             let sf = self.surf_w[0] as usize;
             let mu = self.feel[0].map_or(self.s_mu[sf], |f| f.mu);
-            let most = car.wheelbase * mu * G * 1.15 / f64::max(o * o, 1.0)
+            let most = car.wheelbase * mu * G * if self.slick { 1.0 } else { 1.15 } / f64::max(o * o, 1.0)
                 + atan(MODEL.model[sf].py) * if analog { 1.1 } else { 0.95 };
-            let reach = j + (j.min(most) - j) * clamp01(0.35 + 0.65 * help);
+            let reach = j + (j.min(most) - j) * if self.slick { 0.94 + 0.06 * clamp01(help) } else { clamp01(0.35 + 0.65 * help) };
             let counter = car.steer.counter * if analog { 0.48 + 0.24 * help } else { 0.48 + 0.52 * help };
             let s = self.k_steer;
             if analog {
@@ -1341,6 +1349,10 @@ impl Vehicle {
                     if self.thr_e > 0.02 || w_in > idle * 0.7 { x * x * 0.9 } else { 0.0 },
                     lock * if we > idle * 0.55 { 1.0 } else { 0.0 },
                 );
+        }
+        // Who brakes without gas presses the clutch before the idling engine pushes the car on.
+        if auto && self.slick && self.thr_e < 0.02 {
+            clutch *= 1.0 - clamp01(y * 3.0) * ease((en.idle * 1.9 / RPM - w_in) / (en.idle * 0.5 / RPM));
         }
         clutch *= 1.0 - g;
         let k = &self.effects;

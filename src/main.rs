@@ -107,7 +107,8 @@ struct Options {
 
 const HELP: &str = "scandinavian-flick [options]
 Without options the game opens with its menu. Those about the stage, car and camera go straight to the start.
-  --stage NAME             forest, snow, ouninpohja, lankamaa, vargasen, ransby, turini, braus, prangli, nouni
+  --stage NAME             forest, snow, ouninpohja, lankamaa, vargasen, ransby, turini, braus, prangli, nouni,
+                           postitee, kintsli, polgaste, tabernas, rambla
   --reverse                drive it the other way
   --car halden|vesper|tarn
   --light evening|clear|cloudy|mist|rain|night   weather; night is snowfall, evening and clear are a clear sky

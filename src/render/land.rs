@@ -274,7 +274,7 @@ pub struct RoadVertex {
     pub road: [f32; 3],
     /// Asphalt, ice, the ford, and depth of a puddle.
     pub kind: [u8; 4],
-    /// Turf in the middle, stones on the left and right.
+    /// Turf in the middle, stones on the left and right; black asphalt, all of it with painted lines.
     pub soil: [u8; 4],
 }
 
@@ -302,12 +302,19 @@ pub fn road(t: &Stage, from: usize, to: usize, step: usize, rows: (&[f64], &[f64
             let d = if x < 0 { -p[-x as usize] } else { p[x as usize] };
             let (px, pz) = (t.x[g] as f64 - t.tz[g] as f64 * d, t.z[g] as f64 + t.tx[g] as f64 * d);
             let y = height(g as f64, d, px, pz) - if x.unsigned_abs() as usize == j - 1 { 0.3 } else { 0.0 };
+            // Asphalt of a road that is crossed reaches into this one.
+            let (cross, black) = t.crossing(px, pz);
+            let paint = f32::max(t.lines[g], if black { 0.6 * cross as f32 } else { 0.0 });
             v.push(RoadVertex {
                 p: [px as f32, y as f32, pz as f32],
                 n: [0.0, 1.0, 0.0],
-                road: [g as f32, d as f32, hw as f32],
-                kind: [(t.tar[g] * 255.0) as u8, (t.ice[g] * 255.0) as u8, (t.wet[g] * 255.0) as u8, (t.pool(g as f64, d) / DEEPEST * 255.0) as u8],
-                soil: t.soil.road.get(g).map_or([0; 4], |r| [r[0], r[1], r[2], 0]),
+                // The surface of a bridge reaches its rails.
+                road: [g as f32, d as f32, (hw + if t.on_bridge(g as f64) { 0.6 } else { 0.0 }) as f32],
+                kind: [(t.tar[g].max(cross as f32) * 255.0) as u8, (t.ice[g] * 255.0) as u8, (t.wet[g] * 255.0) as u8, (t.pool(g as f64, d) / DEEPEST * 255.0) as u8],
+                soil: {
+                    let r = t.soil.road.get(g).map_or([0; 3], |r| *r);
+                    [r[0], r[1], r[2], (paint * 255.0) as u8]
+                },
             });
             if it > 0 && f > 0 {
                 let (p, l) = ((it * lt + f) as u32, lt as u32);
@@ -372,6 +379,20 @@ pub fn water(t: &Stage) -> (Vec<[f32; 4]>, Vec<u32>) {
                 v.push([(x + a) as f32, y as f32, (z + b) as f32, 1.0]);
             }
             ix.extend([e, e + 2, e + 1, e + 1, e + 2, e + 3]);
+        }
+    }
+    for b in &t.bridges {
+        for l in -21..=21i32 {
+            let q = l as f64 * 4.0;
+            for (i, p) in [-1.0, -0.7, -0.35, 0.0, 0.35, 0.7, 1.0].iter().enumerate() {
+                let p = p * b.half - b.bend(q);
+                let (x, z) = (b.x + b.tx * p - b.tz * q, b.z + b.tz * p + b.tx * q);
+                v.push([x as f32, b.water as f32, z as f32, (b.water - t.terr(x, z)) as f32]);
+                if l > -21 && i > 0 {
+                    let a = v.len() as u32 - 1;
+                    ix.extend([a, a - 1, a - 7, a - 1, a - 8, a - 7]);
+                }
+            }
         }
     }
     const ROW: [f64; 18] = [

@@ -195,6 +195,8 @@ struct Build<'a> {
     q: &'a wgpu::Queue,
     lay: &'a Layouts,
     white: wgpu::TextureView,
+    /// No moss in a desert.
+    dry: bool,
     /// Shown on the display in the car.
     dash: Option<&'a wgpu::TextureView>,
     v: Vec<Vertex>,
@@ -338,7 +340,7 @@ impl Build<'_> {
                 trans = if under { 0.7 } else if x.name.contains("birch") { 0.8 } else { 0.5 };
                 extra = if under || snow { 0.3 } else { 1.0 };
             } else if k == COVER {
-                extra = if snow { 1.0 } else if x.name == "rock_moss" { 1.2 } else { 0.65 };
+                extra = if snow { 1.0 } else if self.dry { -1.0 } else if x.name == "rock_moss" { 1.2 } else { 0.65 };
             }
             let glow: f32 = if x.name == "screen" || x.name == "prop_screen" { 0.9 } else { 0.0 };
             let u: [[f32; 4]; 3] = [
@@ -416,7 +418,7 @@ impl World {
     ) -> World {
         let snow = s.is_snow();
         let white = tex::upload(dev, q, &[vec![tex::Img { w: 1, h: 1, data: vec![255; 4] }]], false, false);
-        let mut b = Build { dev, q, lay, white, dash, v: vec![], i: vec![], mats: vec![], skin: None };
+        let mut b = Build { dev, q, lay, white, dry: s.desert(), dash, v: vec![], i: vec![], mats: vec![], skin: None };
 
         let names = s.trees.names;
         let mut files: Vec<String> = vec![];
@@ -470,12 +472,15 @@ impl World {
         let cover = |n: &str| if n.starts_with("leaf") { LEAF } else { COVER };
         let (mu, mr, mw) =
             (b.materials(&mut under, cover, snow), b.materials(&mut rocks, cover, snow), b.materials(&mut wood, cover, snow));
+        let mut bushes = super::homes::bushes(s.desert());
+        let mb = b.materials(&mut bushes, |_| PROP, snow);
         let plant_mesh = plants::KINDS
             .iter()
             .map(|n| {
                 b.node(&under, n, mu)
                     .or_else(|| b.node(&rocks, n, mr))
                     .or_else(|| b.node(&wood, n, mw))
+                    .or_else(|| b.node(&bushes, n, mb))
                     .unwrap_or_else(|| panic!("plant model {n}"))
             })
             .collect();
@@ -707,7 +712,7 @@ impl World {
     fn dress(&mut self, dev: &wgpu::Device, q: &wgpu::Queue, lay: &Layouts, d: Dressed, night: bool, dash: Option<&wgpu::TextureView>) -> (Body, Option<Skin>) {
         let white = tex::upload(dev, q, &[vec![tex::Img { w: 1, h: 1, data: vec![255; 4] }]], false, false);
         let mats = std::mem::take(&mut self.mats);
-        let mut b = Build { dev, q, lay, white, dash, v: vec![], i: vec![], mats, skin: None };
+        let mut b = Build { dev, q, lay, white, dry: false, dash, v: vec![], i: vec![], mats, skin: None };
         let car = d.build(&mut b, night);
         self.mats = b.mats;
         car

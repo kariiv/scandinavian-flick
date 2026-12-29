@@ -237,6 +237,7 @@ pub struct Renderer {
     sh: [[f32; 4]; 9],
     map: [f32; 4],
     snow: bool,
+    land: light::Land,
     water_y: f32,
     pub world: World,
     dash: Option<Dash>,
@@ -447,7 +448,7 @@ impl Renderer {
             (p.join().unwrap(), c)
         });
         let chain = tex::mips(img, false);
-        let sh = light::ambient(&cond, &chain, scale, snow);
+        let sh = light::ambient(&cond, &chain, scale, light::Land::of(s));
         let t_sky = tex::upload(&d, &q, &[chain], false, false);
         let t_canopy = tex::raw(&d, &q, [cn[0], cn[1], 1], HDR, bytemuck::cast_slice(&cd));
         let t_noise = tex::upload(&d, &q, &[land::noise_tex()], false, false);
@@ -557,11 +558,13 @@ impl Renderer {
             &d,
             &[(10, arr), (11, arr), (12, D2), (13, image(wgpu::TextureViewDimension::D2, false)), (14, UNI), (16, D2), (17, D2)],
         );
-        let (id, look) = if snow { ("snow", SNOW_LOOK) } else { ("forest", FOREST_LOOK) };
+        let (id, look) = if snow { ("snow", SNOW_LOOK) } else if s.desert() { ("forest", DESERT_LOOK) } else { ("forest", FOREST_LOOK) };
+        // The desert is made of the same pictures in other places.
+        let from: &[usize] = if s.desert() { &DESERT_FROM } else { &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
         let set = |k: &str, srgb: bool| {
             let layers: Vec<_> = std::thread::scope(|sc| {
                 let j: Vec<_> = (0..look.len())
-                    .map(|i| sc.spawn(move || tex::mips(tex::load(format!("assets/ground/{id}_{i}_{k}.webp")), srgb)))
+                    .map(|i| sc.spawn(move || tex::mips(tex::load(format!("assets/ground/{id}_{}_{k}.webp", from[i])), srgb)))
                     .collect();
                 j.into_iter().map(|j| j.join().unwrap()).collect()
             });
@@ -681,8 +684,8 @@ impl Renderer {
             make_pipes: {
                 let (d, lay) = (d.clone(), lay.clone());
                 let (p, f) = ([&post_layout, &lens_layout, &haze_layout].map(Clone::clone), [&fx_layout, &fx_small].map(Clone::clone));
-                let mixed = !s.soil.map.is_empty();
-                Box::new(move |samples| pipelines(&d, out, &l0, &ls, &lay, &lg, p.each_ref(), f.each_ref(), samples, mixed))
+                let (mixed, dry) = (!s.soil.map.is_empty(), s.desert());
+                Box::new(move |samples| pipelines(&d, out, &l0, &ls, &lay, &lg, p.each_ref(), f.each_ref(), samples, mixed, dry))
             },
             two: [HDR, DEPTH].iter().all(|f| {
                 d.features().contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
@@ -692,6 +695,7 @@ impl Renderer {
             sh,
             map: [(-s.size[0] / 2.0) as f32, (-s.size[1] / 2.0) as f32, 1.0 / (cn[0] as f32 * 5.0), 1.0 / (cn[1] as f32 * 5.0)],
             snow,
+            land: light::Land::of(s),
             water_y: s.water as f32,
             world,
             dash,
@@ -1200,7 +1204,7 @@ impl Renderer {
             centre2: v4(v.pos, 1.0),
             push: v4(car, !self.tread.is_empty() as u8 as f32),
             disc: a4(c.disc(), self.water_y),
-            ground: a4(c.ground(self.snow), self.snow as u8 as f32),
+            ground: a4(c.ground(self.land), self.snow as u8 as f32),
             lamps,
             rear: if shot.car.is_some() { self.world.car.rear } else { [[0.0; 4]; 3] },
             sh: self.sh,
@@ -1565,6 +1569,21 @@ const FOREST_LOOK: &[[f32; 5]] = &[
     [1.0, 1.0, 1.0, 3.6, 0.6],
     [0.66, 0.72, 0.78, 3.8, 0.72],
 ];
+/// Sand where grass grows elsewhere, stones and dry earth instead of the floor of a forest.
+const DESERT_FROM: [usize; 11] = [0, 1, 8, 1, 10, 5, 6, 8, 8, 9, 10];
+const DESERT_LOOK: &[[f32; 5]] = &[
+    [1.42, 1.26, 1.08, 2.6, 0.97],
+    [1.36, 1.22, 1.04, 2.9, 0.97],
+    [0.92, 0.88, 0.80, 3.4, 0.97],
+    [1.22, 1.06, 0.88, 3.1, 0.97],
+    [1.05, 0.98, 0.88, 4.1, 0.95],
+    [1.5, 1.24, 0.98, 4.6, 0.95],
+    [0.62, 0.61, 0.6, 3.4, 0.92],
+    [0.82, 0.79, 0.72, 2.8, 0.95],
+    [0.96, 0.92, 0.84, 3.1, 0.96],
+    [1.0, 1.0, 1.0, 3.6, 0.7],
+    [1.1, 0.98, 0.86, 3.8, 0.9],
+];
 const SNOW_LOOK: &[[f32; 5]] = &[
     [1.98, 1.9, 1.68, 3.0, 0.62],
     [1.84, 1.74, 1.54, 2.8, 0.72],
@@ -1586,9 +1605,11 @@ fn pipelines(
     lf: [&wgpu::BindGroupLayout; 2],
     samples: u32,
     mixed: bool,
+    dry: bool,
 ) -> Pipes {
     // Stages without mixed ground do not pay for it.
     let own = include_str!("scene.wgsl").replace("const MIXED = false;", if mixed { "const MIXED = true;" } else { "const MIXED = false;" });
+    let own = if dry { own.replace("const DRY = false;", "const DRY = true;") } else { own };
     let scene = shader(d, wgpu::ShaderModuleDescriptor { label: Some("scene.wgsl"), source: wgpu::ShaderSource::Wgsl(own.into()) });
     let post = shader(d, wgpu::include_wgsl!("post.wgsl"));
     let shared = include_str!("scene.wgsl").split("// ==== end").next().unwrap();

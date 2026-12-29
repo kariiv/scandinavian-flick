@@ -4,8 +4,21 @@ Small and large things that could make the rally feel better. Nothing here is pr
 
 ## Next
 
-1. **Models for Monte Carlo**, the last country without its own.
-2. **A car with rear-wheel drive.**
+1. **A car with rear-wheel drive.**
+2. **A rally in Spain**, and the new Estonian stages in the rally of Estonia.
+3. **Bridges and painted lines on the older stages**, where the map has them.
+
+## Roads
+
+- Done: stages that turn from road to road at real crossings (Kintsli, Põlgaste, Las Ramblas), with a clean edge where the ground changes.
+- Done: narrow roads and widths that change along the stage.
+- Done: bridges over water with rails, on Kintsli and Põlgaste. Still open: bridges on the older stages (Turini and Braus have many on the map), and roads that cross over each other.
+- Done: black tarmac beside the old grey one, with painted lines in the middle and along both sides.
+
+## Desert
+
+- Done: Tabernas and Las Ramblas in Spain, with sand, stones, dry bushes, agaves, dead trunks, white houses and ruins.
+- Still open: palms, dry river beds as a road, heat haze, sand blown across the road.
 
 ## Sun and time of day
 
@@ -47,7 +60,7 @@ Done, but for what comes last in this list.
 - Done: Estonia, with farmhouses, old and ruined houses, barns, granaries, saunas, wells, firewood, greenhouses and bus stops. Still open there: windmills, churches, mailboxes.
 - Done: Finland, with red farms, post-war houses, large barns, lakeside saunas with jetties and boats, hay barns, bales, mailboxes, milk stands and flag poles.
 - Done: Sweden, in snow, with red cottages and farms, barns, stores on posts, lit windows, forest huts, hunting towers, fishing shelters on the ice, mailboxes and ploughed-up snow.
-- Monte Carlo: stone walls, chapels, tunnels, village streets, guard rails.
+- Done: Monte Carlo, with houses of stone and coloured plaster, shutters and tiled roofs, hotels, a chapel, barns, old forts, fountains, dry walls and a stone for each kilometre. Still open there: tunnels, village streets.
 - For all: hay bales, tractors, wrecked cars, power lines, road signs of the country.
 
 ## Cars

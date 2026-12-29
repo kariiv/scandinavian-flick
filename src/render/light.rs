@@ -225,15 +225,32 @@ impl Condition {
     pub fn haze(&self) -> f32 {
         self.haze
     }
-    pub fn ground(&self, snow: bool) -> [f32; 3] {
-        let g = if snow { [0.6, 0.66, 0.75] } else { [0.07, 0.075, 0.045] };
+    pub fn ground(&self, land: Land) -> [f32; 3] {
+        let g = match land {
+            Land::Snow => [0.6, 0.66, 0.75],
+            Land::Green => [0.07, 0.075, 0.045],
+            Land::Sand => [0.24, 0.185, 0.125],
+        };
         g.map(|v| v * self.level.clamp(0.012, 2.0))
+    }
+}
+
+/// What lies all around and throws light back.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Land {
+    Green,
+    Snow,
+    Sand,
+}
+impl Land {
+    pub fn of(s: &crate::stage::Stage) -> Land {
+        if s.is_snow() { Land::Snow } else if s.desert() { Land::Sand } else { Land::Green }
     }
 }
 
 /// Second-order spherical harmonics of the light arriving from the sky and
 /// ground, already convolved to average radiance over the hemisphere.
-pub fn ambient(c: &Condition, chain: &[Img], scale: f32, snow: bool) -> [[f32; 4]; 9] {
+pub fn ambient(c: &Condition, chain: &[Img], scale: f32, land: Land) -> [[f32; 4]; 9] {
     let blur = &chain[chain.len().saturating_sub(6)];
     let tex = |i: &Img, d: Vec3| {
         let u = (d.z.atan2(d.x) * 0.15915494 + 0.5).rem_euclid(1.0);
@@ -244,7 +261,7 @@ pub fn ambient(c: &Condition, chain: &[Img], scale: f32, snow: bool) -> [[f32; 4
         Vec3::from_array(std::array::from_fn(|c| (i.data[k + c] as f32 / 255.0).powf(2.4))) * scale
     };
     let sun = c.sun_dir();
-    let ground = Vec3::from(c.ground(snow));
+    let ground = Vec3::from(c.ground(land));
     let mut sh = [Vec3::ZERO; 9];
     const N: usize = 4096;
     for i in 0..N {

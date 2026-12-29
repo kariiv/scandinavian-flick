@@ -158,7 +158,13 @@ impl Clip {
 
     /// Drives it again. Tells every event, with the car and the seconds on the clock. Also says after
     /// how many seconds it became another drive, if it did.
-    pub fn drive(&self, stage: &Stage, mut on: impl FnMut(&Vehicle, &Event, f64)) -> (Tape, Option<f64>) {
+    pub fn drive(&self, stage: &Stage, on: impl FnMut(&Vehicle, &Event, f64)) -> (Tape, Option<f64>) {
+        self.drive_with(stage, on, |_, _, _, _| {})
+    }
+    /// The same, and shows the car after every step with the seconds and the metre.
+    pub fn drive_with(
+        &self, stage: &Stage, mut on: impl FnMut(&Vehicle, &Event, f64), mut each: impl FnMut(&Vehicle, &Input, f64, f64),
+    ) -> (Tape, Option<f64>) {
         stage.stand();
         let mut v = self.start.car(stage);
         let mut t = Tape::default();
@@ -187,6 +193,7 @@ impl Clip {
                 on(&v, &e, t.clock(n));
             }
             s = stage.project(v.pos[0], v.pos[2], Some(s)).0;
+            each(&v, &b.input, t.clock(n), s);
         }
         (t, off)
     }

@@ -836,11 +836,11 @@ mod tests {
         assert_eq!((m.page, m.front()), (Page::Select, Some(front::Front::Covered)));
         // Countries, one after another; the invented stages come last.
         let mut seen = vec![];
-        for _ in 0..5 {
+        for _ in 0..6 {
             assert_eq!(m.key(Key::Right, &mut d), Some(Act::Changed));
             seen.push(d.plan.place().country.as_str());
         }
-        assert_eq!(seen, ["Estonia", "Finland", "France", "Sweden", "Other"]);
+        assert_eq!(seen, ["Estonia", "Finland", "France", "Spain", "Sweden", "Other"]);
         assert_eq!(d.plan.stage, "forest");
         // Stages stay within the country.
         m.key(Key::Down, &mut d);

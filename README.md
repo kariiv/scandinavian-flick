@@ -1,6 +1,6 @@
 # Scandinavian Flick
 
-A rally game in Rust: five rallies against fourteen rivals, eleven stages (nine on real roads), three cars, damage, a co-driver, ghosts, replays, a photo mode and multiplayer.
+A rally game in Rust: five rallies against fourteen rivals, fifteen stages (thirteen on real roads), three cars, damage, a co-driver, ghosts, replays, a photo mode and multiplayer.
 It draws with [wgpu](https://wgpu.rs) and is a native program; no browser is involved.
 
 | System | State |
@@ -163,7 +163,7 @@ If nothing is found in the local network, allow the game in the firewall: Window
 ## Real roads
 
 **Real**, from open data: the line of the road, the hills, lakes, fields and forests, where buildings stand and how large they are, and the public roads that cross or leave the stage.
-**Made up**, because the data does not have it: the width of the road, most jumps, ice, single trees, walls and rails, how the buildings look, and what closes the crossings: barriers, bales and parked cars.
+**Made up**, because the data does not have it: the width of the road (on stages that turn from road to road it follows how important each one is), streams under bridges, dead trees, most jumps, ice, single trees, walls and rails, how the buildings look, and what closes the crossings: barriers, bales and parked cars.
 Side roads are kept for up to 300 m; where two arms fork within a few metres only the larger one is there.
 Tight hairpins are opened up a little so that the cars get round, and the lines are smoothed.
 The stages lie on roads known from rallies or typical of the country; start and finish are not those of a real event.
@@ -209,9 +209,17 @@ The game does not need this; the finished files are in `data/roads`.
 | F11 | Full screen |
 | P or Esc | Pause |
 
+**From road to road:** Kintsli, Põlgaste and Las Ramblas turn off at real crossings, between gravel, narrow lanes, grey asphalt and black tarmac with painted lines. `turns` in `tools/roads.py` writes into the road file what each part is: width, surface, lines and bridges. Kintsli and Põlgaste each cross a bridge.
+
+**Desert:** Tabernas and Las Ramblas lie in the dry south-east of Spain: sand and stones, dry bushes, agaves and dead trunks. `desert` in `src/stage/roads.rs` turns this on for a stage.
+
 **Mixed ground:** on the real roads every spot is a mixture of kinds: sand on dry rises, mud in hollows and beside lakes, clay in the fields, grass in the middle of the road, stones where cars cut corners or side roads join, bare patches in worn snow. The same mixture sets the look, the grip, the dust, the dirt on the car and the sound. The two made-up stages keep the ground of the original. `src/stage/soil.rs` lays it out, and `cargo run --release --example ground nouni` prints what a road is made of.
 
 **Weather:** clear, cloudy, mist, rain and snowfall, chosen under **Conditions**. Each stage offers those that suit it (`data/courses.json`). The weather and the start time are chosen separately, and neither changes the other.
+
+**Asphalt:** these tyres grip best at a small angle, so with keys or a stick the steering stops close to it, and a corner taken with the key held down is not a slide. The handbrake still starts one, with either gearbox. Black marks stay only where a tyre really slides (over 4 m/s), so not from rolling, turning or braking with ABS. Ice on the passes is pale all over, exactly where it is slippery. `tests/asphalt.rs` holds all this, `cargo run --release --example asphalt` compares the hard and soft tyres with the earlier ones, and `cargo run --release --example grip FILE.replay 1` prints what the tyres did in a saved drive, second by second.
+
+**Kinds of road:** the map of a stage tells how many percent of it are gravel, asphalt, tarmac with lines, snow or ice (`ground` in `src/map.rs`).
 
 **Rain:** on gravel and asphalt. Asphalt loses about a quarter of its grip and gravel a tenth; soft tyres cope best, hard ones worst (`rain` in `data/tyres.json`, the ground in `TyreSet::on`). The computer drives to suit, and rivals have their own times for the wet. One stage each in Finland, Monte Carlo and Estonia is wet. Puddles lie in the ruts, at the edges and in hollows (`src/stage/pools.rs`). The car, the computer and the picture use the same depths: a wheel in a puddle is held back and pulls the car to that side, and at speed the tyres ride up on the water. After a change to grip or puddles, `FLICK_RAIN=1` before the command in `tools/times.py` measures those times again.
 
@@ -235,7 +243,7 @@ cargo run --release -- --stage snow --car vesper --camera cockpit
 
 | Option | Values |
 | --- | --- |
-| `--stage` | `forest`, `snow`, `ouninpohja`, `lankamaa`, `vargasen`, `ransby`, `turini`, `braus`, `prangli`, `nouni`, `postitee` |
+| `--stage` | `forest`, `snow`, `ouninpohja`, `lankamaa`, `vargasen`, `ransby`, `turini`, `braus`, `prangli`, `nouni`, `postitee`, `kintsli`, `polgaste`, `tabernas`, `rambla` |
 | `--car` | `halden`, `vesper`, `tarn` |
 | `--light` | Weather: `evening` (clear), `cloudy`, `mist`, `rain` on gravel; `clear`, `cloudy`, `night` (snowfall) on snow; `clear`, `cloudy`, `mist`, `rain` on asphalt |
 | `--clock 21:30` | Time of day at the start; the sun stands where it really would |
@@ -315,5 +323,5 @@ without anything being wrong with the game.
 | `data` | Cars, tyres, stages and other numbers; packed and built into the program by `build.rs` |
 | `tests` | Tests and the recorded numbers they compare with |
 | `tools/roads.py`, `tools/times.py` | Make the real roads and the rivals' times |
-| `src/stage/homes.rs`, `src/stage/scatter/farms.rs`, `src/render/homes.rs` | Buildings of a country: their sizes and what can be hit; where they stand; their shapes and surfaces, made in code when a stage loads. So far Estonia, Finland and Sweden |
+| `src/stage/homes.rs`, `src/stage/scatter/farms.rs`, `src/render/homes.rs` | Buildings of a country: their sizes and what can be hit; where they stand; their shapes and surfaces, made in code when a stage loads. For all real roads |
 | The rest of `tools`, `reference`, `scandinavian-flick.html` | The original browser game and scripts that took data from it; needed for packing and its test, not to build or play |

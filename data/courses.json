@@ -155,6 +155,110 @@
    }
   }
  },
+ "kintsli": {
+  "id": "kintsli",
+  "name": "Kintsli",
+  "country": "Estonia",
+  "region": "Southern Estonia",
+  "surface": "Gravel",
+  "about": "From road to road between Otepää and Nõuni: gravel, narrow lanes and black main road, with a turn at every change.",
+  "length": 10365,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1180,
+    "temp": 19,
+    "sky": "Clear sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 1180,
+    "temp": 16,
+    "sky": "Grey sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Misty morning",
+    "clock": 430,
+    "temp": 11,
+    "sky": "Mist, damp gravel",
+    "night": 0,
+    "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 1180,
+    "temp": 12,
+    "sky": "Rain, wet gravel",
+    "night": 0,
+    "mist": 0.3
+   }
+  }
+ },
+ "polgaste": {
+  "id": "polgaste",
+  "name": "Põlgaste",
+  "country": "Estonia",
+  "region": "Southern Estonia",
+  "surface": "Gravel",
+  "about": "Fields and farm lanes near Kanepi: crossings, narrow gravel, a bridge and stretches of asphalt.",
+  "length": 10604,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1180,
+    "temp": 19,
+    "sky": "Clear sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 1180,
+    "temp": 16,
+    "sky": "Grey sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Misty morning",
+    "clock": 430,
+    "temp": 11,
+    "sky": "Mist, damp gravel",
+    "night": 0,
+    "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 1180,
+    "temp": 12,
+    "sky": "Rain, wet gravel",
+    "night": 0,
+    "mist": 0.3
+   }
+  }
+ },
  "ouninpohja": {
   "id": "ouninpohja",
   "name": "Ouninpohja",
@@ -378,6 +482,110 @@
     "sky": "Clear sky, dry road, ice in the shade",
     "night": 0,
     "mist": 0
+   }
+  }
+ },
+ "tabernas": {
+  "id": "tabernas",
+  "name": "Tabernas",
+  "country": "Spain",
+  "region": "Almería",
+  "surface": "Gravel",
+  "about": "The only desert of Europe: narrow gravel tracks that climb and twist between bare hills.",
+  "length": 11034,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1180,
+    "temp": 27,
+    "sky": "Clear sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 1180,
+    "temp": 22,
+    "sky": "Grey sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Misty morning",
+    "clock": 430,
+    "temp": 15,
+    "sky": "Mist, damp gravel",
+    "night": 0,
+    "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 1180,
+    "temp": 16,
+    "sky": "Rain, wet gravel",
+    "night": 0,
+    "mist": 0.3
+   }
+  }
+ },
+ "rambla": {
+  "id": "rambla",
+  "name": "Las Ramblas",
+  "country": "Spain",
+  "region": "Almería",
+  "surface": "Gravel",
+  "about": "Around the town of Tabernas: tracks, farm lanes and asphalt, with a turn at nearly every crossing.",
+  "length": 10388,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1180,
+    "temp": 27,
+    "sky": "Clear sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 1180,
+    "temp": 22,
+    "sky": "Grey sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Misty morning",
+    "clock": 430,
+    "temp": 15,
+    "sky": "Mist, damp gravel",
+    "night": 0,
+    "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 1180,
+    "temp": 16,
+    "sky": "Rain, wet gravel",
+    "night": 0,
+    "mist": 0.3
    }
   }
  },

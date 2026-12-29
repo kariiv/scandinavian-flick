@@ -22,6 +22,7 @@ impl Placer<'_> {
             let (u, v) = at(*p, *q);
             let g = self.s.ground(u, v);
             if self.road_dist(u, v) < self.hw(g.s.max(0.0) as usize) + gap
+                || g.s >= 0.0 && g.d.abs() < self.hw(g.s as usize) + 1.0
                 || self.s.on_side(u, v, 0.5)
                 || self.in_building(u, v, 0.3)
                 || self.s.terr(u, v) < self.s.water_at(u, v) + 0.4
@@ -56,7 +57,7 @@ impl Placer<'_> {
             (low, high) = (low.min(h), high.max(h));
         }
         let small = b < 1.6;
-        let y = if small { low + (high - low) * 0.4 } else { f64::min(high + 0.05, low + 1.3) };
+        let y = if small { low + (high - low) * 0.4 } else { f64::min(high + 0.05, low + if home.name.contains("_mc") || home.name.contains("_es") { 2.9 } else { 1.3 }) };
         self.prop(home.name, x, z, yaw, Opt { y: Some(y), ..Opt::default() });
         let n = (a / b).ceil().max(1.0);
         for i in 0..n as usize {
@@ -98,6 +99,73 @@ impl Placer<'_> {
         let (x, z) = self.at(g, d);
         let yaw = self.towards(self.station(g), x, z);
         self.build(home, x, z, yaw, gap)
+    }
+    /// A piece of dry wall at the foot of a slope, however steep.
+    fn dry_wall(&mut self, g: f64, side: f64) -> bool {
+        let i = self.station(g);
+        let d = side * (self.hw(i) + 2.6);
+        let (x, z) = self.at(g, d);
+        let b = self.s.ground(x, z);
+        if (b.d.abs() - d.abs()).abs() > 0.5 || (b.h - self.s.y[i] as f64).abs() > 1.6 || self.s.on_side(x, z, 2.0) {
+            return false;
+        }
+        self.build(homes::find("wall_mc_stone").unwrap(), x, z, self.towards(i, x, z), 1.2)
+    }
+    /// Rails along the decks of bridges.
+    pub(super) fn bridges(&mut self) {
+        for b in self.s.bridges.clone() {
+            let n = b.half.round() as i32 + 1;
+            for (i, side) in (0..n).flat_map(|i| [(i, 1.0), (i, -1.0)]) {
+                let along = (2 * i - n + 1) as f64;
+                let g = self.station(b.at as f64 + along);
+                let out = self.hw(g) + 0.52;
+                let (x, z) = self.at(g as f64, side * out);
+                let name = if along.abs() > b.half - 2.6 { "bridge_end" } else { "bridge_side" };
+                let yaw = atan2(-self.s.tz[g] as f64 * side, self.s.tx[g] as f64 * side);
+                let y = self.s.y[g] as f64 - self.s.bank[g] as f64 * side * out;
+                self.prop(homes::find(name).unwrap().name, x, z, yaw, Opt { y: Some(y), ..Opt::default() });
+            }
+            self.clear.push([b.x, b.z, b.half + 3.0]);
+        }
+    }
+    /// The few houses of the desert, and dead trees.
+    pub(super) fn spain(&mut self, d: &roads::Data) {
+        let (c, f) = (self.s.start_s, self.s.finish_s);
+        self.before = self.clear.len();
+        let mut rng = Rng::new(9900 + d.homes.len() as u32);
+        let mut order: Vec<usize> = (0..d.homes.len()).collect();
+        order.sort_by(|a, b| d.homes[*b].area.total_cmp(&d.homes[*a].area));
+        for o in order.iter().map(|i| &d.homes[*i]) {
+            let near = |s: usize| hypot2(o.x - self.s.x[s] as f64, o.z - self.s.z[s] as f64) < 46.0;
+            let r = [rng.next(), rng.next()];
+            if near(c) || near(f) {
+                continue;
+            }
+            let pick = |l: &[&'static str]| l[((r[0] * l.len() as f64) as usize).min(l.len() - 1)];
+            let name = match () {
+                _ if o.kind == roads::Use::Ruin || o.area > 40.0 && r[1] < 0.15 => "ruin_stone_es",
+                _ if o.area < 45.0 => "shed_es",
+                _ if o.area > 170.0 => pick(&["farmhouse_es", "farmhouse_es", "house_es_two"]),
+                _ => pick(&["house_es_white", "house_es_two", "house_es_white", "ruin_stone_es"]),
+            };
+            let yaw = self.front(o);
+            if self.beside(homes::find(name).unwrap(), o, yaw, 2.5).is_none() {
+                self.beside(homes::find("shed_es").unwrap(), o, yaw, 2.5);
+            }
+        }
+        let mut g = c as f64 + 60.0;
+        while g < f as f64 - 60.0 {
+            let r: [f64; 5] = std::array::from_fn(|_| rng.next());
+            let side = if r[0] < 0.5 { 1.0 } else { -1.0 };
+            let at = side * (self.hw(self.station(g)) + 3.0 + 24.0 * r[1] * r[1]);
+            let (x, z) = self.at(g, at);
+            let name = ["trunk_es_a", "trunk_es_b", "trunk_es_low"][(r[2] * 2.99) as usize];
+            let long = if name.ends_with("low") { 1.7 } else { 0.2 };
+            if self.standable(g, at) && self.road_dist(x, z) > self.hw(self.station(g)) + 1.2 + long {
+                self.build(homes::find(name).unwrap(), x, z, r[3] * 6.28, 1.0);
+            }
+            g += 22.0 + 50.0 * r[4];
+        }
     }
     /// The farms of Estonia, where the map has buildings.
     pub(super) fn estonia(&mut self, d: &roads::Data) {
@@ -437,6 +505,107 @@ impl Placer<'_> {
                 }
             }
             g += 24.0;
+        }
+    }
+
+    /// The mountains of the Monte Carlo rally: villages of stone and plaster, hotels at the pass, a chapel,
+    /// dry walls along the fields and a white stone for each kilometre.
+    pub(super) fn france(&mut self, d: &roads::Data) {
+        let (c, f) = (self.s.start_s, self.s.finish_s);
+        let (from, to) = (c as f64 + 80.0, f as f64 - 80.0);
+        let get = |n: &str| homes::find(n).unwrap();
+        self.before = self.clear.len();
+        let mut rng = Rng::new(9700 + d.homes.len() as u32);
+        let mut order: Vec<usize> = (0..d.homes.len()).collect();
+        order.sort_by(|a, b| d.homes[*b].area.total_cmp(&d.homes[*a].area));
+        // How many others stand around each.
+        let crowd = |o: &roads::Home| d.homes.iter().filter(|q| hypot2(q.x - o.x, q.z - o.z) < 70.0).count() - 1;
+        // The chapel: a small one near the road, as much alone as can be.
+        let chapel = (0..d.homes.len())
+            .filter(|i| {
+                let g = self.s.ground(d.homes[*i].x, d.homes[*i].z);
+                (24.0..100.0).contains(&d.homes[*i].area) && g.d.abs() < 45.0 && g.s > from && g.s < to
+            })
+            .min_by_key(|i| crowd(&d.homes[*i]));
+        let mut water: Vec<(f64, f64)> = vec![];
+        for i in order {
+            let o = &d.homes[i];
+            let near = |s: usize| hypot2(o.x - self.s.x[s] as f64, o.z - self.s.z[s] as f64) < 46.0;
+            let r = [rng.next(), rng.next(), rng.next()];
+            if near(c) || near(f) {
+                continue;
+            }
+            let many = crowd(o);
+            let pick = |l: &[&'static str]| l[((r[0] * l.len() as f64) as usize).min(l.len() - 1)];
+            let name = match () {
+                _ if Some(i) == chapel => "house_mc_chapel",
+                _ if o.area < 26.0 => "shed_mc_stone",
+                _ if o.area < 46.0 => pick(&["barn_mc_stone", "shed_mc_stone", "house_mc_small"]),
+                _ if o.area > 205.0 => pick(&["house_mc_hotel", "house_mc_hotel", "house_mc_ochre"]),
+                _ if many > 5 => pick(&["house_mc_tall", "house_mc_rose", "house_mc_ochre", "house_mc_stone", "house_mc_tall"]),
+                _ if o.area < 70.0 => pick(&["house_mc_small", "house_mc_stone", "barn_mc_stone"]),
+                _ => pick(&["house_mc_stone", "house_mc_ochre", "house_mc_rose", "house_mc_small"]),
+            };
+            let (yaw, home) = (self.front(o), get(name));
+            let Some((x, z)) = self.beside(home, o, yaw, 2.5) else {
+                // The roads are close to each other here: something smaller.
+                let _ = ["house_mc_small", "barn_mc_stone", "shed_mc_stone"]
+                    .iter()
+                    .filter(|n| get(n).half[0] < home.half[0])
+                    .any(|n| self.beside(get(n), o, yaw, 2.5).is_some());
+                continue;
+            };
+            if many > 2 && r[1] < 0.5 && !water.iter().any(|w| hypot2(w.0 - x, w.1 - z) < 160.0) {
+                let q = home.half[1] + 2.2;
+                let (x, z) = (x + q * sin(yaw), z + q * cos(yaw));
+                if self.build(get("fountain_mc"), x, z, yaw, 1.6) {
+                    water.push((x, z));
+                }
+            }
+        }
+        // Forts from before the war look down on the pass.
+        let mut fort = from + 300.0;
+        let mut g = from;
+        while g < to {
+            let r = [rng.next(), rng.next()];
+            let side = if r[0] < 0.5 { 1.0 } else { -1.0 };
+            let at = side * (self.hw(self.station(g)) + 7.0 + r[1] * 6.0);
+            if g > fort && self.standable(g, at) {
+                let (x, z) = self.at(g, at);
+                let yaw = self.towards(self.station(g), x, z);
+                if self.build(get("bunker_mc"), x, z, yaw, 3.0) {
+                    fort = g + 4200.0;
+                }
+            }
+            g += 40.0;
+        }
+        // Dry walls along the foot of the terraces.
+        let open = |x: f64, z: f64| d.cover(x, z) != roads::Cover::Forest;
+        for side in [1.0, -1.0] {
+            let mut g = from;
+            while g < to {
+                let hw = self.hw(self.station(g));
+                let (p, q) = (self.at(g, side * (hw + 3.0)), self.at(g, side * (hw + 9.0)));
+                // In the forest only where it is steep, left over from old fields.
+                let (often, rise) = if open(q.0, q.1) { (0.45, 0.5) } else { (0.12, 1.6) };
+                if rng.next() < often && self.s.terr(q.0, q.1) > self.s.terr(p.0, p.1) + rise {
+                    for _ in 0..8 + (rng.next() * 14.0) as usize {
+                        if g > to || !self.dry_wall(g, side) {
+                            break;
+                        }
+                        // Pieces lie end to end, closer on the inside of a bend.
+                        let (a, b) = (self.at(g, side * (hw + 2.5)), self.at(g + 1.0, side * (hw + 2.5)));
+                        g += 3.65 / clamp(hypot2(a.0 - b.0, a.1 - b.1), 0.6, 1.6);
+                        g = g.ceil();
+                    }
+                }
+                g += 30.0;
+            }
+        }
+        let mut g = c as f64 + 1000.0;
+        while g < to {
+            let _ = [0.0, 3.0, -3.0, 6.0].iter().any(|k| self.at_lane("km_stone_mc", g + k, 1.0, 1.0));
+            g += 1000.0;
         }
     }
 }

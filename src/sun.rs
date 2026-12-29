@@ -23,6 +23,10 @@ fn spot(course: &str) -> Spot {
         "prangli" => s(58.14, 26.77, 3.0, (7, 18)),
         "nouni" => s(58.12, 26.50, 3.0, (7, 18)),
         "postitee" => s(58.16, 26.87, 3.0, (7, 18)),
+        "kintsli" => s(58.12, 26.49, 3.0, (7, 18)),
+        "polgaste" => s(57.99, 26.90, 3.0, (7, 18)),
+        "tabernas" => s(37.03, -2.41, 2.0, (10, 10)),
+        "rambla" => s(37.06, -2.37, 2.0, (10, 10)),
         // The made-up ones: somewhere in Finland, and in the Alps.
         "snow" => s(45.8, 10.0, 1.0, (2, 5)),
         _ => s(62.0, 25.5, 3.0, (8, 1)),

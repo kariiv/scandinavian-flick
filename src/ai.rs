@@ -163,6 +163,8 @@ impl Driver {
         let wet = tyre.is_some_and(|t| t.wet);
         let grip = |z: usize| {
             SURFACES[z].mu * tyre.map_or(1.0, |t| t.grip[z]) * match z {
+                // Leaves something in hand on tyres that grip this well.
+                6 if tyre.is_some_and(|t| t.course == "tarmac") => 0.8,
                 6 => 0.87,
                 4 => 0.93,
                 _ => 1.0,

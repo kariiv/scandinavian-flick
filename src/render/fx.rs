@@ -720,7 +720,9 @@ impl Fx {
         let g = u.hypot(v).max(1e-6);
         (r.dx, r.dz) = (u / g, v / g);
         r.len = if r.on { r.len + f } else { 0.0 };
-        r.slide += (((slide - 1.2) / 7.0).clamp(0.0, 1.0) - r.slide) * 0.5;
+        // Rubber stays on asphalt only where a tyre really slides, not where it rolls, turns or brakes with ABS.
+        let (from, full) = if surf == 6 { (4.0, 9.0) } else { (1.2, 7.0) };
+        r.slide += (((slide - from) / full).clamp(0.0, 1.0) - r.slide) * 0.5;
         let (m, d) = (-r.dz, r.dx);
         let row: [Mark; ACROSS] = std::array::from_fn(|k| {
             let a = (k as f32 / (ACROSS - 1) as f32 * 2.0 - 1.0) * half * 1.9;

@@ -5,11 +5,13 @@ use glam::{EulerRot, Mat4, Quat, Vec3};
 use std::collections::HashMap;
 
 /// Model names; stones and wood come after the plants.
-pub const KINDS: [&str; 26] = [
+pub const KINDS: [&str; 29] = [
     "grass_green_a", "grass_green_b", "grass_dry_a", "grass_tall_a", "grass_tall_b", "fern_a", "fern_b",
     "bilberry_a", "bilberry_b", "heather_a", "heather_b", "juniper_a", "juniper_b", "fireweed_a", "daisy_a",
     "moss_a", "moss_b", "moss_c", "boulder_f_LOD2", "boulder_e_LOD1", "branch_a_LOD1", "branch_b_LOD1",
     "branch_c_LOD1", "log_a_LOD0", "log_b_LOD0", "stump_a_LOD0",
+    // Made in `homes`.
+    "bush_dry_a", "bush_dry_b", "agave",
 ];
 const GREEN_A: usize = 0;
 const GREEN_B: usize = 1;
@@ -34,6 +36,8 @@ const BRANCH: usize = 20;
 const LOG_A: usize = 23;
 const LOG_B: usize = 24;
 const STUMP: usize = 25;
+const BUSH: usize = 26;
+const AGAVE: usize = 28;
 
 /// The first plant that does not bend.
 pub const STIFF: usize = MOSS_A;
@@ -109,6 +113,7 @@ impl Plants {
 
     fn make(&self, t: &Stage, a: i32, b: i32) -> Square {
         let snow = t.is_snow();
+        let desert = t.desert();
         let mut rng = Rng::new((a.wrapping_mul(92821) ^ b.wrapping_mul(68917)) as u32);
         let (j, z) = (a as f64 * SIZE, b as f64 * SIZE);
         let field = t.real().is_some_and(|m| m.cover(j + 8.0, z + 8.0) == Cover::Open);
@@ -144,7 +149,36 @@ impl Plants {
                 let mut sink = 0.02;
                 let mut size = 1.0;
                 let kind;
-                if s.ny < 0.7 {
+                if desert {
+                    // How many stand on a square metre.
+                    let v = at / (gap * gap);
+                    let thick = clamp(0.8 + 1.5 * ot, 0.15, 1.8);
+                    let paved = t.tar[k] > 0.5;
+                    if edge < 0.55 {
+                        if edge < -0.75 && at >= 0.012 || edge <= -2.6 || at >= if paved { 0.05 } else { 0.3 } {
+                            continue;
+                        }
+                        (kind, size, sink) = (STONE, 0.07 + 0.24 * ft * ft * ft, 0.012);
+                    } else {
+                        let stones = if edge < 3.0 { 0.5 } else { 0.16 };
+                        let grow = v - stones;
+                        kind = match () {
+                            _ if grow < 0.0 => STONE,
+                            _ if s.ny < 0.75 => continue,
+                            _ if edge > 1.2 && grow < 0.085 * thick => BUSH + (dt > 0.5) as usize,
+                            _ if grow < 0.24 * thick => DRY,
+                            _ if edge > 5.0 && grow < 0.24 * thick + 0.02 => STONE2,
+                            _ if edge > 5.0 && grow < 0.24 * thick + 0.0225 => AGAVE,
+                            _ if edge > 4.0 && grow < 0.24 * thick + 0.0285 => BRANCH + third,
+                            _ => continue,
+                        };
+                        size = match kind {
+                            STONE => 0.12 + 0.55 * ft * ft,
+                            STONE2 => 0.4 + 1.2 * ft * ft,
+                            _ => 0.65 + 0.75 * ft,
+                        };
+                    }
+                } else if s.ny < 0.7 {
                     if at >= 0.1 || snow {
                         continue;
                     }

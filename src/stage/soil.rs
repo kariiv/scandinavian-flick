@@ -104,6 +104,7 @@ impl Stage {
         let Some(r) = self.soil.road.get(i) else { return Mix::default() };
         let [turf, left, right] = r.map(|v| v as f64 / 255.0);
         let [tar, ice, wet] = [self.tar[i], self.ice[i], self.wet[i]].map(|v| v as f64);
+        let tar = tar.max(self.crossing(x, z).0);
         let k = ON_ROAD * (1.0 - tar) * (1.0 - ice) * (1.0 - wet);
         let m = self.soil.at(x, z).map(|v| v * k);
         let c = d / 0.4;

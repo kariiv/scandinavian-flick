@@ -313,6 +313,34 @@ pub struct Trees {
     pub names: &'static [&'static str],
 }
 
+/// Where the road crosses water on a deck.
+#[derive(Clone, Copy, Debug)]
+pub struct Bridge {
+    /// Its middle: station and place, and the direction of the road there.
+    pub at: usize,
+    pub x: f64,
+    pub z: f64,
+    pub tx: f64,
+    pub tz: f64,
+    /// Half its length, and the height of the water.
+    pub half: f64,
+    pub water: f64,
+}
+impl Bridge {
+    /// How far the stream goes on to both sides.
+    pub const REACH: f64 = 84.0;
+    /// Along the road from the middle of the stream, and along the stream.
+    pub fn stream(&self, x: f64, z: f64) -> (f64, f64) {
+        let (a, b) = (x - self.x, z - self.z);
+        let q = -a * self.tz + b * self.tx;
+        (a * self.tx + b * self.tz + self.bend(q), q)
+    }
+    /// It winds a little, but not under the road.
+    pub fn bend(&self, q: f64) -> f64 {
+        5.0 * sin(q * 0.06) * smooth(9.0, 34.0, q.abs())
+    }
+}
+
 #[derive(Clone)]
 pub struct Terrain {
     /// Points from west to east and from north to south.
@@ -356,6 +384,10 @@ pub struct Stage {
     pub surf_c: Vec<u8>,
     pub wet: Vec<f32>,
     pub tar: Vec<f32>,
+    /// Black asphalt with painted lines.
+    pub lines: Vec<f32>,
+    /// Whether it turns from road to road.
+    pub joined: bool,
     pub ice: Vec<f32>,
     pub water: f64,
     /// West to east and north to south.
@@ -363,6 +395,7 @@ pub struct Stage {
     /// Height above the sea of what is 0 here.
     pub base: f64,
     pub terrain: Terrain,
+    pub bridges: Vec<Bridge>,
     pub items: Vec<Item>,
     pub people: Vec<Person>,
     pub rocks: Vec<Rock>,
@@ -561,6 +594,19 @@ impl Stage {
         let p = 60usize;
         let g = o - if snow { 190 } else { 170 };
         let mut v = vec![match kind { Kind::Gravel => surf::GRAVEL, Kind::Snow => surf::SNOW, Kind::Tarmac => surf::ASPHALT }; o];
+        // Stages that turn from road to road: each part has its own width and surface.
+        let mut wide = vec![def.hw; o];
+        let mut lines = vec![matches!(course, Course::Real(r) if r.lines) as u8 as f32; o];
+        let pieces: &[roads::Piece] = if let Course::Real(r) = course { &r.data().pieces } else { &[] };
+        for (i, p) in pieces.iter().enumerate() {
+            let part = p.s.min(o)..pieces.get(i + 1).map_or(o, |q| q.s.min(o));
+            wide[part.clone()].fill(p.hw);
+            lines[part.clone()].fill(p.lines as u8 as f32);
+            v[part].fill(if p.paved { surf::ASPHALT } else { surf::GRAVEL });
+        }
+        if !pieces.is_empty() {
+            wide = box_blur(&box_blur(&wide, 7), 7);
+        }
         let mut feats: Vec<Feat> = Vec::new();
         let span = (g - p) as f64;
         let straight = |feats: &[Feat], frac: f64, before: usize, after: usize, apart: usize| -> usize {
@@ -656,6 +702,15 @@ impl Stage {
             }
         }
         c = box_blur(&c, 2);
+        // The deck of a bridge is level.
+        for (i, p) in pieces.iter().enumerate().filter(|p| p.1.bridge) {
+            let to = pieces.get(i + 1).map_or(o, |q| q.s).min(o);
+            let (mid, half) = ((p.s + to) as f64 / 2.0, ((to - p.s) as f64 / 2.0).max(7.0));
+            let level = c[p.s..to].iter().sum::<f64>() / (to - p.s) as f64;
+            for (i, v) in c.iter_mut().enumerate() {
+                *v = lerp(level, *v, smooth(half + 1.0, half + 34.0, (i as f64 - mid).abs()));
+            }
+        }
 
         if reverse {
             x.reverse();
@@ -666,6 +721,8 @@ impl Stage {
             h.reverse();
             h.iter_mut().for_each(|a| *a += std::f64::consts::PI);
             v.reverse();
+            wide.reverse();
+            lines.reverse();
             u.reverse();
             feats.iter_mut().for_each(|q| q.i = o - 1 - q.i);
         }
@@ -681,7 +738,7 @@ impl Stage {
         let bank: Vec<f32> = soft.iter().map(|k| clamp(*k as f64 * lean, -0.055, 0.055) as f32).collect();
         let hw: Vec<f32> = (0..o)
             .map(|i| {
-                (def.hw + 0.35 * value(i as f64 * 0.012, 5.5) + clamp(u[i] as f64 * 26.0, 0.0, 1.15)) as f32
+                (wide[i] + 0.35 * value(i as f64 * 0.012, 5.5) + clamp(u[i] as f64 * 26.0, 0.0, 1.15)) as f32
             })
             .collect();
 
@@ -691,7 +748,19 @@ impl Stage {
             sides.reverse();
         }
         let main = sides::Main { x: &x, z: &z, y: &k, tx: &tx, tz: &tz, bank: &bank, hw: &hw };
-        let terrain = cut_terrain(course, def, &main, &sides);
+        let mut bridges = vec![];
+        for (i, p) in pieces.iter().enumerate().filter(|p| p.1.bridge) {
+            let to = pieces.get(i + 1).map_or(o, |q| q.s);
+            let mid = (p.s + to) / 2;
+            if mid + 40 > o || mid < 40 {
+                continue;
+            }
+            let at = if reverse { o - 1 - mid } else { mid };
+            let half = ((to - p.s) as f64 / 2.0).max(7.0);
+            let low = k[at - half as usize..=at + half as usize].iter().fold(f32::INFINITY, |m, v| m.min(*v));
+            bridges.push(Bridge { at, x: x[at] as f64, z: z[at] as f64, tx: tx[at] as f64, tz: tz[at] as f64, half, water: low as f64 - 2.3 });
+        }
+        let terrain = cut_terrain(course, def, &main, &sides, &bridges);
 
         // Surface details along the road.
         let mut rut = vec![1.0f32; o];
@@ -711,7 +780,7 @@ impl Stage {
             let m: Vec<f32> = v.iter().map(|x| if *x == s { 1.0 } else { 0.0 }).collect();
             box_blur(&box_blur(&m, w), w)
         };
-        let tar = if kind == Kind::Tarmac { vec![1.0; o] } else { mask(6, 2) };
+        let tar = if kind == Kind::Tarmac { vec![1.0; o] } else { mask(6, if pieces.is_empty() { 2 } else { 1 }) };
         let ice = mask(4, 4);
         let verge = (0..o)
             .map(|i| {
@@ -745,6 +814,9 @@ impl Stage {
             surf_c: v,
             wet,
             tar,
+            lines,
+            joined: !pieces.is_empty(),
+            bridges,
             ice,
             water: def.water,
             size: def.size,
@@ -790,6 +862,9 @@ impl Stage {
     pub fn kind(&self) -> Kind {
         self.course.kind()
     }
+    pub fn desert(&self) -> bool {
+        matches!(self.course, Course::Real(r) if r.desert)
+    }
     /// Map data of a real road.
     pub fn real(&self) -> Option<&'static roads::Data> {
         if let Course::Real(r) = self.course { Some(r.data()) } else { None }
@@ -798,7 +873,13 @@ impl Stage {
     pub fn water_at(&self, x: f64, z: f64) -> f64 {
         match self.real() {
             Some(_) if self.is_snow() => -999.0,
-            Some(d) => d.lake(x, z).map_or(-999.0, |l| l.0),
+            Some(d) => {
+                let here = |b: &&Bridge| {
+                    let (p, q) = b.stream(x, z);
+                    p.abs() < b.half && q.abs() < Bridge::REACH
+                };
+                self.bridges.iter().find(here).map(|b| b.water).or_else(|| d.lake(x, z).map(|l| l.0)).unwrap_or(-999.0)
+            }
             None => self.water,
         }
     }
@@ -865,14 +946,22 @@ impl Stage {
     pub fn height(&self, s: f64, d: f64, x: f64, z: f64) -> f64 {
         let i = if s < 0.0 { 0 } else if s > (self.n - 1) as f64 { self.n - 1 } else { s as usize };
         let out = d.abs() - self.hw[i] as f64;
-        if out < self.inner {
+        if out < self.inner && (out <= 0.6 || self.bridges.is_empty() || !self.on_bridge(s)) {
             return self.road_height(s, d, x, z);
         }
         let t = self.terr(x, z);
         if out > VERGE {
             return t;
         }
+        // Nothing beside the deck of a bridge.
+        if !self.bridges.is_empty() && out > 0.6 && self.on_bridge(s) {
+            return t;
+        }
         lerp(self.road_height(s, d, x, z), t, smooth(self.inner, VERGE, out))
+    }
+
+    pub fn on_bridge(&self, s: f64) -> bool {
+        self.bridges.iter().any(|b| (s - b.at as f64).abs() < b.half)
     }
 
     fn nearest(&self, x: f64, z: f64) -> Option<usize> {
@@ -990,6 +1079,8 @@ impl Stage {
                     surf::WATER
                 } else if c == surf::ICE {
                     if ad < w - 0.5 { surf::ICE } else if snow { surf::SNOW } else { surf::ASPHALT }
+                } else if c == surf::GRAVEL && self.crossing(x, z).0 > 0.5 {
+                    surf::ASPHALT
                 } else if c == surf::GRAVEL && (off > -0.55 || ad < 0.3) {
                     surf::LOOSE
                 } else {
@@ -1082,7 +1173,7 @@ impl Stage {
     }
 }
 
-fn cut_terrain(course: Course, def: &CourseDef, main: &sides::Main, sides: &[roads::Side]) -> Terrain {
+fn cut_terrain(course: Course, def: &CourseDef, main: &sides::Main, sides: &[roads::Side], bridges: &[Bridge]) -> Terrain {
     let sides::Main { x, z, y, hw, .. } = *main;
     let snow = course.kind() == Kind::Snow;
     let gs = def.gs;
@@ -1194,7 +1285,27 @@ fn cut_terrain(course: Course, def: &CourseDef, main: &sides::Main, sides: &[roa
     }
     let mut t = Terrain { n, nz, gs, x0, z0, h, hr: vec![], dist, near, side: vec![] };
     sides::cut(&mut t, main, sides);
-    let Terrain { h, dist, near, side, .. } = t;
+    let Terrain { mut h, dist, near, side, .. } = t;
+    // Beds of the streams under bridges.
+    for b in bridges {
+        for m in 0..n * nz {
+            let (px, pz) = (x0 + (m % n) as f64 * gs, z0 + (m / n) as f64 * gs);
+            if (px - b.x).abs().max((pz - b.z).abs()) > Bridge::REACH + 20.0 {
+                continue;
+            }
+            // Not through a side road or another part of the stage.
+            let other = near[m] >= 0 && (near[m] as usize).abs_diff(b.at) > 60 && (dist[m] as f64) < 14.0;
+            if other || side.get(m).is_some_and(|c| c[0] != 255) {
+                continue;
+            }
+            let (p, q) = b.stream(px, pz);
+            let bed = b.water - 0.9;
+            let part = (1.0 - smooth(b.half * 0.4, b.half - 0.2, p.abs())) * (1.0 - smooth(56.0, Bridge::REACH, q.abs()));
+            if part > 0.0 && h[m] as f64 > bed {
+                h[m] = lerp(h[m] as f64, bed, part) as f32;
+            }
+        }
+    }
     let mut hr = h.clone();
     for m in 0..n * nz {
         if near[m] >= 0 {

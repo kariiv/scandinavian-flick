@@ -7,6 +7,8 @@ pub enum Country {
     Estonia,
     Finland,
     Sweden,
+    France,
+    Spain,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Body {
@@ -32,7 +34,7 @@ const fn home(name: &'static str, a: f64, b: f64, high: f64, body: Body) -> Home
     Home { name, half: [a, b], high, body }
 }
 use Body::*;
-pub static HOMES: [Home; 52] = [
+pub static HOMES: [Home; 75] = [
     home("house_ee_yellow", 5.2, 3.7, 6.6, Block),
     home("house_ee_green", 5.8, 4.0, 6.9, Block),
     home("house_ee_brown", 4.7, 3.6, 6.4, Block),
@@ -87,6 +89,32 @@ pub static HOMES: [Home; 52] = [
     home("mail_se", 1.0, 0.2, 1.4, Light(24.0)),
     home("wood_pile_se", 1.5, 0.35, 1.3, Block),
     home("snow_pile_se", 2.2, 1.5, 1.3, Block),
+    // The mountains behind Monte Carlo.
+    home("house_mc_stone", 5.0, 4.1, 7.8, Block),
+    home("house_mc_ochre", 5.3, 4.5, 8.6, Block),
+    home("house_mc_rose", 4.6, 4.3, 8.4, Block),
+    home("house_mc_tall", 4.0, 4.4, 11.4, Block),
+    home("house_mc_small", 4.1, 3.4, 5.2, Block),
+    home("house_mc_hotel", 9.0, 5.6, 13.2, Block),
+    home("house_mc_chapel", 2.7, 4.2, 6.4, Block),
+    home("barn_mc_stone", 4.2, 3.0, 4.9, Block),
+    home("shed_mc_stone", 2.3, 1.9, 3.2, Block),
+    home("bunker_mc", 3.4, 2.8, 2.6, Block),
+    home("fountain_mc", 1.2, 0.55, 1.5, Block),
+    home("wall_mc_stone", 1.5, 0.28, 1.0, Block),
+    home("km_stone_mc", 0.2, 0.2, 0.75, Light(90.0)),
+    // Sides of a bridge: over the water, and where it rests on the bank.
+    home("bridge_side", 1.0, 0.34, 1.1, Block),
+    home("bridge_end", 1.0, 0.34, 1.1, Block),
+    // Spain: white houses with flat roofs, and what is left of trees.
+    home("house_es_white", 5.0, 4.0, 3.7, Block),
+    home("house_es_two", 5.2, 4.2, 6.3, Block),
+    home("farmhouse_es", 8.5, 3.4, 4.9, Block),
+    home("ruin_stone_es", 5.5, 3.6, 3.6, Walls(true)),
+    home("shed_es", 2.4, 1.9, 2.6, Block),
+    home("trunk_es_a", 0.17, 0.17, 4.4, Round),
+    home("trunk_es_b", 0.2, 0.2, 3.2, Round),
+    home("trunk_es_low", 1.7, 0.2, 0.6, Light(160.0)),
 ];
 pub fn find(name: &str) -> Option<&'static Home> {
     HOMES.iter().find(|h| h.name == name)

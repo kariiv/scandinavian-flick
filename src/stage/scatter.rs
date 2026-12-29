@@ -68,6 +68,7 @@ pub fn place(s: &mut Stage) {
     for f in p.s.feats.clone() {
         p.feature(f);
     }
+    p.bridges();
     p.homes();
     p.clearings();
     p.corners();
@@ -515,37 +516,17 @@ impl Placer<'_> {
         let Some(d) = self.s.real() else { return };
         let kind = self.s.kind();
         let (c, f) = (self.s.start_s, self.s.finish_s);
-        let country = if let Course::Real(r) = self.s.course { r.country } else { None };
-        match country {
-            Some(Country::Estonia) => self.estonia(d),
-            Some(Country::Finland) => self.finland(d),
-            Some(Country::Sweden) => self.sweden(d),
-            None => {}
-        }
-        for o in d.homes.iter().filter(|_| country.is_none()) {
-            let (name, r) = if o.area < 45.0 { ("shed", 2.6) } else { ("chalet", 5.6) };
-            let g = self.s.ground(o.x, o.z);
-            let i = g.s.max(0.0) as usize;
-            // Clear of the road, of the start and the finish, and of each other.
-            let near = |s: usize| hypot2(o.x - self.s.x[s] as f64, o.z - self.s.z[s] as f64) < 46.0;
-            if self.road_dist(o.x, o.z) < self.hw(i) + r + 3.0
-                || self.clear.iter().any(|w| w[2] < 12.0 && hypot2(w[0] - o.x, w[1] - o.z) < r + w[2] - 1.0)
-                || self.s.side(o.x, o.z).is_some_and(|q| q.0 < r)
-                || near(c)
-                || near(f)
-                || self.s.terr(o.x, o.z) < self.s.water_at(o.x, o.z) + 0.4
-            {
-                continue;
+        if let Course::Real(r) = self.s.course {
+            match r.country {
+                Country::Estonia => self.estonia(d),
+                Country::Finland => self.finland(d),
+                Country::Sweden => self.sweden(d),
+                Country::France => self.france(d),
+                Country::Spain => self.spain(d),
             }
-            self.clear.push([o.x, o.z, r + 2.0]);
-            let q = r * 0.6;
-            let y = self.lowest(o.x, o.z, &[(-q, -q), (q, -q), (-q, q), (q, q), (0.0, 0.0)]) + 0.32;
-            // Their long side lies along x, the wall on the map along z.
-            let yaw = o.yaw + PI / 2.0;
-            self.prop(name, o.x, o.z, yaw, Opt { y: Some(y), ..Opt::default() });
         }
         // Fences where fields reach the road, in places.
-        if kind == Kind::Snow || self.alps() {
+        if kind == Kind::Snow || self.alps() || self.s.desert() {
             return;
         }
         for side in [-1.0, 1.0] {
@@ -777,7 +758,7 @@ impl Placer<'_> {
         ];
         for g in (10..e - 10).step_by(7) {
             for p in [-1.0, 1.0] {
-                if self.rng.next() >= if snow { 0.06 } else { 0.11 } {
+                if self.rng.next() >= if snow { 0.06 } else if self.s.desert() { 0.24 } else { 0.11 } {
                     continue;
                 }
                 let d = p * (self.hw(g) + 2.6 + self.rng.next() * self.rng.next() * 16.0);
@@ -820,6 +801,7 @@ impl Placer<'_> {
         let [cols, rows] = self.s.size.map(|v| ((v - 30.0) / step).floor() as usize);
         let (hx, hz) = (cols as f64 * step / 2.0, rows as f64 * step / 2.0);
         let real = self.s.real();
+        let desert = self.s.desert();
         let (pines, birches) = if let Course::Real(r) = self.s.course { (r.pine, r.birch) } else { (0.33, 0.13) };
         let bin = 40.0;
         let mut clear: HashMap<i32, Vec<[f64; 3]>> = HashMap::new();
@@ -871,6 +853,10 @@ impl Placer<'_> {
                         roads::Cover::Scrub => 0.22,
                         roads::Cover::Lake => 0.0,
                     };
+                    if desert {
+                        // The map says nothing about most of this land: a pine here and there.
+                        few = if few == 0.0 { 0.0 } else if close { 0.0016 } else { 0.0007 };
+                    }
                     if snow && d.lake(x, z).is_some_and(|l| l.1 > 0.0) {
                         few = 0.0;
                     }
@@ -912,7 +898,7 @@ impl Placer<'_> {
                     } else {
                         rng.index(3)
                     };
-                    kind = if close && rng.next() < if verge { 0.3 } else { 0.15 } { 9 + rng.index(8) } else { grown };
+                    kind = if close && !desert && rng.next() < if verge { 0.3 } else { 0.15 } { 9 + rng.index(8) } else { grown };
                 }
                 let def = defs[kind];
                 if edge < 99.0 && !def.sap && names[kind].contains("spruce") && edge < 3.6 {

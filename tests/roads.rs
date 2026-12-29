@@ -398,12 +398,35 @@ fn sweden() {
     }
 }
 
+/// The mountains of Monte Carlo: villages, one chapel, a stone for each kilometre.
+#[test]
+fn france() {
+    use flick::stage::homes;
+    for id in ["turini", "braus"] {
+        let road = ROADS.iter().find(|r| r.id == id).unwrap();
+        for back in [false, true] {
+            let s = Stage::build(Course::Real(road), back, true);
+            let map = &road.data().homes;
+            let all: Vec<_> = s.items.iter().filter_map(|i| homes::find(i.name).map(|h| (i, h))).collect();
+            let count = |k: &str| all.iter().filter(|(i, _)| i.name.contains(k)).count();
+            let near = |i: &flick::stage::Item| map.iter().map(|m| (m.x - i.x).hypot(m.z - i.z)).fold(f64::MAX, f64::min);
+            let farms = all.iter().filter(|(i, _)| ["house", "barn", "shed"].iter().any(|k| i.name.contains(k)) && near(i) < 6.0).count();
+            println!("{id}: {farms} of {} buildings, {} chapels, {} walls, {} kilometres", map.len(), count("chapel"), count("wall"), count("km_"));
+            assert!(farms * 10 >= map.len() * 8 && count("chapel") == 1 && count("wall") > 8 && count("km_") > 6);
+            assert!(!s.items.iter().any(|i| i.name == "chalet"), "old houses in {id}");
+            for (i, h) in &all {
+                clear_of_all(&s, i, h);
+            }
+        }
+    }
+}
+
 /// A car thrown at the front of a building stops there and does not come through.
 #[test]
 fn walls() {
     use flick::stage::homes;
     let mut seen = vec![];
-    for r in ROADS.iter().filter(|r| r.country.is_some()) {
+    for r in ROADS.iter() {
         let s = Stage::build(Course::Real(r), false, true);
         for it in &s.items {
             let Some(h) = homes::find(it.name) else { continue };
@@ -443,5 +466,44 @@ fn walls() {
             assert!(hits > 0 && deep > least && deep < 2.6, "{}: {deep:.2} m", it.name);
         }
     }
-    assert!(seen.len() >= 40, "only {seen:?}");
+    assert!(seen.len() >= 50, "only {seen:?}");
+}
+
+/// Stages that turn from road to road: every kind of road is there, asphalt begins without a gap, and a
+/// bridge has a level deck over water with rails on both sides.
+#[test]
+fn joined() {
+    use flick::stage::{surf, Bridge};
+    all(["kintsli", "polgaste", "tabernas", "rambla"].iter().flat_map(|r| [(*r, false), (*r, true)]).collect(), |(id, reverse)| {
+        let r = ROADS.iter().find(|r| r.id == *id).unwrap();
+        let st = Stage::build(Course::Real(r), *reverse, true);
+        assert!(st.joined);
+        let way = st.start_s..st.finish_s;
+        let paved = way.clone().filter(|i| st.surf_c[*i] == surf::ASPHALT).count() as f64 / way.len() as f64;
+        let (lo, hi) = way.clone().fold((9.0f32, 0.0f32), |(l, h), i| (l.min(st.hw[i]), h.max(st.hw[i])));
+        println!("{id} {reverse}: {:.0}% paved, half width {lo:.1} to {hi:.1} m, {} bridges, {} dead trees", paved * 100.0, st.bridges.len(), st.items.iter().filter(|i| i.name.starts_with("trunk_es")).count());
+        assert!(*id == "tabernas" || (0.1..0.7).contains(&paved) && hi - lo > 0.8);
+        assert_eq!(st.bridges.len(), matches!(*id, "kintsli" | "polgaste") as usize);
+        assert_eq!(st.desert(), matches!(*id, "tabernas" | "rambla"));
+        for b in &st.bridges {
+            let deck = st.y[b.at] as f64;
+            for i in b.at - b.half as usize..=b.at + b.half as usize {
+                assert!((st.y[i] as f64 - deck).abs() < 0.05, "the deck climbs");
+                for side in [-1.0, 1.0] {
+                    let d = side * (st.hw[i] as f64 + 0.5);
+                    let (x, z) = (st.x[i] as f64 - st.tz[i] as f64 * d, st.z[i] as f64 + st.tx[i] as f64 * d);
+                    let mut rail = false;
+                    st.solids_near(x, z, 0.6, |_, _| rail = true);
+                    assert!(rail, "no rail at {i}");
+                }
+            }
+            // The stream beside the bridge, on both sides.
+            for q in [-12.0, 12.0] {
+                let (x, z) = (b.x - b.tz * q - b.tx * b.bend(q), b.z + b.tx * q - b.tz * b.bend(q));
+                let g = st.ground(x, z);
+                assert!(g.h < b.water - 0.3 && g.h < deck - 2.0 && g.surf == surf::WATER, "{id}: {:.1} m under the deck, water {:.1}", deck - g.h, deck - b.water);
+                assert!(q.abs() < Bridge::REACH);
+            }
+        }
+    });
 }

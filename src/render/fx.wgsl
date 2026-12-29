@@ -162,7 +162,7 @@ struct MarkOut { @builtin(position) clip: vec4f, @location(0) p: vec3f, @locatio
   if (snow) { dark = mix(.93, .8, smoothstep(.3, 1.2, K - 3.)) - .1 * vs; if (K < 4.5 && K > 3.5) { dark = 1.1; } relief = 1.; } else if (K > 5.5) { dark = .82 - .3 * vs; } else { dark = mix(.92, .76, clamp(vs * 1.1, 0., 1.)) + (l.g - .5) * .22 + (n.a - .5) * .14; }
   let smear = mix(1., .82 + .36 * st.a, vs * .9); var f = mix(1., dark * smear * (1. - (h - .5) * .16 * relief) * (.94 + .12 * n.g), tyre * (.55 + .45 * l.r + .3 * vs)); f *= 1. + ridge * select(.06, .08, snow) * (.4 + vs);
   let s = sign(x) * dot(normalize(vec3f(i.d.x, 1e-4, i.d.y)), F.sun.xyz) * (1. - F.sun.y); f *= 1. + relief * s * ridge * select(.28, .45, snow) * (.5 + .6 * vs) * (1. - smoothstep(.02, .06, px));
-  let v = i.p - F.cam.xyz; let k = i.f * exp(-fogOD(F.cam.xyz, v, length(v))) * min(1., vs * .5 + select(.75, .35, K > 3.5 && K < 4.5));
+  let v = i.p - F.cam.xyz; let k = i.f * exp(-fogOD(F.cam.xyz, v, length(v))) * select(min(1., vs * .5 + select(.75, .35, K > 3.5 && K < 4.5)), smoothstep(0., .6, vs) * .85, K > 5.5);
   let c = mix(vec3f(1.), f * mix(vec3f(1.), select(vec3f(1., .975, .94), vec3f(.965, .99, 1.02), snow), tyre), k); return vec4f(clamp(c, vec3f(0.), vec3f(1.9)) * .5, 1.);
 }
 

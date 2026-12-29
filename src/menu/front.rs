@@ -407,7 +407,8 @@ pub(super) fn chart(ui: &mut Ui, page: [f32; 2], p: &Plan, atlas: &map::Atlas) {
     let small = style(25.0, 500.0);
     let mut facts = p.place().surface.clone();
     if let Some(m) = m {
-        facts += &format!(", {:.2} km, {:.0} m up, {:.0} m down", m.length / 1000.0, m.up, m.down);
+        facts = m.ground.iter().map(|(k, n)| format!("{k} {n}%")).collect::<Vec<_>>().join(", ");
+        facts += &format!("   {:.2} km, {:.0} m up, {:.0} m down", m.length / 1000.0, m.up, m.down);
     }
     let nw = f32::max(ui.width(course(p), &big), ui.width(&facts, &small)) + 60.0;
     let scale = m.map(|m| (m.scale(page.map(f64::from)), m.turn));

@@ -13,7 +13,8 @@ import heapq, json, math, os, struct, sys, urllib.request, zlib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 # way: places the road passes (latitude, longitude); skip, long: metres to leave out at the start and to keep;
-# soft: how much the drawn line is smoothed; hill: metres the heights are smoothed.
+# soft: how much the drawn line is smoothed; hill: metres the heights are smoothed; broad: least half width;
+# drop: side roads left out, by their metre, because they cross others at another height.
 ROADS = {
     'ouninpohja': dict(way=[(61.7425, 25.0801), (61.7559, 24.9023)], long=10900, soft=60, hill=14),
     'lankamaa': dict(way=[(62.4607, 26.1737), (62.4277, 26.1899)], long=9000, soft=25, hill=14),
@@ -23,6 +24,37 @@ ROADS = {
     'braus': dict(way=[(43.8571, 7.3774), (43.8757, 7.4433)], skip=3300, long=10600, soft=2, hill=16, least=10),
     'prangli': dict(way=[(58.1068, 26.7641), (58.1661, 26.7747)], long=10600, soft=60, hill=14),
     'nouni': dict(way=[(58.1029, 26.4956), (58.1434, 26.4762), (58.1448, 26.5599)], long=10600, soft=100, hill=14),
+    # These turn from road to road. `data`: whose map they use; `turns`: the file says what each part is like.
+    'kintsli': dict(way=[(58.1187505, 26.4642538), (58.1155737, 26.460302), (58.111076, 26.4620069), (58.1083259, 26.4678925), (58.1070065, 26.4750119),
+                         (58.1036225, 26.4832021), (58.102029, 26.4878541), (58.1029114, 26.4952648), (58.1063709, 26.5000835), (58.109602, 26.5026136),
+                         (58.1138491, 26.501846), (58.1131536, 26.5092748), (58.1167346, 26.51309), (58.1226008, 26.5183011), (58.1267766, 26.5219705),
+                         (58.1309464, 26.5227143), (58.1358901, 26.5208358), (58.1384998, 26.5179396), (58.1426754, 26.516825), (58.1472943, 26.5167231),
+                         (58.1498862, 26.513703), (58.1497405, 26.509826)], long=10600, soft=3, hill=14, least=12, data='nouni', turns=1),
+    'polgaste': dict(way=[(58.0021971, 26.8880184), (58.003773, 26.8952287), (58.0071189, 26.901635), (58.0105435, 26.9095683), (58.013904, 26.9137108),
+                          (58.0139561, 26.9207443), (58.0106939, 26.9248215), (58.0039253, 26.9266089), (58.0015332, 26.9207174), (57.9994579, 26.9139932),
+                          (57.995634, 26.909601), (57.992193, 26.9083025), (57.9883281, 26.912351), (57.984793, 26.9173658), (57.980888, 26.9160504),
+                          (57.9773562, 26.9142386), (57.9764143, 26.9056552), (57.9775108, 26.8980371), (57.9761578, 26.8922774), (57.9754297, 26.8863921),
+                          (57.9787428, 26.8818286), (57.9780004, 26.8771178)], long=10900, soft=3, hill=14, least=12, data='kanepi', turns=1),
+    'tabernas': dict(way=[(37.0173109, -2.4186993), (37.0184417, -2.4210061), (37.0200918, -2.4228702), (37.0217537, -2.4246009), (37.0236976, -2.4256072),
+                          (37.0246596, -2.4233093), (37.0259456, -2.4219575), (37.0268245, -2.4195001), (37.0280985, -2.4172024), (37.0285366, -2.4149191),
+                          (37.0287592, -2.4129716), (37.029241, -2.409828), (37.0303416, -2.4071686), (37.0302701, -2.4038177), (37.0298476, -2.4008676),
+                          (37.0297657, -2.398215), (37.030338, -2.3955333), (37.0325284, -2.3945374), (37.034633, -2.392896), (37.0366747, -2.3922809),
+                          (37.0384815, -2.3921695), (37.0387486, -2.394958), (37.0396706, -2.3967939), (37.0410597, -2.3988713), (37.0406568, -2.4009313),
+                          (37.0418082, -2.4035651), (37.0433432, -2.4068279), (37.0447709, -2.4095284), (37.0442948, -2.4123587), (37.0438581, -2.4154714),
+                          (37.0430775, -2.4182056), (37.0410527, -2.4195821), (37.0395752, -2.4216646), (37.0375707, -2.4237944), (37.0381165, -2.4256956),
+                          (37.0399027, -2.4269271), (37.0377194, -2.4292404), (37.0354393, -2.4319522), (37.0371397, -2.4317624), (37.0384625, -2.4324511),
+                          (37.0398413, -2.4313031)],
+                     long=11400, soft=3, hill=12, least=12, turns=1, broad=2.4),
+    'rambla': dict(way=[(37.0472331, -2.3678021), (37.0480999, -2.3693997), (37.0504627, -2.3692056), (37.052433, -2.369068), (37.0544066, -2.3694677),
+                          (37.0558622, -2.3695455), (37.056286, -2.3666943), (37.0557915, -2.3638967), (37.0561811, -2.3618321), (37.0566296, -2.3592921),
+                          (37.0568243, -2.3563752), (37.0583569, -2.3542763), (37.0603732, -2.3528266), (37.062017, -2.3514533), (37.0645383, -2.3522533),
+                          (37.06599, -2.3532666), (37.0683421, -2.3528884), (37.0701077, -2.3544656), (37.0718888, -2.3568023), (37.070769, -2.3588175),
+                          (37.0716796, -2.360923), (37.0702179, -2.3631814), (37.0682426, -2.3654613), (37.0661195, -2.3672262), (37.0639337, -2.3679992),
+                          (37.0621251, -2.3695655), (37.0610078, -2.3726769), (37.0597266, -2.3751645), (37.0579693, -2.377103), (37.0569997, -2.3794171),
+                          (37.0560965, -2.3816288), (37.0550688, -2.3843837), (37.0532205, -2.3865656), (37.0548401, -2.3868233), (37.0558928, -2.3869478),
+                          (37.0541722, -2.388337), (37.0523471, -2.3897567), (37.0501859, -2.3907421), (37.0482529, -2.3915298), (37.0482238, -2.3922728)],
+                     long=11400, soft=3, hill=12, least=12, turns=1, broad=2.2, data='tabernas',
+                   drop=(7272, 7555, 10454, 10548)),
     'postitee': dict(way=[(58.1752, 26.8315), (58.1372, 26.9150)], long=10600, soft=4, hill=9),
 }
 # Roads that leave the stage: how important, half the width, whether paved when the map does not say.
@@ -216,6 +248,40 @@ def sides(ways, keys, move, road, alps):
     return sorted(keep, key=lambda v: v[0])
 
 
+# Half the width by importance, paved and not.
+WIDE = {5: (3.6, 3.1), 4: (3.0, 2.8), 3: (2.5, 2.3), 2: (2.2, 2.0), 1: (1.9, 1.85)}
+
+
+def pieces(ways, keys, move, road, least):
+    """What the stage runs on: from which metre, half width, importance, paved, painted lines, bridge."""
+    what = {}
+    for w in ways:
+        g = [p and (round(p['lat'], 7), round(p['lon'], 7)) for p in w['geometry']]
+        t = w['tags']
+        if t['highway'] not in SIDES: continue
+        rank = SIDES[t['highway']][0]
+        hard = t['surface'] in PAVED if 'surface' in t else rank > 3
+        wide = WIDE[rank][0 if hard else 1]
+        try: wide = min(3.8, max(1.85, float(t['width']) / 2))
+        except (KeyError, ValueError): pass
+        for a, b in zip(g, g[1:]):
+            if a and b: what[frozenset((a, b))] = (max(wide, least), rank, int(hard), int(hard and (rank == 5 or t.get('lanes') == '2')), int(t.get('bridge', 'no') != 'no'))
+    at, out = 0, []
+    for a, b in zip(keys, keys[1:]):
+        p = move(*a)
+        at = min(range(at, min(len(road), at + 260)), key=lambda i: math.dist(road[i], p))
+        v = what.get(frozenset((a, b)))
+        if v and (not out or out[-1][1:] != v): out.append((at,) + v)
+    # A few metres of something else are a flaw of the map, unless it is a bridge.
+    keep = []
+    for i, v in enumerate(out):
+        long = (out[i + 1][0] if i + 1 < len(out) else len(road)) - v[0]
+        if keep and long < 30 and not v[5]: continue
+        if not keep or keep[-1][1:] != v[1:]: keep.append(v)
+    keep[0] = (0,) + keep[0][1:]
+    return keep
+
+
 def smooth(line, soft):
     """Lets the line bend evenly and pass near the drawn points: least third difference."""
     p, hold = [line[0]], [1.0]
@@ -392,8 +458,8 @@ def pack(b):
 def make(job):
     id, cache, folder = job
     R = ROADS[id]
-    all = json.load(open(os.path.join(cache, 'all_%s.json' % id)))['elements']
-    whole = json.load(open(os.path.join(cache, 'rel_%s.json' % id)))['elements']
+    all = json.load(open(os.path.join(cache, 'all_%s.json' % R.get('data', id))))['elements']
+    whole = json.load(open(os.path.join(cache, 'rel_%s.json' % R.get('data', id))))['elements']
     la0, lo0 = R['way'][0]
     k = math.cos(math.radians(la0))
     flat = lambda la, lo: ((lo - lo0) * 111320 * k, -(la - la0) * 111320)   # east, south
@@ -415,7 +481,9 @@ def make(job):
     back = lambda x, z: (la0 - (z + mid[1]) / 111320, lo0 + (x + mid[0]) / 111320 / k)
     road = [(x - mid[0], z - mid[1]) for x, z in road]
 
-    arms = sides(ways, keys, here, road, R.get('least', 15) < 15)
+    arms = sides(ways, keys, here, road, R.get('least', 15) < 11)
+    arms = [a for a in arms if a[0] not in R.get('drop', ())]
+    parts = pieces(ways, keys, here, road, R.get('broad', 0)) if 'turns' in R else []
 
     # Heights near by and far away; both reach beyond their square a little.
     def grid(step, half, zoom, sigma):
@@ -484,6 +552,7 @@ def make(job):
     for s, rank, half, hard, p, _ in arms:
         out += struct.pack('<If3I', s, half, rank, hard, len(p)) + b''.join(struct.pack('<2f', *q) for q in p)
     for v in homes: out += struct.pack('<Bf', *v[4:])   # what it is, and its longest wall
+    if parts: out += struct.pack('<I', len(parts)) + b''.join(struct.pack('<If4B', *v) for v in parts)
     with open(os.path.join(folder, id + '.road'), 'wb') as f: f.write(out)
 
     close = min((math.dist(road[i], road[j]) for i in range(0, len(road), 4) for j in range(i + 48, min(len(road), i + 500), 3)), default=99)

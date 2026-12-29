@@ -48,6 +48,8 @@ pub struct Map {
     relief: Relief,
     /// What to watch for on the way: metres from the start, and the note.
     pub watch: Vec<(f64, Card)>,
+    /// The kinds of road and how many percent of the way each makes, the most first.
+    pub ground: Vec<(&'static str, u32)>,
 }
 
 /// A picture in red, green, blue and opacity.
@@ -272,6 +274,7 @@ impl Map {
             splits: s.splits.map(|p| p as f64 - s.start_s as f64),
             relief: Relief::new(s, bounds, turn),
             watch: watch(s, (b - a) as f64),
+            ground: ground(s),
         }
     }
 
@@ -601,6 +604,35 @@ pub fn ask(course: Course, reverse: bool) -> Option<&'static Map> {
         std::thread::spawn(move || map(course, reverse));
     });
     ready(course, reverse)
+}
+
+/// The kinds of road from start to finish in whole percent, which make 100 together.
+pub fn ground(s: &Stage) -> Vec<(&'static str, u32)> {
+    let (a, b) = (s.start_s, s.finish_s.min(s.n - 1));
+    let mut all: Vec<(&'static str, usize)> = vec![];
+    for i in a..b {
+        let k = match s.surf_c[i] {
+            surf::ASPHALT if s.lines[i] > 0.5 => "Tarmac with lines",
+            surf::ASPHALT => "Asphalt",
+            surf::LOOSE => "Loose gravel",
+            surf::SNOW | surf::DEEP_SNOW => "Snow",
+            surf::ICE => "Ice",
+            surf::WATER => "Water",
+            _ => "Gravel",
+        };
+        match all.iter_mut().find(|v| v.0 == k) {
+            Some(v) => v.1 += 1,
+            None => all.push((k, 1)),
+        }
+    }
+    all.sort_by_key(|v| std::cmp::Reverse(v.1));
+    // What is there at all is at least 1; the most common takes what is left over.
+    let mut out: Vec<_> = all.iter().map(|(k, n)| (*k, (((n * 100) as f64 / (b - a) as f64).round() as u32).max(1))).collect();
+    let rest: u32 = out.iter().skip(1).map(|v| v.1).sum();
+    if let Some(v) = out.first_mut() {
+        v.1 = 100 - rest;
+    }
+    out
 }
 
 /// Up to five notes to be careful about, spread along the way: metres from the start and what the note says.

@@ -19,7 +19,9 @@ pub const IN: f64 = 4.0;
 pub const SPAN: f64 = 10.0;
 const TRACK: u8 = 85;
 const GRAVEL: u8 = 170;
-const PAVED: u8 = 255;
+const PAVED: u8 = 215;
+/// Large roads: black, with painted lines.
+const BLACK: u8 = 255;
 
 /// Cuts the side roads into the land and marks where they are.
 pub fn cut(t: &mut Terrain, m: &Main, sides: &[Side]) {
@@ -98,7 +100,7 @@ pub fn cut(t: &mut Terrain, m: &Main, sides: &[Side]) {
         let flat = q.hw + 1.9;
         let reach = flat + 14.0;
         let r = (reach / t.gs).ceil() as isize;
-        let kind = if q.paved { PAVED } else if q.rank == 1 { TRACK } else { GRAVEL };
+        let kind = if q.paved && q.rank == 5 { BLACK } else if q.paved { PAVED } else if q.rank == 1 { TRACK } else { GRAVEL };
         for (p, y) in line.iter().zip(&y) {
             let (ci, cj) = (round((p[0] - t.x0) / t.gs) as isize, round((p[1] - t.z0) / t.gs) as isize);
             for j in (cj - r).max(0)..=(cj + r).min(t.nz as isize - 1) {
@@ -158,10 +160,17 @@ impl Stage {
         let (_, kind) = self.side(x, z).filter(|q| q.0 < 0.0)?;
         Some(match kind {
             _ if self.is_snow() => surf::SNOW,
-            PAVED => surf::ASPHALT,
+            PAVED | BLACK => surf::ASPHALT,
             GRAVEL => surf::GRAVEL,
             _ => surf::LOOSE,
         })
+    }
+    /// Asphalt of another road that the stage crosses or turns off from: how much, and whether it is black.
+    pub fn crossing(&self, x: f64, z: f64) -> (f64, bool) {
+        if !self.joined {
+            return (0.0, false);
+        }
+        self.side(x, z).filter(|q| q.1 >= PAVED).map_or((0.0, false), |q| (smooth(0.25, -0.25, q.0), q.1 == BLACK))
     }
     /// Whether this is on a side road or closer than `r` to one, and beside the stage.
     pub fn on_side(&self, x: f64, z: f64, r: f64) -> bool {

@@ -10,8 +10,8 @@ use std::f32::consts::{PI, TAU};
 const TILE: f32 = 2.5;
 const PX: usize = 512;
 #[derive(Clone, Copy)]
-enum Tex { Board, Log, Stone, Brick, Wave, Reed, Plaster, Tin }
-const TEXTURES: [Tex; 8] = [Tex::Board, Tex::Log, Tex::Stone, Tex::Brick, Tex::Wave, Tex::Reed, Tex::Plaster, Tex::Tin];
+enum Tex { Board, Log, Stone, Brick, Wave, Reed, Plaster, Tin, Tile }
+const TEXTURES: [Tex; 9] = [Tex::Board, Tex::Log, Tex::Stone, Tex::Brick, Tex::Wave, Tex::Reed, Tex::Plaster, Tex::Tin, Tex::Tile];
 
 fn hash(x: i32, y: i32, seed: u32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_mul(0xC2B2_AE3D);
@@ -135,6 +135,21 @@ fn surface(t: Tex, u: f32, v: f32) -> (f32, [f32; 3]) {
             let l = (0.84 + 0.26 * (stain - 0.5) - 0.16 * run + 0.06 * (speck - 0.5)) * (1.0 - 0.45 * crack);
             (speck * 0.0025 + stain * 0.006 - crack * 0.004, [l, l * 0.99, l * 0.96])
         }
+        Tex::Tile => {
+            // Half pipes of clay, one row over the next, no two alike.
+            let (x, y) = (u * 14.0, v * 7.0);
+            let (i, f) = (x as i32, x.fract());
+            let y = y + 0.12 * hash(i, 3, 81);
+            let (j, g) = ((y as i32).rem_euclid(7), y.fract());
+            let round = (1.0 - (2.0 * f - 1.0).powi(2)).max(0.0).sqrt();
+            let lap = step(0.90, 1.0, g);
+            let tone = hash(i, j, 82);
+            let old = cloud(u, v, 5, 83);
+            let l = (0.70 + 0.34 * (tone - 0.5) + 0.3 * (old - 0.5)) * (0.42 + 0.58 * step(0.1, 0.7, round)) * (1.0 - 0.45 * lap);
+            let moss = step(0.58, 0.76, cloud(u, v, 7, 88)) * 0.5;
+            let c = [l, l * (0.90 + 0.12 * hash(i, j, 84)), l * (0.85 + 0.2 * hash(i, j, 85))];
+            (round * 0.05 + g * 0.014, std::array::from_fn(|n| c[n] * (1.0 - moss) + [0.45, 0.62, 0.5][n] * moss * l))
+        }
         Tex::Tin => {
             let f = (u * 5.0).fract();
             let seam = step(0.03, 0.0, (f - 0.5).abs());
@@ -169,10 +184,12 @@ enum M {
     White, Dark, Glass, Film, Wood, Blue, Steel, DoorGreen, DoorBrown,
     FaluRed, WhiteBoard, Cream, Pale, Felt, RedLog, Orange, Lime, Tar,
     Snow, Lit, Candle,
+    Clay, Ochre, Rose, Chalk, Shutter, Concrete, Sun, Lauze,
+    Dead, Twig, Sage, Agave,
 }
 type Spec = (Option<Tex>, [f32; 3], f32, f32);
 /// Surface, colour, how rough, lacquer.
-const MATS: [Spec; 37] = [
+const MATS: [Spec; 49] = [
     (Some(Tex::Board), [0.80, 0.52, 0.17], 0.8, 0.0),
     (Some(Tex::Board), [0.24, 0.36, 0.22], 0.8, 0.0),
     (Some(Tex::Board), [0.36, 0.13, 0.08], 0.8, 0.0),
@@ -212,6 +229,20 @@ const MATS: [Spec; 37] = [
     (None, [0.84, 0.88, 0.95], 0.92, 0.0),
     (None, [0.95, 0.50, 0.17], 0.4, 0.4),
     (None, [1.0, 0.80, 0.45], 0.5, 0.0),
+    // Monte Carlo: clay tiles, plaster in warm colours, blue shutters, concrete, yellow paint, slabs of stone.
+    (Some(Tex::Tile), [0.72, 0.36, 0.22], 0.9, 0.0),
+    (Some(Tex::Plaster), [0.86, 0.62, 0.30], 0.92, 0.0),
+    (Some(Tex::Plaster), [0.82, 0.50, 0.38], 0.92, 0.0),
+    (Some(Tex::Plaster), [0.90, 0.84, 0.70], 0.92, 0.0),
+    (Some(Tex::Board), [0.20, 0.36, 0.46], 0.75, 0.0),
+    (Some(Tex::Plaster), [0.40, 0.40, 0.38], 0.95, 0.0),
+    (None, [0.80, 0.52, 0.04], 0.5, 0.0),
+    (Some(Tex::Stone), [0.50, 0.50, 0.50], 0.9, 0.0),
+    // Spain: dead wood, twigs, dry leaves, agaves.
+    (Some(Tex::Board), [0.62, 0.53, 0.43], 0.95, 0.0),
+    (None, [0.25, 0.185, 0.12], 0.95, 0.0),
+    (None, [0.27, 0.235, 0.12], 0.95, 0.0),
+    (None, [0.20, 0.27, 0.20], 0.7, 0.0),
 ];
 /// Light of its own, by surface.
 fn shine(m: usize) -> f32 {
@@ -391,6 +422,21 @@ impl Make {
                 let c = y + h * i as f32 / ny as f32;
                 self.cube(M::White, v3(l, c - 0.018, 0.0), v3(r, c + 0.018, 0.028));
             }
+        }
+    }
+    /// A window between open shutters; some are closed.
+    fn shuttered(&mut self, mat: M, x: f32, y: f32) {
+        let (w, h) = (0.9, 1.35);
+        let p = self.m.transform_point3(v3(x, y, 0.0)) * 10.0;
+        if hash(p.x.round() as i32, p.z.round() as i32 + 31 * p.y.round() as i32, 78) < 0.25 {
+            self.cube(mat, v3(x - w / 2.0, y, 0.0), v3(x + w / 2.0, y + h, 0.05));
+            self.cube(M::Dark, v3(x - 0.012, y, 0.045), v3(x + 0.012, y + h, 0.053));
+            return;
+        }
+        self.window(M::Plaster, x, y, [w, h], [2, 3]);
+        for s in [-1.0, 1.0] {
+            let c = x + s * (w / 2.0 + 0.36);
+            self.cube(mat, v3(c - 0.23, y - 0.03, 0.02), v3(c + 0.23, y + h + 0.03, 0.075));
         }
     }
     /// Somebody is at home behind some of the windows.
@@ -1192,6 +1238,305 @@ fn snow_pile(s: &mut Make, [a, b]: [f32; 2], high: f32) {
     }
 }
 
+// ---- the mountains behind Monte Carlo ----
+/// How far their walls reach down on a slope.
+const FOOT: f32 = -3.6;
+struct Villa {
+    wall: M,
+    shutter: M,
+    floors: usize,
+    /// Windows along the front; the door takes the place of one of them on the ground floor.
+    windows: &'static [f32],
+    door: usize,
+    balcony: bool,
+}
+impl Villa {
+    fn build(&self, s: &mut Make, [a, b]: [f32; 2], ridge: f32) {
+        let step = 2.75;
+        let eave = 0.35 + self.floors as f32 * step + 0.15;
+        s.walls(M::Stone, a + 0.05, b + 0.05, FOOT, 0.35);
+        s.walls(self.wall, a, b, 0.35, eave);
+        s.gables(self.wall, a, b, eave, ridge);
+        s.roof([M::Clay, M::Clay, M::Old], [a, b], eave, ridge, [0.3, 0.55], 0.13);
+        s.chimney(if self.wall == M::Stone { M::Stone } else { M::Concrete }, a * 0.45, -0.5, ridge - 1.6, ridge + 0.6);
+        for floor in 0..self.floors {
+            let y = 0.35 + floor as f32 * step + 0.8;
+            for side in [0, 2] {
+                s.on(Make::wall(side, a, b), |s| {
+                    for (i, x) in self.windows.iter().enumerate() {
+                        if side == 0 && floor == 0 && i == self.door {
+                            s.door(M::DoorBrown, M::Plaster, *x, 0.35, [1.05, 2.1]);
+                            s.steps(*x, 0.35, 1.5);
+                        } else if side == 0 || (i + floor) % 2 == 0 {
+                            s.shuttered(self.shutter, *x, y);
+                        }
+                    }
+                });
+            }
+            for side in [1, 3] {
+                s.on(Make::wall(side, a, b), |s| {
+                    let q = if side == 1 { b * 0.42 } else { -b * 0.42 };
+                    s.shuttered(self.shutter, q, y);
+                    if self.floors < 4 {
+                        s.shuttered(self.shutter, -q, y);
+                    }
+                });
+            }
+            if self.balcony && floor > 0 {
+                s.on(Make::wall(0, a, b), |s| {
+                    let (y, w, out) = (0.35 + floor as f32 * step, a * 0.92, 1.1);
+                    s.cube(M::Wood, v3(-w, y - 0.12, 0.0), v3(w, y, out));
+                    s.cube(M::Wood, v3(-w, y + 0.92, out - 0.08), v3(w, y + 1.0, out));
+                    if s.lod < 2 {
+                        let n = if s.lod == 0 { (w * 2.0 / 0.5) as usize } else { 12 };
+                        for i in 0..=n {
+                            let x = -w + 0.04 + (w * 2.0 - 0.08) * i as f32 / n as f32;
+                            s.cube(M::Wood, v3(x - 0.04, y, out - 0.07), v3(x + 0.04, y + 0.92, out - 0.02));
+                        }
+                    }
+                });
+            }
+        }
+    }
+}
+/// The front with the door and the bell looks along z, the ridge as well.
+fn chapel(s: &mut Make, [a, b]: [f32; 2], high: f32) {
+    let (eave, ridge) = (3.3, high - 1.6);
+    s.on(Mat4::from_rotation_y(PI / 2.0), |s| {
+        s.walls(M::Stone, b + 0.05, a + 0.05, FOOT, 0.3);
+        s.walls(M::Chalk, b, a, 0.3, eave);
+        s.gables(M::Chalk, b, a, eave, ridge);
+        s.roof([M::Clay, M::Clay, M::Old], [b, a], eave, ridge, [0.12, 0.35], 0.13);
+        for side in [0, 2] {
+            s.on(Make::wall(side, b, a), |s| {
+                for x in [-b * 0.45, b * 0.35] {
+                    s.window(M::Concrete, x, 1.6, [0.5, 1.0], [2, 3]);
+                }
+            });
+        }
+    });
+    // The bell in its arch over the front.
+    let z = b - 0.35;
+    for x in [-1.0, 1.0] {
+        s.cube(M::Chalk, v3(x * 0.55 - 0.17, ridge - 0.5, z - 0.22), v3(x * 0.55 + 0.17, high - 0.3, z + 0.22));
+    }
+    s.cube(M::Chalk, v3(-0.72, ridge - 0.5, z - 0.22), v3(0.72, ridge + 0.32, z + 0.22));
+    s.cube(M::Concrete, v3(-0.82, high - 0.3, z - 0.3), v3(0.82, high - 0.14, z + 0.3));
+    s.pole(M::Tar, v3(0.0, ridge + 0.55, z), v3(0.0, ridge + 0.85, z), 0.2);
+    s.pole(M::Tar, v3(0.0, ridge + 0.85, z), v3(0.0, high - 0.3, z), 0.09);
+    s.cube(M::Tar, v3(-0.025, high - 0.14, z - 0.025), v3(0.025, high + 0.55, z + 0.025));
+    s.cube(M::Tar, v3(-0.17, high + 0.24, z - 0.025), v3(0.17, high + 0.29, z + 0.025));
+    s.on(Make::wall(0, a, b), |s| {
+        s.door(M::DoorBrown, M::Concrete, 0.0, 0.3, [1.25, 2.2]);
+        s.steps(0.0, 0.3, 1.9);
+    });
+}
+/// Of the line that once guarded the border: thick concrete with a slit.
+fn bunker(s: &mut Make, [a, b]: [f32; 2], high: f32) {
+    let c = |p: f32, q: f32, y: f32| [v3(-p, y, q), v3(p, y, q), v3(p, y, -q), v3(-p, y, -q)];
+    let (low, top) = (c(a, b, FOOT), c(a - 0.35, b - 0.35, high - 0.5));
+    for i in 0..4 {
+        let k = (i + 1) % 4;
+        s.face(M::Concrete, &[low[i], low[k], top[k], top[i]], Vec3::NEG_Y, |v| if v.y > 0.0 { 1.0 } else { 0.7 });
+    }
+    s.slab([M::Concrete; 3], &c(a - 0.1, b - 0.1, high - 0.5), 0.5);
+    s.on(Mat4::from_translation(v3(0.0, 0.0, b - 0.27)), |s| {
+        s.cube(M::Concrete, v3(-1.5, 0.95, -0.4), v3(1.5, 1.75, 0.18));
+        s.cube(M::Dark, v3(-1.1, 1.2, 0.1), v3(1.1, 1.45, 0.19));
+    });
+    s.on(Mat4::from_translation(v3(a - 0.27, 0.0, 0.0)) * Mat4::from_rotation_y(PI / 2.0), |s| {
+        s.cube(M::Tar, v3(-0.45, 0.0, -0.3), v3(0.45, 1.7, 0.2));
+    });
+}
+fn fountain(s: &mut Make, [a, b]: [f32; 2], high: f32) {
+    s.cube(M::Lauze, v3(-a, -1.0, -b), v3(a, 0.12, b));
+    let t = 0.13;
+    for (lo, hi) in [(v3(-a, 0.1, b - t), v3(a, 0.62, b)), (v3(-a, 0.1, -b), v3(a, 0.62, -b + t)), (v3(-a, 0.1, -b), v3(-a + t, 0.62, b)), (v3(a - t, 0.1, -b), v3(a, 0.62, b))] {
+        s.block(M::Concrete, lo, hi, 1.0);
+    }
+    s.face(M::Glass, &[v3(-a, 0.54, b), v3(a, 0.54, b), v3(a, 0.54, -b), v3(-a, 0.54, -b)], Vec3::X, |_| 1.0);
+    s.cube(M::Lauze, v3(-0.22, 0.1, -b - 0.02), v3(0.22, high - 0.12, -b + 0.38));
+    s.cube(M::Concrete, v3(-0.3, high - 0.12, -b - 0.08), v3(0.3, high, -b + 0.45));
+    s.pole(M::Tar, v3(0.0, 0.98, -b + 0.36), v3(0.0, 0.94, -b + 0.66), 0.025);
+}
+/// A white block with a low wall around its flat roof; without floors it is a shed of clay.
+fn flat(s: &mut Make, [a, b]: [f32; 2], high: f32, floors: usize) {
+    let wall = if floors == 0 { M::Ochre } else { M::Chalk };
+    let block = |s: &mut Make, a: f32, b: f32, low: f32, top: f32| {
+        s.walls(wall, a, b, low, top);
+        let (y, t) = (top - 0.35, 0.22);
+        s.face(M::Concrete, &[v3(-a, y, b), v3(a, y, b), v3(a, y, -b), v3(-a, y, -b)], Vec3::X, |_| 0.9);
+        for (lo, hi) in [(v3(-a, y, b - t), v3(a, top + 0.02, b + 0.02)), (v3(-a, y, -b - 0.02), v3(a, top + 0.02, -b + t)), (v3(-a - 0.02, y, -b), v3(-a + t, top + 0.02, b)), (v3(a - t, y, -b), v3(a + 0.02, top + 0.02, b))] {
+            s.block(wall, lo, hi, 1.0);
+        }
+    };
+    let first = if floors == 2 { high * 0.54 } else { high };
+    block(s, a, b, FOOT, first);
+    s.on(Make::wall(0, a, b), |s| {
+        s.door(if floors == 0 { M::Old } else { M::DoorGreen }, M::Plaster, -a * 0.15, 0.15, [1.05, 2.05]);
+        if floors > 0 {
+            for x in [-a * 0.65, a * 0.35, a * 0.72] {
+                s.window(M::DoorGreen, x, 1.15, [0.85, 1.05], [2, 2]);
+            }
+        }
+    });
+    if floors == 0 {
+        return;
+    }
+    for side in [1, 2, 3] {
+        s.on(Make::wall(side, a, b), |s| s.window(M::DoorGreen, 0.8, 1.3, [0.7, 0.85], [2, 2]));
+    }
+    if floors == 2 {
+        // Half as large: the rest of the roof is a terrace.
+        s.on(Mat4::from_translation(v3(-a * 0.4, 0.0, -b * 0.15)), |s| {
+            let (a, b) = (a * 0.58, b * 0.8);
+            block(s, a, b, first - 0.4, high);
+            for side in [0, 1, 2] {
+                s.on(Make::wall(side, a, b), |s| s.window(M::DoorGreen, 0.4, first + 0.75, [0.85, 1.05], [2, 2]));
+            }
+        });
+    }
+    s.cube(M::Chalk, v3(a * 0.55, first - 0.4, -b * 0.7), v3(a * 0.55 + 0.5, first + 0.7, -b * 0.7 + 0.5));
+}
+/// A dead tree that still stands, without bark.
+fn trunk(s: &mut Make, r: f32, high: f32, seed: u32) {
+    let mut at = v3(0.0, -0.5, 0.0);
+    let n = 5;
+    for i in 0..n {
+        let t = (i + 1) as f32 / n as f32;
+        let to = v3((hash(i, 1, seed) - 0.5) * 0.5 * t, high * t, (hash(i, 2, seed) - 0.5) * 0.5 * t);
+        let thick = r * (1.0 - 0.75 * i as f32 / n as f32);
+        s.pole(M::Dead, at, to, thick);
+        if i > 0 && (s.lod < 2 || i % 2 == 0) {
+            for k in 0..2 {
+                let a = TAU * hash(i, 5 + k, seed);
+                let long = (0.5 + 0.7 * hash(i, 9 + k, seed)) * (1.35 - t * 0.7) * high * 0.24;
+                let mid = at + (to - at) * 0.6 + v3(a.cos(), 0.35, a.sin()) * long;
+                s.pole(M::Dead, at + (to - at) * 0.6, mid, thick * 0.42);
+                if s.lod < 2 {
+                    s.pole(M::Dead, mid, mid + v3((a + 0.6).cos(), 0.8, (a + 0.6).sin()) * long * 0.7, thick * 0.24);
+                }
+            }
+        }
+        at = to;
+    }
+}
+/// A thin twig: three sides, no ends.
+fn twig(s: &mut Make, mat: M, a: Vec3, b: Vec3, r: f32) {
+    let d = (b - a).normalize();
+    let x = d.any_orthonormal_vector();
+    let y = d.cross(x);
+    let at = |k: usize| (x * (k as f32 / 3.0 * TAU).cos() + y * (k as f32 / 3.0 * TAU).sin()) * r;
+    for k in 0..3 {
+        s.face(mat, &[a + at(k), a + at(k + 1), b + at(k + 1) * 0.5, b + at(k) * 0.5], d, |v| 0.5 + v.y * 1.2);
+    }
+}
+/// A dry bush, half a metre high; `b` has some leaves left.
+fn bush(s: &mut Make, b: bool) {
+    let seed = if b { 71 } else { 37 };
+    let n = if b { 22 } else { 28 };
+    for i in 0..n {
+        let r = |k: i32| hash(i, k, seed);
+        let a = i as f32 * 2.4 + r(1);
+        let out = 0.18 + 0.75 * r(2);
+        let dir = v3(a.cos() * out, 1.0 - 0.45 * out, a.sin() * out);
+        let long = 0.3 + 0.24 * r(3);
+        let mid = dir * long * 0.55;
+        let turn = a + (r(4) - 0.5) * 1.6;
+        let tip = mid + v3(turn.cos() * out, 0.75 - 0.3 * out, turn.sin() * out) * long * 0.6;
+        twig(s, M::Twig, v3(0.0, -0.05, 0.0), mid, 0.008);
+        twig(s, M::Twig, mid, tip, 0.005);
+        let other = mid + v3((turn + 1.9).cos(), 0.8, (turn + 1.9).sin()) * long * 0.35;
+        twig(s, M::Twig, mid, other, 0.004);
+        for (k, p) in [tip, other, (mid + tip) * 0.5].into_iter().enumerate().take(if b { 3 } else { 1 }) {
+            let q = TAU * r(6 + k as i32);
+            let (u, v) = (v3(q.cos(), 0.5, q.sin()) * 0.055, v3(-q.sin(), 0.25, q.cos()) * 0.03);
+            let l = [p - v, p + v, p + u];
+            s.face(M::Sage, &l, Vec3::NEG_Y, |_| 0.9);
+            s.face(M::Sage, &[l[1], l[0], l[2]], Vec3::NEG_Y, |_| 0.7);
+        }
+    }
+}
+/// Thick pointed leaves around a dead flower stalk as high as a house door is twice.
+fn agave(s: &mut Make) {
+    for i in 0..18 {
+        let r = |k: i32| hash(i, k, 53);
+        let a = i as f32 * 2.4;
+        let flat = 0.35 + 0.6 * (i as f32 / 18.0);
+        let (d, w) = (v3(a.cos(), 0.0, a.sin()), v3(-a.sin(), 0.0, a.cos()));
+        let long = 0.75 + 0.3 * r(1);
+        let at = |t: f32| d * (0.08 + long * t * flat) + v3(0.0, long * (t * (1.25 - flat) - 0.25 * flat * t * t), 0.0);
+        let wide = |t: f32| 0.085 * (1.0 - t).powf(0.7);
+        for k in 0..3 {
+            let (p, q) = (k as f32 / 3.0, (k + 1) as f32 / 3.0);
+            let l = [at(p) - w * wide(p), at(p) + w * wide(p), at(q) + w * wide(q), at(q) - w * wide(q)];
+            let l = if k == 2 { vec![l[0], l[1], at(1.0)] } else { l.to_vec() };
+            s.face(M::Agave, &l, Vec3::NEG_Y, |v| 0.55 + v.y * 0.7);
+            let back: Vec<Vec3> = l.into_iter().rev().collect();
+            s.face(M::Agave, &back, Vec3::NEG_Y, |v| 0.4 + v.y * 0.6);
+        }
+    }
+    s.pole(M::Twig, v3(0.0, 0.0, 0.0), v3(0.06, 3.9, 0.04), 0.035);
+    for i in 0..9 {
+        let (a, y) = (i as f32 * 2.4, 2.3 + i as f32 * 0.17);
+        let l = 0.62 - i as f32 * 0.045;
+        let tip = v3(a.cos() * l, y + 0.2, a.sin() * l);
+        twig(s, M::Twig, v3(0.04, y, 0.03), tip, 0.014);
+        s.cube(M::Twig, tip - v3(0.09, 0.02, 0.09), tip + v3(0.09, 0.05, 0.09));
+    }
+}
+/// One length of a bridge seen from the side: beam, rail, and shade or a wall under it.
+fn bridge(s: &mut Make, [a, b]: [f32; 2], high: f32, end: bool) {
+    // A little longer than its share, so that pieces close in a bend.
+    let l = a + 0.03;
+    s.cube(M::Concrete, v3(-l, -0.8, -b), v3(l, 0.16, b));
+    let under = if end { M::Concrete } else { M::Dark };
+    s.cube(under, v3(-l, -4.2, -b + 0.05), v3(l, -0.8, b - 0.04));
+    s.cube(M::Concrete, v3(-0.09, 0.16, -0.05), v3(0.09, high - 0.1, 0.13));
+    for y in [0.5, high - 0.12] {
+        s.cube(M::Steel, v3(-l, y, -0.1), v3(l, y + 0.12, -0.03));
+    }
+    if end {
+        s.cube(M::Concrete, v3(-0.35, 0.16, -b * 0.7), v3(0.35, high, b * 0.7));
+    }
+}
+/// Stones laid without mortar; the ones on top stand on edge.
+fn dry_wall(s: &mut Make, [a, b]: [f32; 2], high: f32) {
+    // Longer than what can be hit, to close the gap to the next piece.
+    let a = a + 0.3;
+    let top = high - 0.14;
+    s.walls(M::Lauze, a + 0.12, b, -0.9, top);
+    s.face(M::Lauze, &[v3(-a - 0.12, top, b), v3(a + 0.12, top, b), v3(a + 0.12, top, -b), v3(-a - 0.12, top, -b)], Vec3::X, |_| 0.8);
+    if s.lod < 2 {
+        let n = if s.lod == 0 { 11 } else { 5 };
+        for i in 0..n {
+            let (p, q) = (hash(i, 1, 96), hash(i, 2, 96));
+            let w = (a + 0.1) / n as f32;
+            let x = -a - 0.1 + w * (2 * i + 1) as f32;
+            s.block(M::Lauze, v3(x - w * 0.9, top - 0.03, -b * (0.7 + 0.35 * p)), v3(x + w * 0.9, top + 0.08 + 0.12 * q, b * (0.7 + 0.35 * q)), 0.85 + 0.15 * p);
+        }
+    }
+}
+/// White with a yellow head, round on top.
+fn km_stone(s: &mut Make, [a, _]: [f32; 2], high: f32) {
+    let (d, r) = (0.11, a);
+    s.cube(M::White, v3(-a, -0.4, -d), v3(a, high - r - 0.12, d));
+    s.cube(M::Sun, v3(-a, high - r - 0.12, -d), v3(a, high - r, d));
+    let n = [10, 6, 4][s.lod];
+    let at = |i: usize| (i as f32 / n as f32 * PI).sin_cos();
+    for i in 0..n {
+        let ((p, q), (u, w)) = (at(i), at(i + 1));
+        let c = |x: f32, y: f32, z: f32| v3(x * r, high - r + y * r, z);
+        s.face(M::Sun, &[c(q, p, d), c(q, p, -d), c(w, u, -d), c(w, u, d)], Vec3::X, |_| 1.0);
+        s.face(M::Sun, &[c(0.0, 0.0, d), c(q, p, d), c(w, u, d)], Vec3::NEG_Y, |_| 1.0);
+        s.face(M::Sun, &[c(0.0, 0.0, -d), c(w, u, -d), c(q, p, -d)], Vec3::NEG_Y, |_| 1.0);
+    }
+    if s.lod == 0 {
+        s.cube(M::Tar, v3(-0.1, 0.16, d), v3(0.1, 0.2, d + 0.003));
+        s.cube(M::Tar, v3(-0.06, 0.26, d), v3(0.06, 0.34, d + 0.003));
+    }
+}
+
 fn build(name: &str, half: [f32; 2], high: f32, s: &mut Make) {
     let [a, b] = half;
     let plain = House {
@@ -1381,6 +1726,60 @@ fn build(name: &str, half: [f32; 2], high: f32, s: &mut Make) {
         }
         "wood_pile_se" => wood_pile(s, half, high),
         "snow_pile_se" => snow_pile(s, half, high),
+        "house_mc_stone" => {
+            Villa { wall: M::Stone, shutter: M::Shutter, floors: 2, windows: &[-3.2, 0.0, 3.2], door: 1, balcony: false }.build(s, half, high)
+        }
+        "house_mc_ochre" => {
+            Villa { wall: M::Ochre, shutter: M::DoorGreen, floors: 2, windows: &[-3.7, -1.3, 1.3, 3.7], door: 1, balcony: false }.build(s, half, high)
+        }
+        "house_mc_rose" => {
+            Villa { wall: M::Rose, shutter: M::Grey, floors: 2, windows: &[-3.0, 0.0, 3.0], door: 0, balcony: true }.build(s, half, high)
+        }
+        "house_mc_tall" => {
+            Villa { wall: M::Chalk, shutter: M::Shutter, floors: 3, windows: &[-2.4, 0.0, 2.4], door: 2, balcony: false }.build(s, half, high)
+        }
+        "house_mc_small" => {
+            Villa { wall: M::Chalk, shutter: M::DoorBrown, floors: 1, windows: &[-2.5, 0.0, 2.5], door: 1, balcony: false }.build(s, half, high)
+        }
+        "house_mc_hotel" => {
+            Villa { wall: M::Chalk, shutter: M::DoorBrown, floors: 4, windows: &[-7.4, -4.9, -2.45, 0.0, 2.45, 4.9, 7.4], door: 3, balcony: true }.build(s, half, high)
+        }
+        "house_mc_chapel" => chapel(s, half, high),
+        "barn_mc_stone" => {
+            s.walls(M::Stone, a, b, FOOT, 2.9);
+            s.gables(M::Stone, a, b, 2.9, high);
+            s.roof([M::Clay, M::Clay, M::Old], half, 2.9, high, [0.2, 0.35], 0.13);
+            s.on(Make::wall(0, a, b), |s| {
+                s.gate(M::Old, -a * 0.35, 0.05, [2.2, 2.2]);
+                s.window(M::Old, a * 0.5, 1.2, [0.6, 0.6], [2, 2]);
+            });
+        }
+        "shed_mc_stone" => {
+            s.walls(M::Lauze, a, b, FOOT, 2.0);
+            s.gables(M::Lauze, a, b, 2.0, high);
+            s.roof([M::Lauze, M::Lauze, M::Old], half, 2.0, high, [0.15, 0.25], 0.12);
+            s.on(Make::wall(0, a, b), |s| s.door(M::Old, M::Old, 0.0, 0.05, [0.9, 1.7]));
+        }
+        "bunker_mc" => bunker(s, half, high),
+        "fountain_mc" => fountain(s, half, high),
+        "bridge_side" | "bridge_end" => bridge(s, half, high, name == "bridge_end"),
+        "house_es_white" => flat(s, half, high, 1),
+        "house_es_two" => flat(s, half, high, 2),
+        "shed_es" => flat(s, half, high, 0),
+        "farmhouse_es" => {
+            Villa { wall: M::Chalk, shutter: M::DoorGreen, floors: 1, windows: &[-6.6, -3.9, -1.2, 1.5, 4.2, 6.8], door: 2, balcony: false }.build(s, half, high)
+        }
+        "ruin_stone_es" => ruin(s, half, high),
+        "trunk_es_a" => trunk(s, a, high, 11),
+        "trunk_es_b" => trunk(s, a, high, 29),
+        "trunk_es_low" => {
+            s.pole(M::Dead, v3(-a, 0.1, 0.0), v3(a * 0.2, 0.2, 0.05), b);
+            s.pole(M::Dead, v3(a * 0.2, 0.2, 0.05), v3(a, 0.34, -0.12), b * 0.7);
+            s.pole(M::Dead, v3(a * 0.3, 0.2, 0.0), v3(a * 0.75, high + 0.15, 0.4), 0.05);
+            s.pole(M::Dead, v3(-a * 0.2, 0.2, 0.0), v3(-a * 0.05, high, -0.45), 0.045);
+        }
+        "wall_mc_stone" => dry_wall(s, half, high),
+        "km_stone_mc" => km_stone(s, half, high),
         _ => panic!("no building {name}"),
     }
 }
@@ -1397,9 +1796,13 @@ pub fn model(wanted: impl Fn(&str) -> bool) -> Model {
             out.meshes.push(parts.map(|(mat, (verts, idx))| Prim { verts, idx, mat }).collect());
         }
     }
-    if out.nodes.is_empty() {
-        return out;
+    if !out.nodes.is_empty() {
+        dress(&mut out);
     }
+    out
+}
+/// Pictures and surfaces.
+fn dress(out: &mut Model) {
     out.images = std::thread::scope(|sc| {
         let all: Vec<_> = TEXTURES.iter().map(|t| sc.spawn(|| picture(*t))).collect();
         all.into_iter().flat_map(|j| j.join().unwrap()).collect()
@@ -1416,6 +1819,24 @@ pub fn model(wanted: impl Fn(&str) -> bool) -> Model {
             base: tex.map(|t| t as usize * 2),
             normal: tex.map(|t| t as usize * 2 + 1),
         });
+    }
+}
+/// What grows in a desert; elsewhere nothing is made but the names.
+pub fn bushes(wanted: bool) -> Model {
+    let mut out = Model { nodes: vec![], meshes: vec![], mats: vec![], images: vec![] };
+    for name in ["bush_dry_a", "bush_dry_b", "agave"] {
+        let mut s = Make { m: Mat4::IDENTITY, lod: 1, winter: false, parts: vec![Default::default(); MATS.len()] };
+        match name {
+            _ if !wanted => {}
+            "agave" => agave(&mut s),
+            _ => bush(&mut s, name == "bush_dry_b"),
+        }
+        out.nodes.push(Node { name: name.into(), parent: None, world: Mat4::IDENTITY, mesh: Some(out.meshes.len()) });
+        let parts = s.parts.into_iter().enumerate().filter(|p| !p.1 .1.is_empty());
+        out.meshes.push(parts.map(|(mat, (verts, idx))| Prim { verts, idx, mat }).collect());
+    }
+    if wanted {
+        dress(&mut out);
     }
     out
 }
