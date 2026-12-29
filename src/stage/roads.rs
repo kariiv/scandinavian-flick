@@ -27,6 +27,8 @@ pub struct Road {
     pub birch: f64,
     /// Alpine houses and stone parapets beside the road.
     pub alps: bool,
+    /// The buildings are those of Estonia.
+    pub estonia: bool,
     /// How much sand, mud, clay, turf in the middle of the road and stones there are, 0 to 1.
     pub soil: [f64; 5],
     pub(super) seed: u32,
@@ -57,7 +59,7 @@ macro_rules! file {
 }
 const GRAVEL: Road = Road {
     id: "", name: "", kind: Kind::Gravel, hw: 3.4, grade: 0.11, smooth: 9, up: 0.75, down: 0.62, jumps: &[], crest: None,
-    ice: &[], pine: 0.36, birch: 0.16, alps: false, soil: [0.0; 5], seed: 0, file: &[],
+    ice: &[], pine: 0.36, birch: 0.16, alps: false, estonia: false, soil: [0.0; 5], seed: 0, file: &[],
 };
 const SNOW: Road = Road { kind: Kind::Snow, hw: 3.2, smooth: 11, ..GRAVEL };
 const TARMAC: Road =
@@ -105,19 +107,19 @@ pub static ROADS: [Road; 9] = [
         ..TARMAC
     },
     Road {
-        id: "prangli", name: "Prangli", hw: 3.3, seed: 107, file: file!("prangli"), pine: 0.42, birch: 0.24,
+        id: "prangli", name: "Prangli", hw: 3.3, seed: 107, file: file!("prangli"), estonia: true, pine: 0.42, birch: 0.24,
         soil: [0.9, 0.35, 0.15, 0.55, 0.25],
         jumps: &[(0.1, 1.6), (0.26, 1.8), (0.44, 1.6), (0.63, 1.9), (0.84, 1.6)],
         ..GRAVEL
     },
     Road {
-        id: "nouni", name: "Nõuni", hw: 3.2, seed: 108, file: file!("nouni"), pine: 0.3, birch: 0.26,
+        id: "nouni", name: "Nõuni", hw: 3.2, seed: 108, file: file!("nouni"), estonia: true, pine: 0.3, birch: 0.26,
         soil: [0.35, 0.55, 0.85, 0.65, 0.2],
         jumps: &[(0.13, 1.7), (0.31, 1.6), (0.5, 1.8), (0.7, 1.6), (0.9, 1.7)],
         ..GRAVEL
     },
     Road {
-        id: "postitee", name: "Postitee", hw: 3.0, smooth: 5, seed: 109, file: file!("postitee"),
+        id: "postitee", name: "Postitee", hw: 3.0, smooth: 5, seed: 109, file: file!("postitee"), estonia: true,
         soil: [0.4, 0.4, 0.6, 0.0, 0.6],
         up: 0.75, down: 0.62, pine: 0.4, birch: 0.24, alps: false,
         // The old road goes over every hillock.
@@ -153,8 +155,19 @@ impl Grid {
 pub struct Home {
     pub x: f64,
     pub z: f64,
+    /// Direction of its longest wall.
     pub yaw: f64,
     pub area: f64,
+    pub kind: Use,
+    /// Its longest wall, if it is known.
+    pub long: Option<f64>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    Any,
+    Greenhouse,
+    BusStop,
+    Ruin,
 }
 
 /// A public road that leaves the stage at a crossing.
@@ -229,7 +242,8 @@ impl Road {
             let near = r.heights(ax, az, near, 20.0);
             let far = r.heights(bx, bz, far, 4.0);
             let lakes = (0..lakes).map(|_| r.f()).collect();
-            let homes = (0..homes).map(|_| Home { x: r.f(), z: r.f(), yaw: r.f(), area: r.f() }).collect();
+            let mut homes: Vec<Home> =
+                (0..homes).map(|_| Home { x: r.f(), z: r.f(), yaw: r.f(), area: r.f(), kind: Use::Any, long: None }).collect();
             let packed = r.n();
             let cover: Vec<u8> =
                 r.0[..packed].chunks(2).flat_map(|c| std::iter::repeat_n(c[1], c[0] as usize)).collect();
@@ -242,6 +256,13 @@ impl Road {
                     Side { s, hw, rank, paved, line: (0..n).map(|_| [r.f(), r.f()]).collect() }
                 })
                 .collect();
+            // Files made since the buildings of Estonia say more about each.
+            if !r.0.is_empty() {
+                for h in &mut homes {
+                    h.kind = [Use::Any, Use::Greenhouse, Use::BusStop, Use::Ruin][r.take::<1>()[0] as usize];
+                    h.long = Some(r.f());
+                }
+            }
             Data { size, base, line, homes, sides, near, far, lakes, cell, cx, cz, cover }
         })
     }

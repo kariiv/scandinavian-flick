@@ -301,3 +301,80 @@ fn times() {
     }
     let _ = Kind::Gravel;
 }
+
+/// The buildings of Estonia stand where the map has them, clear of the road, and can be hit.
+#[test]
+fn estonia() {
+    use flick::stage::homes;
+    for id in ["prangli", "nouni", "postitee"] {
+        let road = ROADS.iter().find(|r| r.id == id).unwrap();
+        for back in [false, true] {
+            let s = Stage::build(Course::Real(road), back, true);
+            let map = &road.data().homes;
+            let all: Vec<_> = s.items.iter().filter_map(|i| homes::find(i.name).map(|h| (i, h))).collect();
+            let count = |k: &str| all.iter().filter(|(i, _)| i.name.contains(k)).count();
+            let farms = all.iter().filter(|(i, _)| !["well", "wood_pile", "bus_stop"].iter().any(|k| i.name.contains(k))).count();
+            println!("{id}: {farms} of {} buildings, {} wells, {} bus stops, {} ruins", map.len(), count("well"), count("bus_stop"), count("ruin"));
+            assert!(farms * 10 > map.len() * 7 && count("well") > 5 && (2..8).contains(&count("bus_stop")) && count("ruin") > 0);
+            assert!(!s.items.iter().any(|i| i.name == "house_red" || i.name == "barn_red"), "Swedish houses in {id}");
+            for (i, h) in &all {
+                assert!(!i.solids.is_empty(), "{} cannot be hit", i.name);
+                let (c, n) = (i.yaw.cos(), i.yaw.sin());
+                for (p, q) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0), (0.0, 1.0), (0.0, -1.0)] {
+                    let (p, q) = (p * h.half[0], q * h.half[1]);
+                    let (x, z) = (i.x + p * c + q * n, i.z - p * n + q * c);
+                    let g = s.ground(x, z);
+                    let edge = g.d.abs() - s.hw[g.s.max(0.0) as usize] as f64;
+                    assert!(edge > 1.0, "{} at {:.0} m is {edge:.1} m from the road", i.name, g.s);
+                }
+                let far = map.iter().map(|m| (m.x - i.x).hypot(m.z - i.z)).fold(f64::MAX, f64::min);
+                assert!(far < 25.0 || i.name == "bus_stop_ee", "{} stands {far:.0} m from any building on the map", i.name);
+                assert!(!s.people.iter().any(|m| {
+                    let (dx, dz) = (m.x - i.x, m.z - i.z);
+                    (dx * c - dz * n).abs() < h.half[0] && (dx * n + dz * c).abs() < h.half[1]
+                }), "someone stands inside {}", i.name);
+            }
+        }
+    }
+}
+
+/// A car thrown at the front of a building stops there and does not come through.
+#[test]
+fn walls() {
+    use flick::stage::homes;
+    let mut seen = vec![];
+    for r in ROADS.iter().filter(|r| r.estonia) {
+        let s = Stage::build(Course::Real(r), false, true);
+        for it in &s.items {
+            let Some(h) = homes::find(it.name) else { continue };
+            let (n, c) = (it.yaw.sin(), it.yaw.cos());
+            let off = h.half[1] + 5.0;
+            let (x, z) = (it.x + n * off, it.z + c * off);
+            // Level ground in front of it, and nothing else in the way.
+            let mut free = true;
+            s.solids_near(x, z, 2.6, |_, _| free = false);
+            if seen.contains(&it.name) || !free || (s.terr(x, z) - it.y).abs() > 0.5 {
+                continue;
+            }
+            seen.push(it.name);
+            let mut v = Vehicle::new(car("halden"), &s, Default::default());
+            v.reset_at(&s, x, z, it.yaw + std::f64::consts::PI);
+            v.vel = [-n * 16.7, 0.0, -c * 16.7];
+            let (mut deep, mut hits) = (f64::MAX, 0);
+            for _ in 0..180 {
+                v.step(&s, STEP, None);
+                hits += v.events.len();
+                v.events.clear();
+                let (dx, dz) = (v.pos[0] - it.x, v.pos[2] - it.z);
+                if (dx * c - dz * n).abs() < h.half[0] {
+                    deep = deep.min(dx * n + dz * c - h.half[1]);
+                }
+            }
+            println!("{:18} the middle of the car came as near as {deep:.1} m to the wall, {:.0} km/h after it", it.name, v.speed * 3.6);
+            // Half the car is 2 m long; its nose is crushed.
+            let least = if h.half[0] < 2.0 { -1.0 } else { 0.7 };
+            assert!(hits > 0 && deep > least && deep < 2.6, "{}: {deep:.2} m", it.name);
+        }
+    }
+    assert!(seen.len() >= 15, "only {seen:?}");
+}

@@ -6,6 +6,7 @@ pub mod fx;
 pub mod glb;
 pub mod grade;
 pub mod land;
+pub mod homes;
 pub mod light;
 pub mod plants;
 pub mod sky;

@@ -30,7 +30,7 @@ impl Matter {
             (&["snow_pole", "cone", "marker", "barrier", "flag", "tape", "arch"], Plastic),
             (&["guard", "rail", "lattice", "van", "pickup", "tractor", "gantry", "gazebo", "tripod", "vehicle"], Rail),
             (&["sign", "dist", "ctrl", "chevron", "arrow", "post", "board", "pole"], Post),
-            (&["house", "barn", "shed", "chalet"], House),
+            (&["house", "barn", "shed", "chalet", "well", "bus_stop"], House),
             (&["snow", "bank"], Snow),
         ];
         let n = name.to_lowercase();

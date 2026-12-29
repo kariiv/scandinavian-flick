@@ -491,6 +491,8 @@ impl World {
                 (p["name"].as_str().unwrap().to_string(), m as f32)
             })
             .collect();
+        let mut homes = super::homes::model(|n| s.items.iter().any(|i| i.name == n));
+        let mh = b.materials(&mut homes, |_| PROP, snow);
         let range = |r: f32| {
             let r = r.max(0.35);
             [(r * 11.0 + 7.0).clamp(12.0, 90.0), (r * 42.0 + 20.0).clamp(45.0, 330.0), (r * 240.0 + 60.0).clamp(140.0, 2600.0)]
@@ -507,7 +509,8 @@ impl World {
         };
         for (i, it) in s.items.iter().enumerate() {
             let g = *by_name.entry(it.name).or_insert_with(|| {
-                let mut levels = b.levels(&props, it.name, mp);
+                let home = crate::stage::homes::find(it.name);
+                let mut levels = if home.is_some() { b.levels(&homes, it.name, mh) } else { b.levels(&props, it.name, mp) };
                 assert!(!levels.is_empty(), "prop model {}", it.name);
                 if it.name == "gantry_finish" {
                     for n in ["gantry_finish_screen_F", "gantry_finish_screen_B"] {
@@ -516,7 +519,7 @@ impl World {
                     }
                 }
                 let wire = it.name == "wire";
-                let size = sizes.get(it.name).copied().unwrap_or(1.0) * it.scale as f32;
+                let size = home.map_or(sizes.get(it.name).copied().unwrap_or(1.0), |h| f64::max(h.half[0] * 2.0, h.high) as f32) * it.scale as f32;
                 groups.push(Group {
                     levels,
                     list: vec![],

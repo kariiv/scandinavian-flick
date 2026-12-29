@@ -1,0 +1,94 @@
+//! Buildings of a country: their sizes and what of them can be hit. `render::homes` gives them their looks.
+use crate::data::PropDef;
+use std::sync::LazyLock;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Body {
+    /// Closed on all sides.
+    Block,
+    /// Walls only, one can fall in: from behind along both sides, and in front too.
+    Walls(bool),
+    Round,
+}
+/// Lies along x; its front looks along z.
+pub struct Home {
+    pub name: &'static str,
+    /// Half its length and half its width, without the roof's edges.
+    pub half: [f64; 2],
+    pub high: f64,
+    pub body: Body,
+}
+const fn home(name: &'static str, a: f64, b: f64, high: f64, body: Body) -> Home {
+    Home { name, half: [a, b], high, body }
+}
+use Body::*;
+pub static ESTONIA: [Home; 20] = [
+    home("house_ee_yellow", 5.2, 3.7, 6.6, Block),
+    home("house_ee_green", 5.8, 4.0, 6.9, Block),
+    home("house_ee_brown", 4.7, 3.6, 6.4, Block),
+    home("house_ee_grey", 5.0, 3.5, 6.2, Block),
+    home("house_ee_brick", 4.8, 4.5, 8.4, Block),
+    home("house_ee_log", 5.4, 3.3, 5.9, Block),
+    home("farmhouse_ee_reed", 9.6, 4.4, 7.6, Block),
+    home("farmhouse_ee_tin", 9.0, 4.0, 6.9, Block),
+    home("barn_ee_stone", 9.0, 4.8, 7.6, Block),
+    home("barn_ee_plank", 6.5, 4.0, 6.4, Block),
+    home("barn_ee_brick", 14.0, 5.6, 6.6, Block),
+    home("shed_ee_plank", 2.7, 1.9, 3.3, Block),
+    home("shed_ee_granary", 4.0, 2.6, 4.6, Block),
+    home("shed_ee_sauna", 3.1, 2.2, 3.9, Block),
+    home("greenhouse_ee", 3.4, 1.5, 2.2, Block),
+    home("ruin_stone_ee", 6.4, 4.1, 4.6, Walls(true)),
+    home("bus_stop_ee", 1.9, 0.9, 2.5, Walls(false)),
+    home("well_shed_ee", 0.7, 0.7, 2.3, Round),
+    home("well_pole_ee", 0.7, 0.7, 6.5, Round),
+    home("wood_pile_ee", 1.5, 0.35, 1.3, Block),
+];
+pub fn find(name: &str) -> Option<&'static Home> {
+    ESTONIA.iter().find(|h| h.name == name)
+}
+
+/// What of a building can be hit: posts in a row, as with every other thing beside the road.
+pub fn solid(name: &str) -> Option<&'static PropDef> {
+    static ALL: LazyLock<Vec<PropDef>> = LazyLock::new(|| ESTONIA.iter().map(Home::posts).collect());
+    ESTONIA.iter().position(|h| h.name == name).map(|i| &ALL[i])
+}
+impl Home {
+    fn posts(&self) -> PropDef {
+        let [a, b] = self.half;
+        let mut s = vec![];
+        let mut row = |from: [f64; 2], to: [f64; 2], r: f64, step: f64| {
+            let n = ((to[0] - from[0]).hypot(to[1] - from[1]) / step).ceil().max(1.0);
+            for i in 0..=n as usize {
+                let t = i as f64 / n;
+                s.push([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, r]);
+            }
+        };
+        match self.body {
+            Round => row([0.0; 2], [0.0; 2], a, 9.0),
+            Block => {
+                row([b - a, 0.0], [a - b, 0.0], b, b * 0.8);
+                // The corners.
+                let r = 0.5f64.min(b / 2.0);
+                for (x, z) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                    row([x * (a - r), z * (b - r)], [x * (a - b * 0.45).max(0.0), z * (b - r)], r, r * 1.6);
+                }
+            }
+            Walls(front) => {
+                let r = if a > 3.0 { 0.35 } else { 0.14 };
+                let (p, q) = (a - r, b - r);
+                row([-p, -q], [p, -q], r, r * 1.7);
+                for x in [-p, p] {
+                    row([x, -q], [x, q], r, r * 1.7);
+                }
+                if front {
+                    row([-p, q], [-1.1, q], r, r * 1.7);
+                    row([1.1, q], [p, q], r, r * 1.7);
+                }
+            }
+        }
+        // Row ends that meet are there once.
+        s.dedup_by(|a, b| a == b);
+        PropDef { m: 0.0, h: self.high * 0.8, s }
+    }
+}

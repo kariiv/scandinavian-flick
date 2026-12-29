@@ -468,7 +468,9 @@ def make(job):
         close = [math.dist(road[i], (x, z)) for a in range(-4, 5) for b in range(-4, 5) for i in cells.get((c[0] + a, c[1] + b), ())]
         if area < 12 or not close or not 9 < min(close) < 150: continue
         a, b = max(zip(p, p[1:]), key=lambda s: math.dist(*s))
-        homes.append((x, z, math.atan2(b[0] - a[0], b[1] - a[1]), area))
+        t = e['tags']
+        kind = 1 if t['building'] == 'greenhouse' else 2 if t.get('shelter_type') == 'public_transport' else 3 if t['building'] == 'ruins' else 0
+        homes.append((x, z, math.atan2(b[0] - a[0], b[1] - a[1]), area, kind, math.dist(a, b)))
 
     out = bytearray(b'ROAD1\0\0\0')
     out += struct.pack('<2f3f', *size, NEAR, FAR, CELL) + struct.pack('<f', base)
@@ -476,11 +478,12 @@ def make(job):
     for p in road: out += struct.pack('<2f', *p)
     for g in (near, far): out += b''.join(struct.pack('<h', max(-32768, min(32767, round((v - base) * 20 if g is near else (v - base) * 4)))) for v in g)
     for v in lakes: out += struct.pack('<f', v - base)
-    for v in homes: out += struct.pack('<4f', *v)
+    for v in homes: out += struct.pack('<4f', *v[:4])
     c = pack(cover)
     out += struct.pack('<I', len(c)) + c
     for s, rank, half, hard, p, _ in arms:
         out += struct.pack('<If3I', s, half, rank, hard, len(p)) + b''.join(struct.pack('<2f', *q) for q in p)
+    for v in homes: out += struct.pack('<Bf', *v[4:])   # what it is, and its longest wall
     with open(os.path.join(folder, id + '.road'), 'wb') as f: f.write(out)
 
     close = min((math.dist(road[i], road[j]) for i in range(0, len(road), 4) for j in range(i + 48, min(len(road), i + 500), 3)), default=99)

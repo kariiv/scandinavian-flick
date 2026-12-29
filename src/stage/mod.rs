@@ -1,4 +1,5 @@
 //! A rally stage: road, terrain, surfaces and everything placed along it.
+pub mod homes;
 pub mod noise;
 pub mod notes;
 pub mod pools;

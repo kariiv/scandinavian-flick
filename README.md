@@ -162,7 +162,7 @@ If nothing is found in the local network, allow the game in the firewall: Window
 
 ## Real roads
 
-**Real**, from open data: the line of the road, the hills, lakes, fields and forests, where buildings stand, and the public roads that cross or leave the stage.
+**Real**, from open data: the line of the road, the hills, lakes, fields and forests, where buildings stand and how large they are, and the public roads that cross or leave the stage.
 **Made up**, because the data does not have it: the width of the road, most jumps, ice, single trees, walls and rails, how the buildings look, and what closes the crossings: barriers, bales and parked cars.
 Side roads are kept for up to 300 m; where two arms fork within a few metres only the larger one is there.
 Tight hairpins are opened up a little so that the cars get round, and the lines are smoothed.
@@ -315,4 +315,5 @@ without anything being wrong with the game.
 | `data` | Cars, tyres, stages and other numbers; packed and built into the program by `build.rs` |
 | `tests` | Tests and the recorded numbers they compare with |
 | `tools/roads.py`, `tools/times.py` | Make the real roads and the rivals' times |
+| `src/stage/homes.rs`, `src/render/homes.rs` | Buildings of a country: their sizes and what can be hit; their shapes and surfaces, made in code when a stage loads. So far Estonia |
 | The rest of `tools`, `reference`, `scandinavian-flick.html` | The original browser game and scripts that took data from it; needed for packing and its test, not to build or play |
