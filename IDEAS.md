@@ -4,7 +4,7 @@ Small and large things that could make the rally feel better. Nothing here is pr
 
 ## Next
 
-1. **Models for the other countries**: Finland, Sweden, Monte Carlo.
+1. **Models for the other countries**: Sweden, Monte Carlo.
 2. **A car with rear-wheel drive.**
 
 ## Sun and time of day
@@ -45,7 +45,7 @@ Done, but for what comes last in this list.
 ## Models for each country
 
 - Done: Estonia, with farmhouses, old and ruined houses, barns, granaries, saunas, wells, firewood, greenhouses and bus stops. Still open there: windmills, churches, mailboxes.
-- Finland: barns, saunas by the lake, rows of mailboxes.
+- Done: Finland, with red farms, post-war houses, large barns, lakeside saunas with jetties and boats, hay barns, bales, mailboxes, milk stands and flag poles.
 - Sweden: red cottages with white corners, timber stacks, snow poles.
 - Monte Carlo: stone walls, chapels, tunnels, village streets, guard rails.
 - For all: hay bales, tractors, wrecked cars, power lines, road signs of the country.

@@ -2,7 +2,7 @@
 //! They lie along x with the front along z, and the floor of each is at 0. Sizes are in `stage::homes`.
 use super::glb::{Mat, Model, Node, Prim, Vertex};
 use super::tex::Img;
-use crate::stage::homes::ESTONIA;
+use crate::stage::homes::HOMES;
 use glam::{Mat4, Quat, Vec3};
 use std::f32::consts::{PI, TAU};
 
@@ -167,10 +167,11 @@ fn picture(t: Tex) -> [Img; 2] {
 enum M {
     Yellow, Green, Brown, Grey, Old, Log, LogDark, Stone, Brick, RedBrick, Wave, Reed, Plaster, Mint, Tin, RedTin,
     White, Dark, Glass, Film, Wood, Blue, Steel, DoorGreen, DoorBrown,
+    FaluRed, WhiteBoard, Cream, Pale, Felt, RedLog, Orange, Lime, Tar,
 }
 type Spec = (Option<Tex>, [f32; 3], f32, f32);
 /// Surface, colour, how rough, lacquer.
-const MATS: [Spec; 25] = [
+const MATS: [Spec; 34] = [
     (Some(Tex::Board), [0.80, 0.52, 0.17], 0.8, 0.0),
     (Some(Tex::Board), [0.24, 0.36, 0.22], 0.8, 0.0),
     (Some(Tex::Board), [0.36, 0.13, 0.08], 0.8, 0.0),
@@ -196,6 +197,16 @@ const MATS: [Spec; 25] = [
     (None, [0.35, 0.36, 0.37], 0.45, 0.0),
     (Some(Tex::Board), [0.10, 0.22, 0.14], 0.7, 0.0),
     (Some(Tex::Board), [0.26, 0.15, 0.08], 0.75, 0.0),
+    // Finland: red ochre, white and light paint, roofing felt, red logs.
+    (Some(Tex::Board), [0.36, 0.075, 0.045], 0.9, 0.0),
+    (Some(Tex::Board), [0.90, 0.89, 0.85], 0.75, 0.0),
+    (Some(Tex::Board), [0.95, 0.72, 0.30], 0.75, 0.0),
+    (Some(Tex::Board), [0.55, 0.68, 0.55], 0.75, 0.0),
+    (Some(Tex::Tin), [0.085, 0.09, 0.095], 0.7, 0.0),
+    (Some(Tex::Log), [0.36, 0.085, 0.05], 0.9, 0.0),
+    (None, [0.62, 0.17, 0.02], 0.5, 0.0),
+    (None, [0.10, 0.28, 0.12], 0.5, 0.0),
+    (None, [0.075, 0.045, 0.028], 0.6, 0.2),
 ];
 
 // ---- shapes ----
@@ -348,17 +359,20 @@ impl Make {
         }
     }
     /// A pair of large doors with crossed boards.
-    fn gate(&mut self, mat: M, x: f32, y: f32, [w, h]: [f32; 2]) {
+    fn gate(&mut self, mat: M, x: f32, y: f32, size: [f32; 2]) {
+        self.gates(mat, M::Old, x, y, size);
+    }
+    fn gates(&mut self, mat: M, brace: M, x: f32, y: f32, [w, h]: [f32; 2]) {
         for s in [-1.0, 1.0] {
             let c = x + s * w / 4.0;
             self.cube(mat, v3(c - w / 4.0 + 0.015, y, 0.0), v3(c + w / 4.0 - 0.015, y + h, 0.05));
             if self.lod == 0 {
                 for k in [0.12, 0.84] {
-                    self.cube(M::Old, v3(c - w / 4.0 + 0.05, y + h * k, 0.04), v3(c + w / 4.0 - 0.05, y + h * k + 0.13, 0.085));
+                    self.cube(brace, v3(c - w / 4.0 + 0.05, y + h * k, 0.04), v3(c + w / 4.0 - 0.05, y + h * k + 0.13, 0.085));
                 }
                 let turn = Mat4::from_rotation_translation(Quat::from_rotation_z(s * (h * 0.66).atan2(w / 2.0)), v3(c, y + h * 0.51, 0.06));
                 let long = (w / 2.0).hypot(h * 0.66) / 2.0 - 0.12;
-                self.on(turn, |s| s.cube(M::Old, v3(-long, -0.06, -0.02), v3(long, 0.06, 0.02)));
+                self.on(turn, |s| s.cube(brace, v3(-long, -0.06, -0.02), v3(long, 0.06, 0.02)));
             }
         }
     }
@@ -437,10 +451,10 @@ const FLOOR: f32 = 0.4;
 impl House {
     fn build(&self, s: &mut Make, [a, b]: [f32; 2], ridge: f32) {
         let logs = matches!(self.wall, M::Log | M::LogDark);
-        s.walls(if self.wall == M::Brick { M::Plaster } else { M::Stone }, a + 0.05, b + 0.05, -1.6, FLOOR);
+        s.walls(if matches!(self.wall, M::Brick | M::RedBrick | M::WhiteBoard | M::Pale) { M::Plaster } else { M::Stone }, a + 0.05, b + 0.05, -1.6, FLOOR);
         s.walls(self.wall, a, b, FLOOR, self.eave);
         s.gables(self.gable, a, b, self.eave, ridge);
-        s.corners(if logs { self.wall } else if self.wall == M::Brick { M::Brick } else { M::White }, a, b, FLOOR, self.eave);
+        s.corners(if logs || matches!(self.wall, M::Brick | M::RedBrick) { self.wall } else { M::White }, a, b, FLOOR, self.eave);
         let edge = if logs { M::Old } else { M::White };
         s.roof([self.roof, edge, M::Old], [a, b], self.eave, ridge, [0.45, 0.5], 0.09);
         for x in self.chimneys {
@@ -585,7 +599,7 @@ fn barn(s: &mut Make, [a, b]: [f32; 2], ridge: f32, wall: M) {
     }
 }
 
-fn granary(s: &mut Make, [a, b]: [f32; 2], ridge: f32) {
+fn granary(s: &mut Make, [a, b]: [f32; 2], ridge: f32, [logs, boards, roof]: [M; 3]) {
     let (eave, floor, back) = (2.55, 0.5, 0.95);
     // It stands on stones, so that no mouse gets in, and has a gallery in front.
     for x in [-1.0, -0.33, 0.33, 1.0] {
@@ -595,8 +609,8 @@ fn granary(s: &mut Make, [a, b]: [f32; 2], ridge: f32) {
     }
     s.cube(M::Old, v3(-a, floor - 0.15, -b), v3(a, floor, b));
     s.on(Mat4::from_translation(v3(0.0, 0.0, -back / 2.0)), |s| {
-        s.walls(M::Log, a, b - back / 2.0, floor, eave);
-        s.corners(M::Log, a - 0.05, b - back / 2.0, floor, eave);
+        s.walls(logs, a, b - back / 2.0, floor, eave);
+        s.corners(logs, a - 0.05, b - back / 2.0, floor, eave);
         s.on(Make::wall(0, a, b - back / 2.0), |s| {
             for x in [-0.5, 0.5] {
                 s.door(M::DoorBrown, M::Old, x * a, floor + 0.1, [1.0, 1.7]);
@@ -606,9 +620,9 @@ fn granary(s: &mut Make, [a, b]: [f32; 2], ridge: f32) {
     for x in [-1.0, -0.34, 0.34, 1.0] {
         s.cube(M::Old, v3(x * (a - 0.1) - 0.08, floor, b - 0.18), v3(x * (a - 0.1) + 0.08, eave, b - 0.02));
     }
-    s.gables(M::Old, a, b, eave, ridge);
+    s.gables(boards, a, b, eave, ridge);
     s.cube(M::Old, v3(-a, eave - 0.18, b - 0.2), v3(a, eave, b));
-    s.roof([M::Wave, M::Old, M::Old], [a, b], eave, ridge, [0.35, 0.35], 0.07);
+    s.roof([roof, M::Old, M::Old], [a, b], eave, ridge, [0.35, 0.35], 0.07);
 }
 
 fn ruin(s: &mut Make, [a, b]: [f32; 2], high: f32) {
@@ -796,6 +810,211 @@ fn greenhouse(s: &mut Make, [a, b]: [f32; 2], high: f32) {
     }
 }
 
+// ---- Finland ----
+/// The cowshed of brick below, the hay above it behind red boards.
+fn barn_large(s: &mut Make, [a, b]: [f32; 2], ridge: f32) {
+    let (low, eave) = (2.7, 4.7);
+    s.walls(M::Plaster, a + 0.02, b + 0.02, -1.6, 0.4);
+    s.walls(M::RedBrick, a, b, 0.4, low);
+    s.walls(M::FaluRed, a + 0.05, b + 0.05, low, eave);
+    s.gables(M::FaluRed, a + 0.05, b + 0.05, eave, ridge);
+    s.corners(M::WhiteBoard, a + 0.05, b + 0.05, low, eave);
+    s.roof([M::Tin, M::WhiteBoard, M::Old], [a, b], eave, ridge, [0.45, 0.55], 0.06);
+    for side in [0, 2] {
+        s.on(Make::wall(side, a, b), |s| {
+            for i in 0..7 {
+                let x = (i as f32 - 3.0) * a * 0.27;
+                if side == 0 && i == 3 {
+                    s.gates(M::DoorBrown, M::White, x, 0.05, [2.5, 2.4]);
+                } else {
+                    s.window(M::White, x, 1.35, [1.2, 0.75], [3, 1]);
+                }
+            }
+        });
+    }
+    for side in [1, 3] {
+        s.on(Make::wall(side, a + 0.05, b), |s| {
+            s.gates(M::FaluRed, M::White, 0.0, low + 0.1, [2.8, 2.6]);
+            s.door(M::DoorBrown, M::White, -b * 0.6, 0.4, [1.0, 2.0]);
+            s.window(M::White, 0.0, eave + 1.5, [0.9, 0.9], [2, 2]);
+        });
+    }
+}
+/// Grey logs with gaps, wider at the top, so that rain drips off clear of the hay.
+fn barn_hay(s: &mut Make, [a, b]: [f32; 2], ridge: f32) {
+    let (lean, eave) = (0.35, 2.7);
+    let (p, q) = (a - lean, b - lean);
+    for x in [-1.0, 1.0] {
+        for z in [-1.0, 1.0] {
+            s.block(M::Stone, v3(x * p - 0.3, -1.2, z * q - 0.3), v3(x * p + 0.3, 0.22, z * q + 0.3), 0.8);
+        }
+    }
+    let foot = [[-p, q], [p, q], [p, -q], [-p, -q]];
+    let top = [[-a, b], [a, b], [a, -b], [-a, -b]];
+    for i in 0..4 {
+        let k = (i + 1) % 4;
+        let c = [v3(foot[i][0], 0.2, foot[i][1]), v3(foot[k][0], 0.2, foot[k][1]), v3(top[k][0], eave, top[k][1]), v3(top[i][0], eave, top[i][1])];
+        s.face(M::Log, &c, Vec3::NEG_Y, |v| if v.y > 1.0 { 0.65 } else { 0.8 });
+        if s.lod < 2 {
+            // The ends of the logs, along the leaning corner.
+            let (u, w) = (v3(foot[i][0], 0.2, foot[i][1]), v3(top[i][0], eave, top[i][1]));
+            let n = if s.lod == 0 { 10 } else { 5 };
+            for j in 0..n {
+                let c = u.lerp(w, (j as f32 + 0.5) / n as f32);
+                let r = 0.24;
+                s.block(M::Log, c - v3(r, 0.09, 0.09), c + v3(r, 0.09, 0.09), 0.8);
+                s.block(M::Log, c - v3(0.09, 0.09, r), c + v3(0.09, 0.09, r), 0.8);
+            }
+        }
+    }
+    // The opening, half closed with poles, hay behind them.
+    let tilt = Mat4::from_rotation_translation(Quat::from_rotation_x((lean / (eave - 0.2)).atan()), v3(0.0, 0.2, q + 0.02));
+    s.on(tilt, |s| {
+        s.cube(M::Dark, v3(-0.75, 0.1, -0.02), v3(0.75, 2.05, 0.01));
+        s.cube(M::Yellow, v3(-0.74, 0.1, 0.0), v3(0.74, 0.8, 0.03));
+        for y in [0.35, 0.75, 1.15] {
+            s.cube(M::Old, v3(-0.95, y, 0.03), v3(0.95, y + 0.1, 0.1));
+        }
+    });
+    s.gables(M::Old, a, b, eave, ridge);
+    s.roof([M::Old, M::Old, M::Old], [a, b], eave, ridge, [0.45, 0.5], 0.07);
+}
+/// Beside a lake: two rooms and a porch that looks at the water.
+fn sauna(s: &mut Make, [a, b]: [f32; 2], ridge: f32) {
+    let (eave, floor, back) = (2.45, 0.35, 1.3);
+    s.walls(M::Stone, a - 0.1, b - 0.1, -1.6, floor - 0.12);
+    s.cube(M::Old, v3(-a, floor - 0.14, -b), v3(a, floor, b));
+    s.on(Mat4::from_translation(v3(0.0, 0.0, -back / 2.0)), |s| {
+        let q = b - back / 2.0;
+        s.walls(M::RedLog, a - 0.1, q, floor, eave);
+        s.corners(M::RedLog, a - 0.1, q, floor, eave);
+        s.on(Make::wall(0, a - 0.1, q), |s| {
+            s.door(M::DoorBrown, M::White, -a * 0.5, floor, [0.85, 1.8]);
+            s.window(M::White, a * 0.42, 1.15, [1.1, 0.75], [2, 1]);
+        });
+        for side in [1, 3] {
+            s.on(Make::wall(side, a - 0.1, q), |s| s.window(M::White, 0.0, 1.3, [0.55, 0.55], [2, 2]));
+        }
+        s.cube(M::Old, v3(0.2, floor + 0.42, q + 0.12), v3(a - 0.35, floor + 0.47, q + 0.5));
+    });
+    for x in [-a + 0.12, 0.0, a - 0.12] {
+        s.cube(M::WhiteBoard, v3(x - 0.06, floor, b - 0.16), v3(x + 0.06, eave, b - 0.04));
+    }
+    for (x, y) in [(-a + 0.12, floor + 0.8), (0.0, floor + 0.8)].into_iter().skip(1) {
+        s.cube(M::WhiteBoard, v3(x, y, b - 0.14), v3(a - 0.12, y + 0.08, b - 0.06));
+    }
+    s.gables(M::FaluRed, a - 0.05, b, eave, ridge);
+    s.roof([M::Felt, M::WhiteBoard, M::Old], [a, b], eave, ridge, [0.35, 0.35], 0.06);
+    s.pole(M::Steel, v3(a * 0.55, ridge - 0.9, -0.3), v3(a * 0.55, ridge + 0.75, -0.3), 0.11);
+    s.steps(-a * 0.5, floor, 1.0);
+}
+fn jetty(s: &mut Make, [a, b]: [f32; 2]) {
+    let n = if s.lod == 0 { 26 } else { 1 };
+    for i in 0..n {
+        let (p, q) = (-b + 2.0 * b * i as f32 / n as f32, -b + 2.0 * b * (i + 1) as f32 / n as f32);
+        s.block(M::Old, v3(-a, 0.0, p + 0.01), v3(a, 0.05, q - 0.01), 1.0);
+    }
+    for x in [-a + 0.12, a - 0.12] {
+        s.cube(M::Old, v3(x - 0.06, -0.14, -b), v3(x + 0.06, 0.0, b));
+        for z in [-0.35, 0.3, 0.95] {
+            s.pole(M::Old, v3(x, -2.2, z * b), v3(x, if z > 0.9 { 0.75 } else { 0.0 }, z * b), 0.07);
+        }
+    }
+    // A ladder for swimming.
+    for x in [-0.22, 0.22] {
+        s.pole(M::Steel, v3(x, -1.0, b + 0.06), v3(x, 0.8, b + 0.06), 0.02);
+    }
+}
+fn boat(s: &mut Make, [a, b]: [f32; 2]) {
+    let n = [14, 8, 6][s.lod];
+    // Along the boat from -1 to 1: half its width, its keel, its upper edge.
+    let at = |i: usize| {
+        let t = i as f32 / n as f32 * 2.0 - 1.0;
+        let w = (b * (1.0 - t.abs().powf(2.4)).max(0.0).powf(0.7)).max(0.015);
+        (t * a, w, 0.05 + 0.32 * t.abs().powf(3.5), 0.42 + 0.26 * t * t)
+    };
+    for i in 0..n {
+        let ((x, w, k, y), (p, v, l, h)) = (at(i), at(i + 1));
+        for q in [1.0, -1.0] {
+            let bilge = |x: f32, w: f32, k: f32| v3(x, k + 0.05, q * w * 0.62);
+            let rows = [[v3(x, k, 0.0), v3(p, l, 0.0)], [bilge(x, w, k), bilge(p, v, l)], [v3(x, y, q * w), v3(p, h, q * v)]];
+            for r in rows.windows(2) {
+                let mut c = [r[0][0], r[0][1], r[1][1], r[1][0]];
+                if q < 0.0 {
+                    c.reverse();
+                }
+                // Twisted, so in triangles; at the very ends some have no area.
+                for t in [[c[0], c[1], c[2]], [c[0], c[2], c[3]]] {
+                    if (t[1] - t[0]).cross(t[2] - t[0]).length() < 1e-4 {
+                        continue;
+                    }
+                    s.face(M::Tar, &t, Vec3::X, |_| 0.9);
+                    s.face(M::Wood, &[t[2], t[1], t[0]].map(|v| v + Vec3::Y * 0.012), Vec3::X, |v| 0.35 + v.y);
+                }
+            }
+            s.pole(M::Wood, v3(x, y, q * w), v3(p, h, q * v), 0.025);
+        }
+    }
+    for x in [-1.1, 0.0, 1.0] {
+        let w = b * 0.86;
+        s.cube(M::Wood, v3(x - 0.12, 0.36, -w), v3(x + 0.12, 0.39, w));
+    }
+    if s.lod == 0 {
+        for q in [1.0, -1.0] {
+            s.pole(M::Wood, v3(-1.5, 0.46, q * 0.22), v3(1.3, 0.44, q * 0.3), 0.022);
+        }
+    }
+}
+fn mailboxes(s: &mut Make, [a, _]: [f32; 2]) {
+    for x in [-a + 0.12, a - 0.12] {
+        s.pole(M::Old, v3(x, -0.6, 0.0), v3(x, 1.0, 0.0), 0.05);
+    }
+    s.cube(M::Old, v3(-a, 0.98, -0.12), v3(a, 1.02, 0.12));
+    let n = 5;
+    for i in 0..n {
+        let x = -a + 0.2 + i as f32 * (2.0 * a - 0.4) / (n - 1) as f32;
+        let m = [M::Lime, M::Orange, M::White, M::Lime, M::Blue][i];
+        s.cube(m, v3(x - 0.15, 1.02, -0.2), v3(x + 0.15, 1.3, 0.2));
+        // A lid like a small roof.
+        s.slab([m; 3], &[v3(x - 0.17, 1.27, 0.23), v3(x + 0.17, 1.27, 0.23), v3(x + 0.17, 1.38, -0.22), v3(x - 0.17, 1.38, -0.22)], 0.015);
+        if s.lod == 0 {
+            s.cube(M::Dark, v3(x - 0.1, 1.2, 0.2), v3(x + 0.1, 1.215, 0.204));
+            s.cube(M::White, v3(x - 0.07, 1.08, 0.2), v3(x + 0.07, 1.14, 0.204));
+        }
+    }
+}
+fn milk_stand(s: &mut Make, [a, b]: [f32; 2]) {
+    for x in [-a + 0.1, a - 0.1] {
+        for z in [-b + 0.1, b - 0.1] {
+            s.cube(M::Old, v3(x - 0.07, -0.6, z - 0.07), v3(x + 0.07, 0.85, z + 0.07));
+        }
+    }
+    s.cube(M::Old, v3(-a, 0.62, b - 0.06), v3(a, 0.76, b));
+    let n = if s.lod == 0 { 7 } else { 1 };
+    for i in 0..n {
+        let (p, q) = (-b + 2.0 * b * i as f32 / n as f32, -b + 2.0 * b * (i + 1) as f32 / n as f32);
+        s.cube(M::Old, v3(-a, 0.85, p + 0.008), v3(a, 0.9, q - 0.008));
+    }
+    s.cube(M::Old, v3(a, 0.4, -0.35), v3(a + 0.3, 0.45, 0.35));
+    for (x, z) in [(-0.55, 0.05), (-0.08, -0.12), (0.4, 0.1)] {
+        s.pole(M::Steel, v3(x, 0.9, z), v3(x, 1.33, z), 0.17);
+        s.pole(M::Steel, v3(x, 1.33, z), v3(x, 1.45, z), 0.11);
+        s.pole(M::Steel, v3(x, 1.45, z), v3(x, 1.51, z), 0.14);
+    }
+}
+fn flag_pole(s: &mut Make, high: f32) {
+    s.cube(M::Plaster, v3(-0.18, -0.8, -0.18), v3(0.18, 0.12, 0.18));
+    s.pole(M::White, v3(0.0, 0.1, 0.0), v3(0.0, high, 0.0), 0.05);
+    s.pole(M::Yellow, v3(0.0, high, 0.0), v3(0.0, high + 0.12, 0.0), 0.07);
+    // The long pennant of a day without wind: blue, white, blue.
+    let (top, tip) = (high - 0.3, high - 3.9);
+    for (m, p, q) in [(M::Blue, 0.05, 0.17), (M::White, 0.17, 0.30), (M::Blue, 0.30, 0.42)] {
+        let c = [v3(p, top - p * 1.1, 0.0), v3(0.12, tip, 0.05), v3(q, top - q * 1.1, 0.0)];
+        s.face(m, &c, Vec3::NEG_Y, |_| 0.95);
+        s.face(m, &[c[2], c[1], c[0]], Vec3::NEG_Y, |_| 0.95);
+    }
+}
+
 fn build(name: &str, half: [f32; 2], high: f32, s: &mut Make) {
     let [a, b] = half;
     let plain = House {
@@ -831,7 +1050,7 @@ fn build(name: &str, half: [f32; 2], high: f32, s: &mut Make) {
             s.on(Make::wall(0, a, b), |s| s.door(M::DoorBrown, M::Old, -0.7, 0.15, [0.95, 1.8]));
             s.on(Make::wall(1, a, b), |s| s.window(M::Old, 0.0, 1.0, [0.6, 0.6], [2, 2]));
         }
-        "shed_ee_granary" => granary(s, half, high),
+        "shed_ee_granary" => granary(s, half, high, [M::Log, M::Old, M::Wave]),
         "shed_ee_sauna" => {
             s.walls(M::Stone, a + 0.04, b + 0.04, -1.5, 0.25);
             s.walls(M::Log, a, b, 0.25, 2.3);
@@ -854,6 +1073,51 @@ fn build(name: &str, half: [f32; 2], high: f32, s: &mut Make) {
         "well_shed_ee" => well_shed(s, high),
         "well_pole_ee" => well_pole(s),
         "wood_pile_ee" => wood_pile(s, half, high),
+        "house_fi_red" => House {
+            wall: M::FaluRed, gable: M::FaluRed, roof: M::Felt, eave: 3.3, chimneys: &[-0.6], veranda: Some(0.3), windows: &[-4.2, -2.4, 2.8, 4.4], ..plain
+        }
+        .build(s, half, high),
+        "house_fi_yellow" => House {
+            wall: M::Cream, gable: M::Cream, roof: M::RedTin, eave: 3.5, chimneys: &[-2.0, 1.8], veranda: Some(0.0), windows: &[-4.3, -2.6, 2.6, 4.3], ..plain
+        }
+        .build(s, half, high),
+        // After the war every second house was one of these: square, with a steep roof.
+        "house_fi_white" => House {
+            wall: M::WhiteBoard, gable: M::WhiteBoard, trim: M::DoorGreen, roof: M::Felt, eave: 3.5, chimneys: &[0.3], veranda: Some(-1.6), windows: &[0.9, 3.1], ..plain
+        }
+        .build(s, half, high),
+        "house_fi_pale" => House {
+            wall: M::Pale, gable: M::Pale, roof: M::RedTin, eave: 3.5, chimneys: &[0.3], veranda: Some(1.6), windows: &[-3.1, -0.9], ..plain
+        }
+        .build(s, half, high),
+        "house_fi_long" => House {
+            wall: M::FaluRed, gable: M::FaluRed, roof: M::Tin, eave: 3.6, chimneys: &[-4.6, 3.4], veranda: Some(-0.6), windows: &[-7.6, -5.6, -3.4, 2.4, 4.6, 7.0], ..plain
+        }
+        .build(s, half, high),
+        "house_fi_brick" => House {
+            wall: M::RedBrick, gable: M::WhiteBoard, roof: M::Felt, eave: 2.95, chimneys: &[1.6], veranda: None, windows: &[-6.2, -4.7, -3.2, 2.6, 4.4, 6.0], door: Some(-0.6), ..plain
+        }
+        .build(s, half, high),
+        "barn_fi_large" => barn_large(s, half, high),
+        "barn_fi_hay" => barn_hay(s, half, high),
+        "shed_fi_red" => {
+            s.walls(M::Stone, a + 0.03, b + 0.03, -1.5, 0.2);
+            s.walls(M::FaluRed, a, b, 0.2, 2.4);
+            s.corners(M::WhiteBoard, a, b, 0.2, 2.4);
+            s.gables(M::FaluRed, a, b, 2.4, high);
+            s.roof([M::Felt, M::WhiteBoard, M::Old], half, 2.4, high, [0.3, 0.35], 0.05);
+            s.on(Make::wall(0, a, b), |s| {
+                s.gates(M::FaluRed, M::White, -a * 0.35, 0.1, [2.2, 2.0]);
+                s.window(M::White, a * 0.6, 1.1, [0.7, 0.7], [2, 2]);
+            });
+        }
+        "shed_fi_granary" => granary(s, half, high, [M::RedLog, M::FaluRed, M::Felt]),
+        "sauna_shed_fi" => sauna(s, half, high),
+        "jetty_fi" => jetty(s, half),
+        "boat_fi" => boat(s, half),
+        "mail_fi" => mailboxes(s, half),
+        "milk_stand_fi" => milk_stand(s, half),
+        "flag_pole_fi" => flag_pole(s, high),
         _ => panic!("no building {name}"),
     }
 }
@@ -861,7 +1125,7 @@ fn build(name: &str, half: [f32; 2], high: f32, s: &mut Make) {
 /// The buildings that this says are wanted, as a model like those read from disk.
 pub fn model(wanted: impl Fn(&str) -> bool) -> Model {
     let mut out = Model { nodes: vec![], meshes: vec![], mats: vec![], images: vec![] };
-    for h in ESTONIA.iter().filter(|h| wanted(h.name)) {
+    for h in HOMES.iter().filter(|h| wanted(h.name)) {
         for lod in 0..3 {
             let mut s = Make { m: Mat4::IDENTITY, lod, parts: vec![Default::default(); MATS.len()] };
             build(h.name, h.half.map(|v| v as f32), h.high as f32, &mut s);
@@ -902,8 +1166,8 @@ mod tests {
         let clock = std::time::Instant::now();
         let m = model(|_| true);
         println!("made in {:.0} ms", clock.elapsed().as_secs_f64() * 1e3);
-        assert_eq!(m.nodes.len(), ESTONIA.len() * 3);
-        for (h, n) in ESTONIA.iter().zip(m.nodes.chunks(3)) {
+        assert_eq!(m.nodes.len(), HOMES.len() * 3);
+        for (h, n) in HOMES.iter().zip(m.nodes.chunks(3)) {
             let mut count = vec![];
             for n in n {
                 let mesh = &m.meshes[n.mesh.unwrap()];

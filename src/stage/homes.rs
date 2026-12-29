@@ -3,12 +3,21 @@ use crate::data::PropDef;
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Country {
+    Estonia,
+    Finland,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Body {
     /// Closed on all sides.
     Block,
     /// Walls only, one can fall in: from behind along both sides, and in front too.
     Walls(bool),
     Round,
+    /// Gives way: its mass in kg.
+    Light(f64),
+    /// Nothing to hit.
+    Open,
 }
 /// Lies along x; its front looks along z.
 pub struct Home {
@@ -22,7 +31,7 @@ const fn home(name: &'static str, a: f64, b: f64, high: f64, body: Body) -> Home
     Home { name, half: [a, b], high, body }
 }
 use Body::*;
-pub static ESTONIA: [Home; 20] = [
+pub static HOMES: [Home; 36] = [
     home("house_ee_yellow", 5.2, 3.7, 6.6, Block),
     home("house_ee_green", 5.8, 4.0, 6.9, Block),
     home("house_ee_brown", 4.7, 3.6, 6.4, Block),
@@ -43,15 +52,32 @@ pub static ESTONIA: [Home; 20] = [
     home("well_shed_ee", 0.7, 0.7, 2.3, Round),
     home("well_pole_ee", 0.7, 0.7, 6.5, Round),
     home("wood_pile_ee", 1.5, 0.35, 1.3, Block),
+    // Finland.
+    home("house_fi_red", 5.6, 3.7, 6.3, Block),
+    home("house_fi_yellow", 5.6, 3.9, 6.9, Block),
+    home("house_fi_white", 4.6, 3.9, 8.2, Block),
+    home("house_fi_pale", 4.6, 3.9, 8.2, Block),
+    home("house_fi_long", 9.0, 4.0, 6.9, Block),
+    home("house_fi_brick", 7.6, 4.2, 4.6, Block),
+    home("barn_fi_large", 10.5, 5.4, 9.0, Block),
+    home("barn_fi_hay", 3.6, 2.8, 4.4, Block),
+    home("shed_fi_red", 3.0, 2.2, 3.7, Block),
+    home("shed_fi_granary", 3.6, 2.5, 4.9, Block),
+    home("sauna_shed_fi", 3.4, 2.4, 3.9, Block),
+    home("jetty_fi", 0.75, 4.0, 0.9, Open),
+    home("boat_fi", 2.2, 0.7, 0.75, Light(90.0)),
+    home("mail_fi", 1.0, 0.2, 1.4, Light(24.0)),
+    home("milk_stand_fi", 0.95, 0.6, 1.5, Block),
+    home("flag_pole_fi", 0.1, 0.1, 9.0, Round),
 ];
 pub fn find(name: &str) -> Option<&'static Home> {
-    ESTONIA.iter().find(|h| h.name == name)
+    HOMES.iter().find(|h| h.name == name)
 }
 
 /// What of a building can be hit: posts in a row, as with every other thing beside the road.
 pub fn solid(name: &str) -> Option<&'static PropDef> {
-    static ALL: LazyLock<Vec<PropDef>> = LazyLock::new(|| ESTONIA.iter().map(Home::posts).collect());
-    ESTONIA.iter().position(|h| h.name == name).map(|i| &ALL[i])
+    static ALL: LazyLock<Vec<PropDef>> = LazyLock::new(|| HOMES.iter().map(Home::posts).collect());
+    HOMES.iter().position(|h| h.name == name).map(|i| &ALL[i])
 }
 impl Home {
     fn posts(&self) -> PropDef {
@@ -64,7 +90,13 @@ impl Home {
                 s.push([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, r]);
             }
         };
+        let mut m = 0.0;
         match self.body {
+            Open => {}
+            Light(kg) => {
+                m = kg;
+                row([b - a, 0.0], [a - b, 0.0], b, b * 1.5);
+            }
             Round => row([0.0; 2], [0.0; 2], a, 9.0),
             Block => {
                 row([b - a, 0.0], [a - b, 0.0], b, b * 0.8);
@@ -75,7 +107,7 @@ impl Home {
                 }
             }
             Walls(front) => {
-                let r = if a > 3.0 { 0.35 } else { 0.14 };
+                let r: f64 = if a > 3.0 { 0.35 } else { 0.14 };
                 let (p, q) = (a - r, b - r);
                 row([-p, -q], [p, -q], r, r * 1.7);
                 for x in [-p, p] {
@@ -89,6 +121,6 @@ impl Home {
         }
         // Row ends that meet are there once.
         s.dedup_by(|a, b| a == b);
-        PropDef { m: 0.0, h: self.high * 0.8, s }
+        PropDef { m, h: self.high * 0.8, s }
     }
 }

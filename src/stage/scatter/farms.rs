@@ -1,0 +1,343 @@
+//! Farms and what belongs to them, country by country.
+use super::*;
+
+impl Placer<'_> {
+    /// Whether something stands here already, or closer than `gap`.
+    pub(super) fn in_building(&self, x: f64, z: f64, gap: f64) -> bool {
+        self.built.iter().any(|([a, b, yaw], half)| {
+            let (dx, dz, c, n) = (x - a, z - b, cos(*yaw), sin(*yaw));
+            (dx * c - dz * n).abs() < half[0] + gap && (dx * n + dz * c).abs() < half[1] + gap
+        })
+    }
+    /// Puts up a building if there is room: `gap` metres to the edge of the road.
+    fn build(&mut self, home: &'static homes::Home, x: f64, z: f64, yaw: f64, gap: f64) -> bool {
+        let [a, b] = home.half;
+        let (c, n) = (cos(yaw), sin(yaw));
+        let at = |p: f64, q: f64| (x + p * c + q * n, z - p * n + q * c);
+        let steps = (a / 1.5).ceil();
+        let edge: Vec<(f64, f64)> = (0..=steps as usize * 2)
+            .flat_map(|i| [-1.0, 0.0, 1.0].map(|q| ((i as f64 / steps - 1.0) * a, q * b)))
+            .collect();
+        for (p, q) in &edge {
+            let (u, v) = at(*p, *q);
+            let g = self.s.ground(u, v);
+            if self.road_dist(u, v) < self.hw(g.s.max(0.0) as usize) + gap
+                || self.s.on_side(u, v, 0.5)
+                || self.in_building(u, v, 0.3)
+                || self.s.terr(u, v) < self.s.water_at(u, v) + 0.4
+                || self.clear[..self.before].iter().any(|w| w[2] < 12.0 && hypot2(w[0] - u, w[1] - v) < w[2] - 1.0)
+                || self.s.people.iter().any(|m| hypot2(m.x - u, m.z - v) < 1.2)
+            {
+                return false;
+            }
+        }
+        // And nothing that stands lies inside this one.
+        self.built.push(([x, z, yaw], home.half));
+        let i = self.built.len() - 1;
+        let last = self.built[i];
+        let over = self.built[..i].iter().any(|([u, v, w], h)| {
+            let (c, n) = (cos(*w), sin(*w));
+            [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0), (0.0, 0.0)].iter().any(|(p, q)| {
+                let (p, q) = (p * h[0], q * h[1]);
+                let (dx, dz) = (u + p * c + q * n - last.0[0], v - p * n + q * c - last.0[1]);
+                let (c, n) = (cos(yaw), sin(yaw));
+                (dx * c - dz * n).abs() < a + 0.3 && (dx * n + dz * c).abs() < b + 0.3
+            })
+        });
+        if over {
+            self.built.pop();
+            return false;
+        }
+        // On a slope the floor lies just above the higher side, and the foot of the walls reaches down.
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        for (p, q) in &edge {
+            let (u, v) = at(*p, *q);
+            let h = self.s.terr(u, v);
+            (low, high) = (low.min(h), high.max(h));
+        }
+        let small = b < 1.6;
+        let y = if small { low + (high - low) * 0.4 } else { f64::min(high + 0.05, low + 1.3) };
+        self.prop(home.name, x, z, yaw, Opt { y: Some(y), ..Opt::default() });
+        let n = (a / b).ceil().max(1.0);
+        for i in 0..n as usize {
+            let (u, v) = at(((i as f64 + 0.5) / n * 2.0 - 1.0) * a, 0.0);
+            self.clear.push([u, v, hypot2(a / n, b) + if small { 0.6 } else { 1.6 }]);
+        }
+        true
+    }
+    /// Which way a building's front looks: along its walls on the map, on the side of the road.
+    fn front(&self, o: &roads::Home) -> f64 {
+        let yaw = o.yaw + PI / 2.0;
+        let g = self.s.ground(o.x, o.z).s.max(0.0) as usize;
+        if cos(self.towards(g, o.x, o.z) - yaw) < 0.0 { yaw + PI } else { yaw }
+    }
+    /// The farms of Estonia, where the map has buildings.
+    pub(super) fn estonia(&mut self, d: &roads::Data) {
+        let (c, f) = (self.s.start_s, self.s.finish_s);
+        let get = |n: &str| homes::find(n).unwrap();
+        self.before = self.clear.len();
+        // Draws of their own: what else stands along the road does not depend on them.
+        let mut rng = Rng::new(9100 + d.homes.len() as u32);
+        let mut wells: Vec<(f64, f64)> = vec![];
+        // The large ones first, the small ones where there is room beside them.
+        let mut order: Vec<usize> = (0..d.homes.len()).collect();
+        order.sort_by(|a, b| d.homes[*b].area.total_cmp(&d.homes[*a].area));
+        for o in order.iter().map(|i| &d.homes[*i]) {
+            let near = |s: usize| hypot2(o.x - self.s.x[s] as f64, o.z - self.s.z[s] as f64) < 46.0;
+            let r = [rng.next(), rng.next(), rng.next(), rng.next()];
+            if near(c) || near(f) {
+                continue;
+            }
+            // How many times longer than wide.
+            let slim = o.long.map_or(1.4, |l| l * l / o.area);
+            // Nothing else for a long way around.
+            let alone = !d.homes.iter().any(|q| (q.x, q.z) != (o.x, o.z) && hypot2(q.x - o.x, q.z - o.z) < 32.0);
+            let pick = |l: &[&'static str]| l[((r[0] * l.len() as f64) as usize).min(l.len() - 1)];
+            let name = match o.kind {
+                roads::Use::Greenhouse => "greenhouse_ee",
+                roads::Use::BusStop => "bus_stop_ee",
+                roads::Use::Ruin => "ruin_stone_ee",
+                _ if o.area < 22.0 => pick(&["shed_ee_plank", "shed_ee_plank", "shed_ee_sauna"]),
+                _ if o.area < 42.0 => pick(&["shed_ee_sauna", "shed_ee_granary", "shed_ee_plank"]),
+                _ if o.area > 45.0 && alone && r[1] < 0.6 => "ruin_stone_ee",
+                _ if o.area < 62.0 => pick(&["shed_ee_granary", "house_ee_log", "barn_ee_plank"]),
+                _ if o.area > 330.0 => "barn_ee_brick",
+                _ if o.area > 115.0 && slim > 1.75 => pick(&["farmhouse_ee_reed", "farmhouse_ee_tin", "barn_ee_stone"]),
+                _ if o.area > 165.0 => pick(&["barn_ee_stone", "farmhouse_ee_tin", "barn_ee_plank"]),
+                _ if slim < 1.3 && o.area > 80.0 => pick(&["house_ee_brick", "house_ee_green", "house_ee_yellow"]),
+                _ => pick(&["house_ee_yellow", "house_ee_log", "house_ee_brown", "house_ee_green", "house_ee_grey", "house_ee_log", "house_ee_brick"]),
+            };
+            // The front looks at the road.
+            let yaw = self.front(o);
+            let home = get(name);
+            let gap = if home.half[1] < 1.6 { 1.4 } else { 2.4 };
+            if !self.build(home, o.x, o.z, yaw, gap) {
+                // Something smaller fits between it and the road.
+                let _ = home.half[0] > 4.0
+                    && (self.build(get("shed_ee_granary"), o.x, o.z, yaw, gap) || self.build(get("shed_ee_plank"), o.x, o.z, yaw, gap));
+                continue;
+            }
+            if !name.contains("house_ee") || name == "greenhouse_ee" {
+                continue;
+            }
+            // A well in the yard, and firewood by the wall.
+            let [a, b] = home.half;
+            let at = |p: f64, q: f64| (o.x + p * cos(yaw) + q * sin(yaw), o.z - p * sin(yaw) + q * cos(yaw));
+            if r[2] < 0.8 && !wells.iter().any(|w| hypot2(w.0 - o.x, w.1 - o.z) < 55.0) {
+                let well = get(if r[3] < 0.45 { "well_pole_ee" } else { "well_shed_ee" });
+                for (p, q) in [(a * 0.7, b + 5.5), (-a * 0.7, b + 5.5), (a + 5.0, 1.0), (-a - 5.0, 1.0), (0.0, -b - 5.0)] {
+                    let (x, z) = at(p, q);
+                    if self.build(well, x, z, yaw, 2.6) {
+                        wells.push((x, z));
+                        break;
+                    }
+                }
+            }
+            if r[1] < 0.6 {
+                let side = if r[3] < 0.5 { 1.0 } else { -1.0 };
+                let (x, z) = at(side * (a + 0.95), -0.8);
+                self.build(get("wood_pile_ee"), x, z, yaw + side * PI / 2.0, 1.6);
+            }
+        }
+        // Buses stop near the larger crossings too, unless the map has a stop there.
+        let real: Vec<f64> =
+            d.homes.iter().filter(|h| h.kind == roads::Use::BusStop).map(|h| self.s.ground(h.x, h.z).s).collect();
+        let mut last = -1500.0;
+        let sides: Vec<(usize, u8)> = self.s.sides.iter().map(|q| (q.s, q.rank)).collect();
+        for (s, _) in sides.iter().filter(|q| q.1 >= 3) {
+            for (g, side) in [(28.0, 1.0), (-28.0, 1.0), (28.0, -1.0), (-28.0, -1.0)] {
+                let g = *s as f64 + g;
+                if g - last < 1500.0 || real.iter().any(|r| (r - g).abs() < 1000.0) || g < c as f64 + 150.0 || g > f as f64 - 150.0 {
+                    continue;
+                }
+                let home = get("bus_stop_ee");
+                let d = side * (self.hw(self.station(g)) + 1.9 + home.half[1]);
+                if !self.standable(g, d) {
+                    continue;
+                }
+                let (x, z) = self.at(g, d);
+                let yaw = self.towards(self.station(g), x, z);
+                if self.build(home, x, z, yaw, 1.5) {
+                    last = g;
+                }
+            }
+        }
+    }
+
+    /// Finland: farms where the map has buildings, saunas by the lakes, hay barns in the fields, mailboxes at the lanes.
+    pub(super) fn finland(&mut self, d: &roads::Data) {
+        let (c, f) = (self.s.start_s, self.s.finish_s);
+        let get = |n: &str| homes::find(n).unwrap();
+        self.before = self.clear.len();
+        let mut rng = Rng::new(9300 + d.homes.len() as u32);
+        let wet = |x: f64, z: f64| d.lake(x, z).is_some_and(|l| l.1 > 0.5);
+        // One yellow house stands where the cars fly past it.
+        let jumps: Vec<f64> = self.s.feats.iter().filter(|q| matches!(q.kind, FeatKind::Jump)).map(|q| q.i as f64).collect();
+        let yellow = (0..d.homes.len())
+            .filter(|i| (62.0..170.0).contains(&d.homes[*i].area))
+            .filter_map(|i| {
+                let g = self.s.ground(d.homes[i].x, d.homes[i].z);
+                let near = g.s > 0.0 && g.d.abs() < 40.0 && g.s > c as f64 + 60.0 && g.s < f as f64 - 60.0;
+                near.then(|| (i, jumps.iter().map(|j| (j - g.s).abs()).fold(f64::MAX, f64::min)))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|q| q.0);
+        let mut order: Vec<usize> = (0..d.homes.len()).collect();
+        order.sort_by(|a, b| d.homes[*b].area.total_cmp(&d.homes[*a].area));
+        for i in order {
+            let o = &d.homes[i];
+            let near = |s: usize| hypot2(o.x - self.s.x[s] as f64, o.z - self.s.z[s] as f64) < 46.0;
+            let r = [rng.next(), rng.next(), rng.next(), rng.next()];
+            if near(c) || near(f) {
+                continue;
+            }
+            let slim = o.long.map_or(1.4, |l| l * l / o.area);
+            let pick = |l: &[&'static str]| l[((r[0] * l.len() as f64) as usize).min(l.len() - 1)];
+            let shore = (0..8).any(|k| wet(o.x + 38.0 * cos(k as f64 * PI / 4.0), o.z + 38.0 * sin(k as f64 * PI / 4.0)));
+            let name = match () {
+                _ if Some(i) == yellow => "house_fi_yellow",
+                _ if o.area < 70.0 && shore => "sauna_shed_fi",
+                _ if o.area < 34.0 => "shed_fi_red",
+                _ if o.area < 62.0 => pick(&["shed_fi_granary", "shed_fi_red", "sauna_shed_fi", "shed_fi_granary"]),
+                _ if o.area > 270.0 => "barn_fi_large",
+                _ if o.area > 165.0 && slim > 1.5 => pick(&["barn_fi_large", "house_fi_long", "house_fi_brick"]),
+                _ if o.area > 165.0 => pick(&["barn_fi_large", "house_fi_long"]),
+                _ if slim > 1.7 => pick(&["house_fi_brick", "house_fi_red", "house_fi_yellow"]),
+                _ => pick(&["house_fi_white", "house_fi_red", "house_fi_yellow", "house_fi_pale", "house_fi_white", "house_fi_red"]),
+            };
+            let (yaw, home) = (self.front(o), get(name));
+            // The road of the game is wider than the real one: houses right beside it step back a little.
+            let g = self.s.ground(o.x, o.z);
+            let to = self.towards(g.s.max(0.0) as usize, o.x, o.z);
+            let Some((x, z)) = (0..6)
+                .map(|k| (o.x - sin(to) * k as f64 * 0.9, o.z - cos(to) * k as f64 * 0.9))
+                .find(|p| self.build(home, p.0, p.1, yaw, 1.8))
+            else {
+                let _ = home.half[0] > 4.0 && self.build(get("shed_fi_red"), o.x, o.z, yaw, 1.8);
+                continue;
+            };
+            if !name.starts_with("house") {
+                continue;
+            }
+            let [a, b] = home.half;
+            let at = |p: f64, q: f64| (x + p * cos(yaw) + q * sin(yaw), z - p * sin(yaw) + q * cos(yaw));
+            if r[2] < 0.75 {
+                for (p, q) in [(a * 0.9, b + 4.5), (-a * 0.9, b + 4.5), (a + 4.0, 0.0), (-a - 4.0, 0.0)] {
+                    let (x, z) = at(p, q);
+                    if self.build(get("flag_pole_fi"), x, z, yaw, 2.6) {
+                        break;
+                    }
+                }
+            }
+            if r[1] < 0.5 {
+                let side = if r[3] < 0.5 { 1.0 } else { -1.0 };
+                let (x, z) = at(side * (a + 0.95), -0.8);
+                self.build(get("wood_pile_ee"), x, z, yaw + side * PI / 2.0, 1.6);
+            }
+        }
+        // A sauna where a lake comes near the road, with a jetty and a boat.
+        let mut last = [-1e9; 2];
+        let mut g = c as f64 + 80.0;
+        while g < f as f64 - 80.0 {
+            for (k, side) in [1.0, -1.0].into_iter().enumerate() {
+                let hw = self.hw(self.station(g));
+                let Some(t) = (6..38).map(|t| t as f64 * 2.0).find(|t| {
+                    let p = self.at(g, side * (hw + t));
+                    wet(p.0, p.1)
+                }) else {
+                    continue;
+                };
+                if g - last[k] < 420.0 || t < 18.0 {
+                    continue;
+                }
+                let (s, w) = (self.at(g, side * (hw + t - 9.5)), self.at(g, side * (hw + t)));
+                let yaw = atan2(w.0 - s.0, w.1 - s.1);
+                let out = |p: f64, q: f64| (w.0 + p * cos(yaw) + q * sin(yaw), w.1 - p * sin(yaw) + q * cos(yaw));
+                // Water under the outer half of the jetty.
+                let level = self.s.water_at(w.0, w.1);
+                let deep = [2.0, 3.5, 5.0, 6.5].iter().all(|q| {
+                    let (x, z) = out(0.0, *q);
+                    wet(x, z) && self.s.terr(x, z) < level - 0.1
+                });
+                if !deep {
+                    continue;
+                }
+                // Not across another bend of the road.
+                if self.road_dist(w.0, w.1) < t - 4.0 || !self.build(get("sauna_shed_fi"), s.0, s.1, yaw, 3.0) {
+                    continue;
+                }
+                last[k] = g;
+                let (x, z) = out(0.0, 1.6);
+                let y = level + 0.35;
+                self.prop("jetty_fi", x, z, yaw, Opt { y: Some(y), ..Opt::default() });
+                let (x, z) = out(if rng.next() < 0.5 { 4.0 } else { -4.0 }, -3.4);
+                self.build(get("boat_fi"), x, z, yaw + PI / 2.0 + (rng.next() - 0.5) * 0.7, 3.0);
+            }
+            g += 20.0;
+        }
+        // Old hay barns out in the fields, and this summer's bales.
+        let open = |x: f64, z: f64| d.cover(x, z) == roads::Cover::Open;
+        let (mut barn, mut bales) = ([-1e9; 2], [-1e9; 2]);
+        let mut g = c as f64 + 70.0;
+        while g < f as f64 - 70.0 {
+            for (k, side) in [1.0, -1.0].into_iter().enumerate() {
+                let r = [rng.next(), rng.next(), rng.next(), rng.next()];
+                let hw = self.hw(self.station(g));
+                let (x, z) = self.at(g, side * (hw + 13.0 + r[0] * 22.0));
+                if ![(0.0, 0.0), (7.0, 0.0), (-7.0, 0.0), (0.0, 7.0), (0.0, -7.0)].iter().all(|q| open(x + q.0, z + q.1)) {
+                    continue;
+                }
+                if g - barn[k] > 380.0 && r[1] < 0.5 {
+                    let yaw = self.yaw(g, false) + (r[2] - 0.5) * 1.6 + if side > 0.0 { -PI / 2.0 } else { PI / 2.0 };
+                    if self.build(get("barn_fi_hay"), x, z, yaw, 6.0) {
+                        barn[k] = g;
+                    }
+                } else if g - bales[k] > 300.0 && r[1] > 0.6 {
+                    bales[k] = g;
+                    let name = if r[2] < 0.6 { "bale_wrapped" } else { "bale_round" };
+                    for i in 0..5 + (r[3] * 5.0) as usize {
+                        let (x, z) = (x + (rng.next() - 0.5) * 34.0, z + (rng.next() - 0.5) * 34.0);
+                        let yaw = rng.next() * 6.28;
+                        if i < 12 && open(x, z) && self.road_dist(x, z) > hw + 7.0 && !self.in_building(x, z, 1.5) && !self.s.on_side(x, z, 1.5) {
+                            self.prop(name, x, z, yaw, Opt::default());
+                            self.clear.push([x, z, 1.4]);
+                        }
+                    }
+                }
+            }
+            g += 30.0;
+        }
+        // Mailboxes where a lane begins, and stands from which the milk was once fetched.
+        let lanes: Vec<(f64, u8, f64, f64)> = self
+            .s
+            .sides
+            .iter()
+            .filter_map(|q| {
+                let p = q.line.get(4)?;
+                Some((q.s as f64, q.rank, q.hw, self.s.ground(p[0], p[1]).d.signum()))
+            })
+            .collect();
+        let mut milk = -1e9;
+        for (s, rank, half, side) in lanes {
+            if s < c as f64 + 60.0 || s > f as f64 - 60.0 {
+                continue;
+            }
+            let put = |me: &mut Self, name: &str, g: f64, side: f64, gap: f64| {
+                let home = get(name);
+                let d = side * (me.hw(me.station(g)) + gap + 0.1 + home.half[1]);
+                if !me.standable(g, d) {
+                    return false;
+                }
+                let (x, z) = me.at(g, d);
+                let yaw = me.towards(me.station(g), x, z);
+                me.build(home, x, z, yaw, gap)
+            };
+            if rank <= 3 {
+                let _ = [half + 2.6, -half - 2.6, half + 4.5, -half - 4.5].iter().any(|k| put(self, "mail_fi", s + k, side, 1.0));
+            }
+            if rank <= 3 && s - milk > 1500.0 && [half + 7.0, -half - 7.0].iter().any(|k| put(self, "milk_stand_fi", s + k, side, 1.6)) {
+                milk = s;
+            }
+        }
+    }
+}

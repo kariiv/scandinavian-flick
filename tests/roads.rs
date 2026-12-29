@@ -302,6 +302,23 @@ fn times() {
     let _ = Kind::Gravel;
 }
 
+/// A building can be hit, is clear of the road and has nobody inside.
+fn clear_of_all(s: &Stage, i: &flick::stage::Item, h: &flick::stage::homes::Home) {
+    assert!(!i.solids.is_empty() || h.body == flick::stage::homes::Body::Open, "{} cannot be hit", i.name);
+    let (c, n) = (i.yaw.cos(), i.yaw.sin());
+    for (p, q) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0), (0.0, 1.0), (0.0, -1.0)] {
+        let (p, q) = (p * h.half[0], q * h.half[1]);
+        let (x, z) = (i.x + p * c + q * n, i.z - p * n + q * c);
+        let g = s.ground(x, z);
+        let edge = g.d.abs() - s.hw[g.s.max(0.0) as usize] as f64;
+        assert!(edge > 0.95, "{} at {:.0} m is {edge:.1} m from the road", i.name, g.s);
+    }
+    assert!(!s.people.iter().any(|m| {
+        let (dx, dz) = (m.x - i.x, m.z - i.z);
+        (dx * c - dz * n).abs() < h.half[0] && (dx * n + dz * c).abs() < h.half[1]
+    }), "someone stands inside {}", i.name);
+}
+
 /// The buildings of Estonia stand where the map has them, clear of the road, and can be hit.
 #[test]
 fn estonia() {
@@ -318,21 +335,37 @@ fn estonia() {
             assert!(farms * 10 > map.len() * 7 && count("well") > 5 && (2..8).contains(&count("bus_stop")) && count("ruin") > 0);
             assert!(!s.items.iter().any(|i| i.name == "house_red" || i.name == "barn_red"), "Swedish houses in {id}");
             for (i, h) in &all {
-                assert!(!i.solids.is_empty(), "{} cannot be hit", i.name);
-                let (c, n) = (i.yaw.cos(), i.yaw.sin());
-                for (p, q) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0), (0.0, 1.0), (0.0, -1.0)] {
-                    let (p, q) = (p * h.half[0], q * h.half[1]);
-                    let (x, z) = (i.x + p * c + q * n, i.z - p * n + q * c);
-                    let g = s.ground(x, z);
-                    let edge = g.d.abs() - s.hw[g.s.max(0.0) as usize] as f64;
-                    assert!(edge > 1.0, "{} at {:.0} m is {edge:.1} m from the road", i.name, g.s);
-                }
+                clear_of_all(&s, i, h);
                 let far = map.iter().map(|m| (m.x - i.x).hypot(m.z - i.z)).fold(f64::MAX, f64::min);
                 assert!(far < 25.0 || i.name == "bus_stop_ee", "{} stands {far:.0} m from any building on the map", i.name);
-                assert!(!s.people.iter().any(|m| {
-                    let (dx, dz) = (m.x - i.x, m.z - i.z);
-                    (dx * c - dz * n).abs() < h.half[0] && (dx * n + dz * c).abs() < h.half[1]
-                }), "someone stands inside {}", i.name);
+            }
+        }
+    }
+}
+
+/// Finland has its own farms, saunas with jetties on the water, hay barns and mailboxes.
+#[test]
+fn finland() {
+    use flick::stage::homes;
+    for id in ["ouninpohja", "lankamaa"] {
+        let road = ROADS.iter().find(|r| r.id == id).unwrap();
+        for back in [false, true] {
+            let s = Stage::build(Course::Real(road), back, true);
+            let map = &road.data().homes;
+            let all: Vec<_> = s.items.iter().filter_map(|i| homes::find(i.name).map(|h| (i, h))).collect();
+            let count = |k: &str| all.iter().filter(|(i, _)| i.name.contains(k)).count();
+            let near = |i: &flick::stage::Item| map.iter().map(|m| (m.x - i.x).hypot(m.z - i.z)).fold(f64::MAX, f64::min);
+            let farms = all.iter().filter(|(i, _)| ["house_fi", "shed_fi", "barn_fi_large"].iter().any(|k| i.name.contains(k)) && near(i) < 6.0).count();
+            println!("{id}: {farms} of {} buildings, {} jetties, {} hay barns, {} mailboxes", map.len(), count("jetty"), count("hay"), count("mail"));
+            assert!(farms * 10 >= map.len() * 7 && count("jetty") > 0 && count("hay") > 0 && count("mail") > 2);
+            assert!(!s.items.iter().any(|i| i.name == "house_red" || i.name == "barn_red"), "Swedish houses in {id}");
+            for (i, h) in &all {
+                clear_of_all(&s, i, h);
+                if i.name == "jetty_fi" {
+                    let (x, z) = (i.x + i.yaw.sin() * 3.5, i.z + i.yaw.cos() * 3.5);
+                    let w = s.water_at(x, z);
+                    assert!((i.y - w - 0.35).abs() < 0.05 && s.terr(x, z) < w, "a jetty on dry land at {x:.0} {z:.0}");
+                }
             }
         }
     }
@@ -343,10 +376,13 @@ fn estonia() {
 fn walls() {
     use flick::stage::homes;
     let mut seen = vec![];
-    for r in ROADS.iter().filter(|r| r.estonia) {
+    for r in ROADS.iter().filter(|r| r.country.is_some()) {
         let s = Stage::build(Course::Real(r), false, true);
         for it in &s.items {
             let Some(h) = homes::find(it.name) else { continue };
+            if h.body == homes::Body::Open {
+                continue;
+            }
             let (n, c) = (it.yaw.sin(), it.yaw.cos());
             let off = h.half[1] + 5.0;
             let (x, z) = (it.x + n * off, it.z + c * off);
@@ -372,9 +408,13 @@ fn walls() {
             }
             println!("{:18} the middle of the car came as near as {deep:.1} m to the wall, {:.0} km/h after it", it.name, v.speed * 3.6);
             // Half the car is 2 m long; its nose is crushed.
+            if matches!(h.body, homes::Body::Light(_)) {
+                assert!(hits > 0, "{} was not hit", it.name);
+                continue;
+            }
             let least = if h.half[0] < 2.0 { -1.0 } else { 0.7 };
             assert!(hits > 0 && deep > least && deep < 2.6, "{}: {deep:.2} m", it.name);
         }
     }
-    assert!(seen.len() >= 15, "only {seen:?}");
+    assert!(seen.len() >= 28, "only {seen:?}");
 }

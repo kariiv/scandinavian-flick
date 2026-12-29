@@ -1,6 +1,8 @@
 //! Places props, spectators, rocks and trees along a stage.
 //!
 //! The order of random draws defines the layout, so it must not change.
+mod farms;
+use super::homes::Country;
 use super::noise::*;
 use super::*;
 use crate::data::{PEOPLE, PROPS, ROCKS, TREES};
@@ -513,11 +515,13 @@ impl Placer<'_> {
         let Some(d) = self.s.real() else { return };
         let kind = self.s.kind();
         let (c, f) = (self.s.start_s, self.s.finish_s);
-        let estonia = matches!(self.s.course, Course::Real(r) if r.estonia);
-        if estonia {
-            self.estonia(d);
+        let country = if let Course::Real(r) = self.s.course { r.country } else { None };
+        match country {
+            Some(Country::Estonia) => self.estonia(d),
+            Some(Country::Finland) => self.finland(d),
+            None => {}
         }
-        for o in d.homes.iter().filter(|_| !estonia) {
+        for o in d.homes.iter().filter(|_| country.is_none()) {
             let (name, cap, r) = match kind {
                 _ if o.area < 45.0 => ("shed", "shed_snow", 2.6),
                 _ if self.alps() => ("chalet", "", 5.6),
@@ -562,167 +566,6 @@ impl Placer<'_> {
                     self.prop("fence_pole", a.0, a.1, atan2(b.0 - a.0, b.1 - a.1), Opt { tilt, ..Opt::default() });
                 }
                 q += 3;
-            }
-        }
-    }
-
-    /// Whether something stands here already, or closer than `gap`.
-    fn in_building(&self, x: f64, z: f64, gap: f64) -> bool {
-        self.built.iter().any(|([a, b, yaw], half)| {
-            let (dx, dz, c, n) = (x - a, z - b, cos(*yaw), sin(*yaw));
-            (dx * c - dz * n).abs() < half[0] + gap && (dx * n + dz * c).abs() < half[1] + gap
-        })
-    }
-    /// Puts up a building if there is room: `gap` metres to the edge of the road.
-    fn build(&mut self, home: &'static homes::Home, x: f64, z: f64, yaw: f64, gap: f64) -> bool {
-        let [a, b] = home.half;
-        let (c, n) = (cos(yaw), sin(yaw));
-        let at = |p: f64, q: f64| (x + p * c + q * n, z - p * n + q * c);
-        let steps = (a / 1.5).ceil();
-        let edge: Vec<(f64, f64)> = (0..=steps as usize * 2)
-            .flat_map(|i| [-1.0, 0.0, 1.0].map(|q| ((i as f64 / steps - 1.0) * a, q * b)))
-            .collect();
-        for (p, q) in &edge {
-            let (u, v) = at(*p, *q);
-            let g = self.s.ground(u, v);
-            if self.road_dist(u, v) < self.hw(g.s.max(0.0) as usize) + gap
-                || self.s.on_side(u, v, 0.5)
-                || self.in_building(u, v, 0.3)
-                || self.s.terr(u, v) < self.s.water_at(u, v) + 0.4
-                || self.clear[..self.before].iter().any(|w| w[2] < 12.0 && hypot2(w[0] - u, w[1] - v) < w[2] - 1.0)
-                || self.s.people.iter().any(|m| hypot2(m.x - u, m.z - v) < 1.2)
-            {
-                return false;
-            }
-        }
-        // And nothing that stands lies inside this one.
-        self.built.push(([x, z, yaw], home.half));
-        let i = self.built.len() - 1;
-        let last = self.built[i];
-        let over = self.built[..i].iter().any(|([u, v, w], h)| {
-            let (c, n) = (cos(*w), sin(*w));
-            [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0), (0.0, 0.0)].iter().any(|(p, q)| {
-                let (p, q) = (p * h[0], q * h[1]);
-                let (dx, dz) = (u + p * c + q * n - last.0[0], v - p * n + q * c - last.0[1]);
-                let (c, n) = (cos(yaw), sin(yaw));
-                (dx * c - dz * n).abs() < a + 0.3 && (dx * n + dz * c).abs() < b + 0.3
-            })
-        });
-        if over {
-            self.built.pop();
-            return false;
-        }
-        // On a slope the floor lies just above the higher side, and the foot of the walls reaches down.
-        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
-        for (p, q) in &edge {
-            let (u, v) = at(*p, *q);
-            let h = self.s.terr(u, v);
-            (low, high) = (low.min(h), high.max(h));
-        }
-        let small = b < 1.6;
-        let y = if small { low + (high - low) * 0.4 } else { f64::min(high + 0.05, low + 1.3) };
-        self.prop(home.name, x, z, yaw, Opt { y: Some(y), ..Opt::default() });
-        let n = (a / b).ceil().max(1.0);
-        for i in 0..n as usize {
-            let (u, v) = at(((i as f64 + 0.5) / n * 2.0 - 1.0) * a, 0.0);
-            self.clear.push([u, v, hypot2(a / n, b) + if small { 0.6 } else { 1.6 }]);
-        }
-        true
-    }
-    /// The farms of Estonia, where the map has buildings.
-    fn estonia(&mut self, d: &roads::Data) {
-        let (c, f) = (self.s.start_s, self.s.finish_s);
-        let get = |n: &str| homes::find(n).unwrap();
-        self.before = self.clear.len();
-        // Draws of their own: what else stands along the road does not depend on them.
-        let mut rng = Rng::new(9100 + d.homes.len() as u32);
-        let mut wells: Vec<(f64, f64)> = vec![];
-        // The large ones first, the small ones where there is room beside them.
-        let mut order: Vec<usize> = (0..d.homes.len()).collect();
-        order.sort_by(|a, b| d.homes[*b].area.total_cmp(&d.homes[*a].area));
-        for o in order.iter().map(|i| &d.homes[*i]) {
-            let near = |s: usize| hypot2(o.x - self.s.x[s] as f64, o.z - self.s.z[s] as f64) < 46.0;
-            let r = [rng.next(), rng.next(), rng.next(), rng.next()];
-            if near(c) || near(f) {
-                continue;
-            }
-            // How many times longer than wide.
-            let slim = o.long.map_or(1.4, |l| l * l / o.area);
-            // Nothing else for a long way around.
-            let alone = !d.homes.iter().any(|q| (q.x, q.z) != (o.x, o.z) && hypot2(q.x - o.x, q.z - o.z) < 32.0);
-            let pick = |l: &[&'static str]| l[((r[0] * l.len() as f64) as usize).min(l.len() - 1)];
-            let name = match o.kind {
-                roads::Use::Greenhouse => "greenhouse_ee",
-                roads::Use::BusStop => "bus_stop_ee",
-                roads::Use::Ruin => "ruin_stone_ee",
-                _ if o.area < 22.0 => pick(&["shed_ee_plank", "shed_ee_plank", "shed_ee_sauna"]),
-                _ if o.area < 42.0 => pick(&["shed_ee_sauna", "shed_ee_granary", "shed_ee_plank"]),
-                _ if o.area > 45.0 && alone && r[1] < 0.6 => "ruin_stone_ee",
-                _ if o.area < 62.0 => pick(&["shed_ee_granary", "house_ee_log", "barn_ee_plank"]),
-                _ if o.area > 330.0 => "barn_ee_brick",
-                _ if o.area > 115.0 && slim > 1.75 => pick(&["farmhouse_ee_reed", "farmhouse_ee_tin", "barn_ee_stone"]),
-                _ if o.area > 165.0 => pick(&["barn_ee_stone", "farmhouse_ee_tin", "barn_ee_plank"]),
-                _ if slim < 1.3 && o.area > 80.0 => pick(&["house_ee_brick", "house_ee_green", "house_ee_yellow"]),
-                _ => pick(&["house_ee_yellow", "house_ee_log", "house_ee_brown", "house_ee_green", "house_ee_grey", "house_ee_log", "house_ee_brick"]),
-            };
-            // The front looks at the road.
-            let mut yaw = o.yaw + PI / 2.0;
-            let g = self.s.ground(o.x, o.z).s.max(0.0) as usize;
-            let to = self.towards(g, o.x, o.z);
-            if cos(to - yaw) < 0.0 {
-                yaw += PI;
-            }
-            let home = get(name);
-            let gap = if home.half[1] < 1.6 { 1.4 } else { 2.4 };
-            if !self.build(home, o.x, o.z, yaw, gap) {
-                // Something smaller fits between it and the road.
-                let _ = home.half[0] > 4.0
-                    && (self.build(get("shed_ee_granary"), o.x, o.z, yaw, gap) || self.build(get("shed_ee_plank"), o.x, o.z, yaw, gap));
-                continue;
-            }
-            if !name.contains("house_ee") || name == "greenhouse_ee" {
-                continue;
-            }
-            // A well in the yard, and firewood by the wall.
-            let [a, b] = home.half;
-            let at = |p: f64, q: f64| (o.x + p * cos(yaw) + q * sin(yaw), o.z - p * sin(yaw) + q * cos(yaw));
-            if r[2] < 0.8 && !wells.iter().any(|w| hypot2(w.0 - o.x, w.1 - o.z) < 55.0) {
-                let well = get(if r[3] < 0.45 { "well_pole_ee" } else { "well_shed_ee" });
-                for (p, q) in [(a * 0.7, b + 5.5), (-a * 0.7, b + 5.5), (a + 5.0, 1.0), (-a - 5.0, 1.0), (0.0, -b - 5.0)] {
-                    let (x, z) = at(p, q);
-                    if self.build(well, x, z, yaw, 2.6) {
-                        wells.push((x, z));
-                        break;
-                    }
-                }
-            }
-            if r[1] < 0.6 {
-                let side = if r[3] < 0.5 { 1.0 } else { -1.0 };
-                let (x, z) = at(side * (a + 0.95), -0.8);
-                self.build(get("wood_pile_ee"), x, z, yaw + side * PI / 2.0, 1.6);
-            }
-        }
-        // Buses stop near the larger crossings too, unless the map has a stop there.
-        let real: Vec<f64> =
-            d.homes.iter().filter(|h| h.kind == roads::Use::BusStop).map(|h| self.s.ground(h.x, h.z).s).collect();
-        let mut last = -1500.0;
-        let sides: Vec<(usize, u8)> = self.s.sides.iter().map(|q| (q.s, q.rank)).collect();
-        for (s, _) in sides.iter().filter(|q| q.1 >= 3) {
-            for (g, side) in [(28.0, 1.0), (-28.0, 1.0), (28.0, -1.0), (-28.0, -1.0)] {
-                let g = *s as f64 + g;
-                if g - last < 1500.0 || real.iter().any(|r| (r - g).abs() < 1000.0) || g < c as f64 + 150.0 || g > f as f64 - 150.0 {
-                    continue;
-                }
-                let home = get("bus_stop_ee");
-                let d = side * (self.hw(self.station(g)) + 1.9 + home.half[1]);
-                if !self.standable(g, d) {
-                    continue;
-                }
-                let (x, z) = self.at(g, d);
-                let yaw = self.towards(self.station(g), x, z);
-                if self.build(home, x, z, yaw, 1.5) {
-                    last = g;
-                }
             }
         }
     }
