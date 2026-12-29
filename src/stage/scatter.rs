@@ -519,15 +519,11 @@ impl Placer<'_> {
         match country {
             Some(Country::Estonia) => self.estonia(d),
             Some(Country::Finland) => self.finland(d),
+            Some(Country::Sweden) => self.sweden(d),
             None => {}
         }
         for o in d.homes.iter().filter(|_| country.is_none()) {
-            let (name, cap, r) = match kind {
-                _ if o.area < 45.0 => ("shed", "shed_snow", 2.6),
-                _ if self.alps() => ("chalet", "", 5.6),
-                _ if o.area > 170.0 => ("barn_red", "barn_red_snow", 9.0),
-                _ => ("house_red", "house_red_snow", 6.0),
-            };
+            let (name, r) = if o.area < 45.0 { ("shed", 2.6) } else { ("chalet", 5.6) };
             let g = self.s.ground(o.x, o.z);
             let i = g.s.max(0.0) as usize;
             // Clear of the road, of the start and the finish, and of each other.
@@ -547,9 +543,6 @@ impl Placer<'_> {
             // Their long side lies along x, the wall on the map along z.
             let yaw = o.yaw + PI / 2.0;
             self.prop(name, o.x, o.z, yaw, Opt { y: Some(y), ..Opt::default() });
-            if kind == Kind::Snow {
-                self.prop(cap, o.x, o.z, yaw, Opt { y: Some(y), ghost: true, ..Opt::default() });
-            }
         }
         // Fences where fields reach the road, in places.
         if kind == Kind::Snow || self.alps() {

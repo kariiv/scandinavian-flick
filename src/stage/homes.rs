@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 pub enum Country {
     Estonia,
     Finland,
+    Sweden,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Body {
@@ -31,7 +32,7 @@ const fn home(name: &'static str, a: f64, b: f64, high: f64, body: Body) -> Home
     Home { name, half: [a, b], high, body }
 }
 use Body::*;
-pub static HOMES: [Home; 36] = [
+pub static HOMES: [Home; 52] = [
     home("house_ee_yellow", 5.2, 3.7, 6.6, Block),
     home("house_ee_green", 5.8, 4.0, 6.9, Block),
     home("house_ee_brown", 4.7, 3.6, 6.4, Block),
@@ -69,6 +70,23 @@ pub static HOMES: [Home; 36] = [
     home("mail_fi", 1.0, 0.2, 1.4, Light(24.0)),
     home("milk_stand_fi", 0.95, 0.6, 1.5, Block),
     home("flag_pole_fi", 0.1, 0.1, 9.0, Round),
+    // Sweden, in winter: snow lies on all of them.
+    home("house_se_red", 5.2, 3.7, 6.7, Block),
+    home("house_se_small", 4.2, 3.2, 5.7, Block),
+    home("house_se_yellow", 5.7, 4.0, 7.2, Block),
+    home("house_se_white", 4.7, 4.1, 7.6, Block),
+    home("house_se_farm", 7.4, 3.6, 8.6, Block),
+    home("house_se_low", 7.4, 4.2, 4.7, Block),
+    home("barn_se_large", 11.0, 5.4, 9.0, Block),
+    home("barn_se_grey", 5.4, 3.5, 5.8, Block),
+    home("shed_se_red", 3.0, 2.1, 3.7, Block),
+    home("shed_se_store", 2.5, 2.1, 4.8, Block),
+    home("shed_se_forest", 2.6, 1.7, 3.1, Block),
+    home("ark_se", 1.1, 0.8, 1.8, Light(160.0)),
+    home("tower_se_hunt", 0.8, 0.8, 5.0, Round),
+    home("mail_se", 1.0, 0.2, 1.4, Light(24.0)),
+    home("wood_pile_se", 1.5, 0.35, 1.3, Block),
+    home("snow_pile_se", 2.2, 1.5, 1.3, Block),
 ];
 pub fn find(name: &str) -> Option<&'static Home> {
     HOMES.iter().find(|h| h.name == name)

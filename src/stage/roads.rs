@@ -80,7 +80,7 @@ pub static ROADS: [Road; 9] = [
         ..GRAVEL
     },
     Road {
-        id: "vargasen", name: "Vargåsen", seed: 103, file: file!("vargasen"),
+        id: "vargasen", name: "Vargåsen", seed: 103, file: file!("vargasen"), country: Some(Country::Sweden),
         soil: [0.0, 0.0, 0.0, 0.0, 0.5],
         // Colin's Crest.
         crest: Some((1724, 1.3)),
@@ -89,7 +89,7 @@ pub static ROADS: [Road; 9] = [
         ..SNOW
     },
     Road {
-        id: "ransby", name: "Ransby", seed: 104, file: file!("ransby"),
+        id: "ransby", name: "Ransby", seed: 104, file: file!("ransby"), country: Some(Country::Sweden),
         soil: [0.0, 0.0, 0.0, 0.0, 0.6],
         jumps: &[(0.25, 1.6), (0.55, 1.8), (0.82, 1.6)],
         ice: &[0.12, 0.36, 0.47, 0.66, 0.91],

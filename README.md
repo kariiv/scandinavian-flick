@@ -315,5 +315,5 @@ without anything being wrong with the game.
 | `data` | Cars, tyres, stages and other numbers; packed and built into the program by `build.rs` |
 | `tests` | Tests and the recorded numbers they compare with |
 | `tools/roads.py`, `tools/times.py` | Make the real roads and the rivals' times |
-| `src/stage/homes.rs`, `src/stage/scatter/farms.rs`, `src/render/homes.rs` | Buildings of a country: their sizes and what can be hit; where they stand; their shapes and surfaces, made in code when a stage loads. So far Estonia and Finland |
+| `src/stage/homes.rs`, `src/stage/scatter/farms.rs`, `src/render/homes.rs` | Buildings of a country: their sizes and what can be hit; where they stand; their shapes and surfaces, made in code when a stage loads. So far Estonia, Finland and Sweden |
 | The rest of `tools`, `reference`, `scandinavian-flick.html` | The original browser game and scripts that took data from it; needed for packing and its test, not to build or play |

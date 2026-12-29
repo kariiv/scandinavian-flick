@@ -26,8 +26,8 @@ impl Matter {
     fn of(name: &str) -> Matter {
         const WORDS: [(&[&str], Matter); 7] = [
             (&["bale", "snow_pile", "hay"], Soft),
-            (&["tree", "trunk", "spruce", "pine", "birch", "stump", "log", "wood", "fence", "stake", "sapling"], Wood),
-            (&["snow_pole", "cone", "marker", "barrier", "flag", "tape", "arch"], Plastic),
+            (&["tree", "trunk", "spruce", "pine", "birch", "stump", "log", "wood", "fence", "stake", "sapling", "boat", "milk", "tower", "ark_se"], Wood),
+            (&["snow_pole", "cone", "marker", "barrier", "flag", "tape", "arch", "mail"], Plastic),
             (&["guard", "rail", "lattice", "van", "pickup", "tractor", "gantry", "gazebo", "tripod", "vehicle"], Rail),
             (&["sign", "dist", "ctrl", "chevron", "arrow", "post", "board", "pole"], Post),
             (&["house", "barn", "shed", "chalet", "well", "bus_stop"], House),

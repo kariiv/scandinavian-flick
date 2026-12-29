@@ -371,6 +371,33 @@ fn finland() {
     }
 }
 
+/// Sweden: farms where the map has them, and in the empty forest huts, towers and shelters on the ice.
+#[test]
+fn sweden() {
+    use flick::stage::homes;
+    for (id, ice) in [("vargasen", 1), ("ransby", 0)] {
+        let road = ROADS.iter().find(|r| r.id == id).unwrap();
+        for back in [false, true] {
+            let s = Stage::build(Course::Real(road), back, true);
+            let d = road.data();
+            let all: Vec<_> = s.items.iter().filter_map(|i| homes::find(i.name).map(|h| (i, h))).collect();
+            let count = |k: &str| all.iter().filter(|(i, _)| i.name.contains(k)).count();
+            let near = |i: &flick::stage::Item| d.homes.iter().map(|m| (m.x - i.x).hypot(m.z - i.z)).fold(f64::MAX, f64::min);
+            let farms = all.iter().filter(|(i, _)| !i.name.contains("wood_pile") && near(i) < 6.0).count();
+            println!("{id}: {farms} of {} buildings, {} huts, {} towers, {} on the ice", d.homes.len(), count("forest"), count("tower"), count("ark"));
+            assert!(farms * 10 >= d.homes.len() * 8 && count("forest") > 2 && count("tower") > 2 && count("ark") >= ice);
+            assert!(!s.items.iter().any(|i| i.name.starts_with("house_red") || i.name.starts_with("barn_red")), "old houses in {id}");
+            for (i, h) in &all {
+                assert!(i.name.contains("_se"), "{} has no snow on it", i.name);
+                clear_of_all(&s, i, h);
+                if i.name == "ark_se" {
+                    assert!(d.lake(i.x, i.z).is_some_and(|l| l.1 > 0.9), "a fishing shelter on land");
+                }
+            }
+        }
+    }
+}
+
 /// A car thrown at the front of a building stops there and does not come through.
 #[test]
 fn walls() {
@@ -416,5 +443,5 @@ fn walls() {
             assert!(hits > 0 && deep > least && deep < 2.6, "{}: {deep:.2} m", it.name);
         }
     }
-    assert!(seen.len() >= 28, "only {seen:?}");
+    assert!(seen.len() >= 40, "only {seen:?}");
 }
