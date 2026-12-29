@@ -1,0 +1,228 @@
+[
+ {
+  "id": "northland",
+  "name": "Northland",
+  "about": "The original rally: gravel first, then a winter pass.",
+  "legs": []
+ },
+ {
+  "id": "finland",
+  "name": "Finland",
+  "about": "Real roads in Central Finland. Very fast gravel, crests and jumps.",
+  "legs": [
+   {
+    "course": "lankamaa",
+    "reverse": false,
+    "light": "evening",
+    "day": "Friday",
+    "clock": 1090,
+    "power": false
+   },
+   {
+    "course": "ouninpohja",
+    "reverse": false,
+    "light": "evening",
+    "day": "Friday",
+    "clock": 1165,
+    "power": false
+   },
+   {
+    "course": "ouninpohja",
+    "reverse": true,
+    "light": "mist",
+    "day": "Saturday",
+    "clock": 430,
+    "power": false
+   },
+   {
+    "course": "lankamaa",
+    "reverse": true,
+    "light": "mist",
+    "day": "Saturday",
+    "clock": 560,
+    "power": false
+   },
+   {
+    "course": "lankamaa",
+    "reverse": false,
+    "light": "mist",
+    "day": "Sunday",
+    "clock": 440,
+    "power": false
+   },
+   {
+    "course": "ouninpohja",
+    "reverse": false,
+    "light": "evening",
+    "day": "Sunday",
+    "clock": 1080,
+    "power": true
+   }
+  ]
+ },
+ {
+  "id": "sweden",
+  "name": "Sweden",
+  "about": "Real roads in Värmland. Fast snow between banks, some of it in the dark.",
+  "legs": [
+   {
+    "course": "ransby",
+    "reverse": false,
+    "light": "clear",
+    "day": "Friday",
+    "clock": 610,
+    "power": false
+   },
+   {
+    "course": "vargasen",
+    "reverse": false,
+    "light": "night",
+    "day": "Friday",
+    "clock": 1130,
+    "power": false
+   },
+   {
+    "course": "vargasen",
+    "reverse": true,
+    "light": "clear",
+    "day": "Saturday",
+    "clock": 530,
+    "power": false
+   },
+   {
+    "course": "ransby",
+    "reverse": true,
+    "light": "night",
+    "day": "Saturday",
+    "clock": 1100,
+    "power": false
+   },
+   {
+    "course": "ransby",
+    "reverse": false,
+    "light": "clear",
+    "day": "Sunday",
+    "clock": 520,
+    "power": false
+   },
+   {
+    "course": "vargasen",
+    "reverse": false,
+    "light": "clear",
+    "day": "Sunday",
+    "clock": 745,
+    "power": true
+   }
+  ]
+ },
+ {
+  "id": "monte",
+  "name": "Monte Carlo",
+  "about": "Real passes above Monaco. Narrow asphalt, hairpins and ice in the shade.",
+  "legs": [
+   {
+    "course": "braus",
+    "reverse": false,
+    "light": "evening",
+    "day": "Friday",
+    "clock": 980,
+    "power": false
+   },
+   {
+    "course": "turini",
+    "reverse": false,
+    "light": "evening",
+    "day": "Friday",
+    "clock": 1050,
+    "power": false
+   },
+   {
+    "course": "turini",
+    "reverse": true,
+    "light": "clear",
+    "day": "Saturday",
+    "clock": 510,
+    "power": false
+   },
+   {
+    "course": "braus",
+    "reverse": true,
+    "light": "evening",
+    "day": "Saturday",
+    "clock": 1000,
+    "power": false
+   },
+   {
+    "course": "braus",
+    "reverse": false,
+    "light": "clear",
+    "day": "Sunday",
+    "clock": 500,
+    "power": false
+   },
+   {
+    "course": "turini",
+    "reverse": false,
+    "light": "clear",
+    "day": "Sunday",
+    "clock": 735,
+    "power": true
+   }
+  ]
+ },
+ {
+  "id": "estonia",
+  "name": "Estonia",
+  "about": "Real roads in southern Estonia. Fast gravel over small crests, and the old post road on asphalt.",
+  "legs": [
+   {
+    "course": "prangli",
+    "reverse": false,
+    "light": "evening",
+    "day": "Friday",
+    "clock": 1080,
+    "power": false
+   },
+   {
+    "course": "nouni",
+    "reverse": false,
+    "light": "evening",
+    "day": "Friday",
+    "clock": 1160,
+    "power": false
+   },
+   {
+    "course": "nouni",
+    "reverse": true,
+    "light": "mist",
+    "day": "Saturday",
+    "clock": 420,
+    "power": false
+   },
+   {
+    "course": "prangli",
+    "reverse": true,
+    "light": "mist",
+    "day": "Saturday",
+    "clock": 550,
+    "power": false
+   },
+   {
+    "course": "postitee",
+    "reverse": false,
+    "light": "mist",
+    "day": "Sunday",
+    "clock": 440,
+    "power": false
+   },
+   {
+    "course": "prangli",
+    "reverse": false,
+    "light": "evening",
+    "day": "Sunday",
+    "clock": 1070,
+    "power": true
+   }
+  ]
+ }
+]

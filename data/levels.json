@@ -1,0 +1,30 @@
+[
+ {
+  "id": "club",
+  "name": "Club",
+  "shift": 0.115,
+  "squeeze": 1.35,
+  "about": "Clean driving wins."
+ },
+ {
+  "id": "national",
+  "name": "National",
+  "shift": 0.055,
+  "squeeze": 1.15,
+  "about": "A good drive reaches the podium."
+ },
+ {
+  "id": "works",
+  "name": "Works",
+  "shift": 0.012,
+  "squeeze": 1,
+  "about": "The leaders drive at the limit."
+ },
+ {
+  "id": "master",
+  "name": "Master",
+  "shift": -0.018,
+  "squeeze": 0.85,
+  "about": "Every tenth counts."
+ }
+]

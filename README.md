@@ -1,0 +1,308 @@
+# Scandinavian Flick
+
+A rally game in Rust: five rallies against fourteen rivals, eleven stages (nine on real roads), three cars, damage, a co-driver, ghosts, replays, a photo mode and multiplayer.
+It draws with [wgpu](https://wgpu.rs) and is a native program; no browser is involved.
+
+| System | State |
+| --- | --- |
+| macOS, Apple silicon | Built, tested and played |
+| Windows 10/11, 64-bit | Compiles; **not yet run on a real Windows PC** |
+
+## Quick start
+
+With [Rust](https://rustup.rs) installed, in the project folder, on either system:
+
+```
+cargo run --release
+```
+
+The first build takes longest; later ones only rebuild what changed.
+Always use `--release` to play: the ordinary build is slower.
+
+## Getting the files
+
+Models, pictures, sounds, roads, the recorded numbers in `tests/ref` and the original game are kept with [Git LFS](https://git-lfs.com). Install it before cloning. If you have already cloned without it, or the game cannot read its files, run this in the project folder and build again:
+
+```sh
+git lfs install
+git lfs pull
+```
+
+## Build on macOS
+
+```sh
+# Once: Apple's command line tools and Rust
+xcode-select --install
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# Build and start
+cargo build --release
+./target/release/scandinavian-flick
+```
+
+Make a folder that runs without the project:
+
+```sh
+mkdir -p dist/scandinavian-flick
+cp target/release/scandinavian-flick dist/scandinavian-flick/
+cp -R assets dist/scandinavian-flick/
+```
+
+## Build on Windows
+
+Use PowerShell. Once, install Microsoft's C++ build tools (Rust needs their linker) and Rust:
+
+```powershell
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install Rustlang.Rustup
+```
+
+Open a **new** PowerShell window, so that `cargo` is found, and go to the project folder:
+
+```powershell
+rustup default stable-x86_64-pc-windows-msvc
+cargo build --release
+.\target\release\scandinavian-flick.exe
+```
+
+Make a folder that runs without the project:
+
+```powershell
+New-Item -ItemType Directory -Force dist\scandinavian-flick
+Copy-Item target\release\scandinavian-flick.exe dist\scandinavian-flick\
+Copy-Item -Recurse -Force assets dist\scandinavian-flick\
+```
+
+When copying the project from another computer, leave out `target`. It is several gigabytes and is made again by the build.
+
+### If something goes wrong on Windows
+
+- **`link.exe` not found**: the C++ build tools are missing; run the first `winget` line again, then open a new window.
+- **No picture, or it crashes at the start**: update the graphics driver, then try each graphics system in turn:
+
+  ```powershell
+  $env:WGPU_BACKEND = "vulkan"; .\target\release\scandinavian-flick.exe
+  $env:WGPU_BACKEND = "dx12";   .\target\release\scandinavian-flick.exe
+  Remove-Item Env:WGPU_BACKEND   # back to automatic
+  ```
+
+- **"The assets folder is missing"**: `assets` must lie beside the `.exe`.
+- To see the full error, start the game from PowerShell and set `$env:RUST_BACKTRACE = "1"` first.
+
+## Build for Windows on a Mac
+
+This makes a Windows `.exe` with the GNU tools:
+
+```sh
+brew install mingw-w64
+rustup target add x86_64-pc-windows-gnu
+cargo build --release --target x86_64-pc-windows-gnu
+```
+
+The program is `target/x86_64-pc-windows-gnu/release/scandinavian-flick.exe`. Copy it to the PC together with `assets`.
+
+## Rally weekend
+
+Six stages over three days, against fourteen rivals. Pick the rally, your car and how quick the rivals are, then start.
+
+- **Before a stage** the briefing shows what to watch for, the time to beat and your tyres.
+- **Between stages** there are 30 minutes of service. Damage stays on the car until it is repaired. Each minute over costs 10 seconds; more than 15 minutes late is not allowed. Tyres and setup are chosen here too.
+- **If you give up a stage** you can rejoin with the fastest time plus 5:00, except on the last one.
+- **The last stage** gives extra points to the five fastest.
+
+The rally is saved after every stage and service, so you can leave and continue later. Single stages use the same rivals.
+
+| Rally | Stages | Surface |
+| --- | --- | --- |
+| Northland | Kaarnajoki, Col de Sarvaz (the original game, invented) | Gravel, snow |
+| Finland | Lankamaa, Ouninpohja | Fast gravel |
+| Sweden | Ransby, Vargåsen with Colin's Crest | Snow and ice |
+| Monte Carlo | Col de Braus, Col de Turini | Asphalt with patches of ice |
+| Estonia | Prangli, Nõuni, Postitee | Fast gravel, and asphalt on the old Tartu–Võru post road |
+
+The lists of stages are in `data/rallies.json` (Northland: `data/rally.json`); rebuild after changing them.
+
+Under Single stage the stages are sorted by country; the two invented ones are under "Other".
+
+## Multiplayer
+
+Up to eight players, each on their own computer, or two at one computer. The others are see-through cars with their names; nobody can bump into anybody.
+
+1. One player chooses **Multiplayer**, then **Host on the local network** or **Host over the Internet**.
+2. The others choose **Join a game**. Games in the same network are listed there. For one over the Internet they type the code that the host sees.
+3. The host chooses the stage, the car, the tyres and the driving help. They are the same for everybody. Then the host starts.
+
+- **Start times:** 2 minutes between two cars, as at the rally weekend. The host can choose less, or all together. From the second stage on the slowest starts first.
+- **The clock does not stop.** With the menu open the car brakes, and the time goes on.
+- **All need the same version of the game.** When a stage, the way cars drive or the messages change, raise `PROTO` in `src/net/mod.rs`.
+
+**Watching the others:** when you have finished or given up, the page with the times has **Watch** beside everybody who is still driving. C changes the camera, Q / E the player, Esc goes back to the times. Dents are not shown on a car you watch.
+
+**Tracks beside the road:** a car that leaves the road presses down grass, ferns and low bushes, tears up the turf and leaves ruts in deep snow. They stay until the next start, and you see those of the other players too. They are only to look at: grip stays the same.
+
+**Split screen** is for two players at one computer: **Multiplayer**, then **Split screen**. There you also choose what each of them drives with, and whether the pictures are one above the other or side by side. In the pause menu one can give up while the other drives on. Only the first player's best times are kept.
+
+| Two on one keyboard | Left | Right |
+| --- | --- | --- |
+| Drive | W A S D | Arrows |
+| Handbrake | Space | Right Shift |
+| Gear up / down | E / Q | . / , |
+| Camera, look back | C, B | /, N |
+| Back to the road (hold) | R | Enter |
+
+It draws the stage twice, so it runs slower than one player. `--bench 10 --split over` or `--split beside` measures it.
+
+**Over the Internet** there is no server and no relay. Host and guest each leave an encrypted note with their address in BitTorrent's public table, at a place that follows from the code. Then both send to each other at the same moment, so that both routers let the answers in. This means:
+
+- Players learn each other's IP address. The nodes of the table see the addresses that ask them, as with any BitTorrent program.
+- It does not work between all networks. If both routers use another port for every connection, as phone networks often do, the game says so. Another network for one of the two helps.
+- To join can take up to about half a minute.
+
+If nothing is found in the local network, allow the game in the firewall: Windows asks at the first start (choose private networks), and macOS asks for access to the local network. The host uses UDP port 48621, or one of the next four.
+
+## Real roads
+
+**Real**, from open data: the line of the road, the hills, lakes, fields and forests, where buildings stand, and the public roads that cross or leave the stage.
+**Made up**, because the data does not have it: the width of the road, most jumps, ice, single trees, walls and rails, how the buildings look, and what closes the crossings: barriers, bales and parked cars.
+Side roads are kept for up to 300 m; where two arms fork within a few metres only the larger one is there.
+Tight hairpins are opened up a little so that the cars get round, and the lines are smoothed.
+The stages lie on roads known from rallies or typical of the country; start and finish are not those of a real event.
+
+Credits:
+
+- Roads, land and buildings: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, Open Database License (ODbL). The files in `data/roads` are made from this data and fall under the same licence.
+- Heights: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS, by Mapzen/Tilezen, from [several public sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
+
+### Add a road
+
+The game does not need this; the finished files are in `data/roads`.
+
+1. Add the road to `ROADS` in `tools/roads.py`: a few places it passes, as latitude and longitude.
+2. Save two answers of the [Overpass API](https://overpass-turbo.eu) as JSON in a folder, here `map`. `S,W,N,E` is a box reaching at least 1 km beyond the road:
+   - `map/all_NAME.json`: `[out:json];(way(S,W,N,E)[highway];way(S,W,N,E)[natural];way(S,W,N,E)[landuse];way(S,W,N,E)[building];);out tags geom(S,W,N,E);`
+   - `map/rel_NAME.json`: `[out:json];relation(S,W,N,E)[~"^(natural|landuse)$"~"."];out tags geom;`
+3. Run `python3 -I tools/roads.py map data/roads NAME`. It fetches the heights itself.
+4. Describe the road in `src/stage/roads.rs` and `data/courses.json`, and put it in a rally in `data/rallies.json`.
+5. Let the computer drive it for the times of the rivals, then check everything:
+
+   ```sh
+   cargo test --release --test roads times -- --ignored --nocapture > times.txt
+   python3 tools/times.py times.txt
+   cargo test --test roads
+   ```
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| Arrows or WASD | Drive |
+| Space | Handbrake |
+| Q / E | Gear down / up |
+| C | Next camera |
+| B | Look back |
+| L | Lamps |
+| R (hold) | Back on the road, +10 s |
+| H | Display |
+| M | Sound |
+| Tab | The computer drives |
+| F | Photo mode |
+| F11 | Full screen |
+| P or Esc | Pause |
+
+**Time of day:** each stage has its place on the map and its rally a date, so the sun stands where it really would at the start time. Change **Start time** in half hours beside the conditions; the page says how high the sun stands and when it rises and sets. It keeps its place during the stage. The sky is painted while the stage loads and costs nothing while driving. After sunset the lamps go on. Records and rivals' times count for the conditions, whatever the hour.
+
+**The start:** in the countdown the car is yours. Hold the handbrake with full throttle and let it go at Go; after that you see your reaction time. If you cross the line before Go, it is a false start and costs 10 s. As long as you touch nothing, the car stands by itself.
+
+In the menus: arrows and Enter, Esc to go back, or the mouse. In the garage Q / E change the car, and the mouse or the right stick turns the camera round it. H hides the page to show only the car.
+
+Gamepads work when plugged in. Steering wheels are set up in the game under Controls.
+
+## Options
+
+Without options the game opens with its menu. Options about the stage, car or camera go straight to the start:
+
+```
+cargo run --release -- --stage snow --car vesper --camera cockpit
+```
+
+| Option | Values |
+| --- | --- |
+| `--stage` | `forest`, `snow`, `ouninpohja`, `lankamaa`, `vargasen`, `ransby`, `turini`, `braus`, `prangli`, `nouni`, `postitee` |
+| `--car` | `halden`, `vesper`, `tarn` |
+| `--light` | `evening`, `mist` (gravel); `clear`, `night` (snow); `clear`, `evening` (asphalt) |
+| `--clock 21:30` | Time of day at the start; the sun stands where it really would |
+| `--camera` | `chase`, `far`, `bonnet`, `cockpit`, `bumper` |
+| `--reverse` | Drive the stage the other way |
+| `--ai` | The computer drives |
+| `--mute` | No sound |
+| `--bench 10` | Drive by itself for 10 seconds and print the frame rate |
+| `--scale 70` | With `--bench`: the render scale, 50 to 200 |
+| `--detail 1,0,1` | With `--bench`: shadow edges 0 to 1, edge smoothing 0 to 1, textures at a slant 0 to 3 |
+| `--auto` | With `--bench`: use automatic resolution and print what it does |
+
+`--help` lists the rest, such as saving pictures and sound without opening a window.
+
+## If the game runs slowly
+
+Lower **Settings → Graphics → Render scale**. Below 100 % the scene is drawn smaller and enlarged, which is faster and softer; above 100 % it is sharper and slower. **Automatic resolution** goes below that for a while by itself when the game runs under 60 pictures a second. Text and menus stay sharp. Pictures saved in photo mode are always drawn in full.
+
+Three more settings on the same page trade looks for speed. Frames a second on an M2 Pro at 2560 x 1440, Ouninpohja:
+
+| Setting | Changed from | To | Before | After |
+| --- | --- | --- | --- | --- |
+| Shadow edges | Soft | Sharp | 61 | 62 |
+| Edge smoothing | 4× | 2× | 61 | 65 |
+| Textures at a slant | 8× | Off | 61 | 65 |
+| The last two | 4×; 8× | 2×; 4× | 61 | 68 |
+
+On a Mac the game draws through Metal, on Windows through DirectX 12 or Vulkan.
+
+## Where things are saved
+
+| | macOS | Windows |
+| --- | --- | --- |
+| Settings, liveries, start number, best times, ghosts, the rally you are in | `~/Library/Application Support/Scandinavian Flick` | `%APPDATA%\Scandinavian Flick` |
+| Photos | `~/Downloads` | `%USERPROFILE%\Downloads` |
+
+`FLICK_SAVE` (a file) and `FLICK_PICTURES` (a folder) choose other places.
+
+## Packed files
+
+Models and tables in `assets` are packed with Brotli and unpacked when the game loads them. They come from the [original browser game](https://chippingaround.itch.io/scandinavian-flick). Its page is kept here as `scandinavian-flick.html` (build 2026-12-25T03:05). To make the packed files again:
+
+```
+cargo run --release --example pack
+```
+
+Positions in models are kept in 16 bits, and only what the game reads is kept. `tests/packed.rs` checks them against the original game. Files in `data` are packed by the normal build.
+
+## Shader checks
+
+`cargo build --release` leaves out the safety checks that the graphics library adds to shaders. `cargo run` and `cargo test` keep them, so try a changed shader with `cargo run` first: a mistake that is caught there could crash the release version or draw a wrong picture.
+
+## Tests
+
+```
+cargo test
+```
+
+Two tests use the real Internet and so run only when asked:
+
+```sh
+cargo test --test net_live -- --ignored --nocapture
+```
+
+Several tests compare the driving, damage and sound with numbers recorded from the original game.
+They have only been run on macOS. Tiny rounding differences on Windows could make some of them fail
+without anything being wrong with the game.
+
+## Folders
+
+| Folder | Contents |
+| --- | --- |
+| `src` | The game; `src/render` draws, `src/vehicle` is the car, `src/audio` the sound |
+| `assets` | Models, pictures and sounds, packed; needed to play |
+| `data` | Cars, tyres, stages and other numbers; packed and built into the program by `build.rs` |
+| `tests` | Tests and the recorded numbers they compare with |
+| `tools/roads.py`, `tools/times.py` | Make the real roads and the rivals' times |
+| The rest of `tools`, `reference`, `scandinavian-flick.html` | The original browser game and scripts that took data from it; needed for packing and its test, not to build or play |

@@ -1,0 +1,31 @@
+//! The files inside the original game's page, `scandinavian-flick.html`.
+use base64::Engine;
+use std::io::Read;
+
+/// Models and tables: name such as `cars/halden.glb`, and contents.
+pub fn files() -> Vec<(String, Vec<u8>)> {
+    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/scandinavian-flick.html")).unwrap();
+    let mut to = vec![];
+    for part in page.split("<script type=\"text/plain\" data-asset=\"assets/").skip(1) {
+        let (name, rest) = part.split_once('"').unwrap();
+        // The sky is painted by the game.
+        if name.starts_with("sky/") {
+            continue;
+        }
+        // The damage tables belong to `data`.
+        if ![".glb", ".bin", ".json"].iter().any(|e| name.ends_with(e)) || name.ends_with(".damage.json") {
+            continue;
+        }
+        let (tag, rest) = rest.split_once('>').unwrap();
+        let text: String = rest.split_once("</script>").unwrap().0.split_whitespace().collect();
+        let mut b = base64::engine::general_purpose::STANDARD.decode(text).expect(name);
+        if tag.contains("data-gz") {
+            let mut d = vec![];
+            flate2::read::GzDecoder::new(&b[..]).read_to_end(&mut d).expect(name);
+            b = d;
+        }
+        assert!(tag.contains(&format!("data-bytes=\"{}\"", b.len())), "{name}");
+        to.push((name.to_string(), b));
+    }
+    to
+}

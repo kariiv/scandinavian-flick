@@ -1,0 +1,3923 @@
+{
+ "id": "tarn",
+ "frame": "x left, y up, z forward, m, kg, kN",
+ "size": [
+  4.05,
+  1.66,
+  1.36
+ ],
+ "mass": 980,
+ "crew_mass": 150,
+ "planesNote": "planes: [nx,ny,nz,d], inside when n.p <= d",
+ "cell": {
+  "min": [
+   -0.69,
+   0.224,
+   -0.74
+  ],
+  "max": [
+   0.69,
+   1.31,
+   0.78
+  ],
+  "planes": [
+   [
+    0.0,
+    0.8059,
+    0.5921,
+    1.1031
+   ],
+   [
+    0.932,
+    0.3624,
+    0.0,
+    0.9874
+   ],
+   [
+    -0.932,
+    0.3624,
+    0.0,
+    0.9874
+   ],
+   [
+    0.0,
+    1.0,
+    0.0,
+    1.31
+   ],
+   [
+    0.0,
+    -1.0,
+    0.0,
+    -0.224
+   ],
+   [
+    0.0,
+    0.0,
+    1.0,
+    0.78
+   ],
+   [
+    0.0,
+    0.0,
+    -1.0,
+    0.74
+   ],
+   [
+    1.0,
+    0.0,
+    0.0,
+    0.69
+   ],
+   [
+    -1.0,
+    0.0,
+    0.0,
+    0.69
+   ]
+  ]
+ },
+ "parts": {
+  "bonnet": {
+   "parent": "cell",
+   "mass": 15,
+   "box": {
+    "min": [
+     -0.632,
+     0.7053,
+     0.5679
+    ],
+    "max": [
+     0.632,
+     0.9454,
+     1.884
+    ]
+   },
+   "kind": "panel",
+   "sheet": "steel",
+   "gauge_mm": 0.8,
+   "fold_m": 0.08,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.54,
+      0.9,
+      0.6
+     ],
+     "to": "cell",
+     "strength": 6,
+     "kind": "hinge"
+    },
+    {
+     "p": [
+      -0.54,
+      0.9,
+      0.6
+     ],
+     "to": "cell",
+     "strength": 6,
+     "kind": "hinge"
+    },
+    {
+     "p": [
+      0.4,
+      0.77,
+      1.7
+     ],
+     "to": "front_struct",
+     "strength": 5,
+     "kind": "pin"
+    },
+    {
+     "p": [
+      -0.4,
+      0.77,
+      1.7
+     ],
+     "to": "front_struct",
+     "strength": 5,
+     "kind": "pin"
+    }
+   ],
+   "behind": [
+    "engine",
+    "airbox",
+    "battery",
+    "front_struct",
+    "strut_FL",
+    "strut_FR"
+   ],
+   "drag": 0.55,
+   "hinge": {
+    "a": [
+     -0.54,
+     0.9,
+     0.6
+    ],
+    "b": [
+     0.54,
+     0.9,
+     0.6
+    ],
+    "open": [
+     0,
+     85
+    ],
+    "axisSign": -1
+   },
+   "latch": [
+    [
+     0.4,
+     0.77,
+     1.7
+    ],
+    [
+     -0.4,
+     0.77,
+     1.7
+    ]
+   ]
+  },
+  "fender_FL": {
+   "parent": "cell",
+   "mass": 6,
+   "box": {
+    "min": [
+     0.5346,
+     0.1994,
+     0.4463
+    ],
+    "max": [
+     0.829,
+     0.8973,
+     1.8
+    ]
+   },
+   "kind": "panel",
+   "sheet": "steel",
+   "gauge_mm": 0.9,
+   "fold_m": 0.085,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.63,
+      0.89,
+      0.795
+     ],
+     "to": "front_struct",
+     "strength": 3,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.61,
+      0.86,
+      1.215
+     ],
+     "to": "front_struct",
+     "strength": 3,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.59,
+      0.81,
+      1.555
+     ],
+     "to": "front_struct",
+     "strength": 3,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.73,
+      0.85,
+      0.52
+     ],
+     "to": "cell",
+     "strength": 3.5,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.73,
+      0.28,
+      0.57
+     ],
+     "to": "cell",
+     "strength": 3,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.77,
+      0.66,
+      1.82
+     ],
+     "to": "bumper_F",
+     "strength": 1,
+     "kind": "clip"
+    }
+   ],
+   "behind": [
+    "front_struct",
+    "wheel_FL",
+    "strut_FL"
+   ],
+   "drag": 0.18
+  },
+  "fender_FR": {
+   "parent": "cell",
+   "mass": 6,
+   "box": {
+    "min": [
+     -0.829,
+     0.1994,
+     0.4466
+    ],
+    "max": [
+     -0.5348,
+     0.8973,
+     1.8
+    ]
+   },
+   "kind": "panel",
+   "sheet": "steel",
+   "gauge_mm": 0.9,
+   "fold_m": 0.085,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      -0.63,
+      0.89,
+      0.795
+     ],
+     "to": "front_struct",
+     "strength": 3,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.61,
+      0.86,
+      1.215
+     ],
+     "to": "front_struct",
+     "strength": 3,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.59,
+      0.81,
+      1.555
+     ],
+     "to": "front_struct",
+     "strength": 3,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.73,
+      0.85,
+      0.52
+     ],
+     "to": "cell",
+     "strength": 3.5,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.73,
+      0.28,
+      0.57
+     ],
+     "to": "cell",
+     "strength": 3,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.77,
+      0.66,
+      1.82
+     ],
+     "to": "bumper_F",
+     "strength": 1,
+     "kind": "clip"
+    }
+   ],
+   "behind": [
+    "front_struct",
+    "wheel_FR",
+    "strut_FR"
+   ],
+   "drag": 0.18
+  },
+  "door_L": {
+   "parent": "cell",
+   "mass": 24,
+   "box": {
+    "min": [
+     0.6821,
+     0.2648,
+     -0.6495
+    ],
+    "max": [
+     0.803,
+     0.955,
+     0.4928
+    ]
+   },
+   "kind": "panel",
+   "sheet": "steel",
+   "gauge_mm": 0.9,
+   "fold_m": 0.085,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.74,
+      0.79,
+      0.465
+     ],
+     "to": "cell",
+     "strength": 14,
+     "kind": "hinge"
+    },
+    {
+     "p": [
+      0.74,
+      0.5,
+      0.465
+     ],
+     "to": "cell",
+     "strength": 14,
+     "kind": "hinge"
+    },
+    {
+     "p": [
+      0.76,
+      0.8,
+      -0.625
+     ],
+     "to": "cell",
+     "strength": 11,
+     "kind": "pin"
+    }
+   ],
+   "behind": [
+    "cell",
+    "driver"
+   ],
+   "drag": 0.5,
+   "hinge": {
+    "a": [
+     0.74,
+     0.5,
+     0.465
+    ],
+    "b": [
+     0.74,
+     0.79,
+     0.465
+    ],
+    "open": [
+     0,
+     68
+    ],
+    "axisSign": -1
+   },
+   "latch": [
+    [
+     0.76,
+     0.8,
+     -0.625
+    ]
+   ]
+  },
+  "door_R": {
+   "parent": "cell",
+   "mass": 24,
+   "box": {
+    "min": [
+     -0.803,
+     0.2648,
+     -0.6495
+    ],
+    "max": [
+     -0.6821,
+     0.955,
+     0.4928
+    ]
+   },
+   "kind": "panel",
+   "sheet": "steel",
+   "gauge_mm": 0.9,
+   "fold_m": 0.085,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      -0.74,
+      0.79,
+      0.465
+     ],
+     "to": "cell",
+     "strength": 14,
+     "kind": "hinge"
+    },
+    {
+     "p": [
+      -0.74,
+      0.5,
+      0.465
+     ],
+     "to": "cell",
+     "strength": 14,
+     "kind": "hinge"
+    },
+    {
+     "p": [
+      -0.76,
+      0.8,
+      -0.625
+     ],
+     "to": "cell",
+     "strength": 11,
+     "kind": "pin"
+    }
+   ],
+   "behind": [
+    "cell",
+    "driver"
+   ],
+   "drag": 0.5,
+   "hinge": {
+    "a": [
+     -0.74,
+     0.5,
+     0.465
+    ],
+    "b": [
+     -0.74,
+     0.79,
+     0.465
+    ],
+    "open": [
+     0,
+     68
+    ],
+    "axisSign": 1
+   },
+   "latch": [
+    [
+     -0.76,
+     0.8,
+     -0.625
+    ]
+   ]
+  },
+  "quarter_L": {
+   "parent": "cell",
+   "mass": 15,
+   "box": {
+    "min": [
+     0.5708,
+     0.1994,
+     -2.0246
+    ],
+    "max": [
+     0.829,
+     1.0024,
+     -0.6611
+    ]
+   },
+   "kind": "panel",
+   "sheet": "steel",
+   "gauge_mm": 0.9,
+   "fold_m": 0.085,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.57,
+      0.98,
+      -1.57
+     ],
+     "to": "cell",
+     "strength": 40,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      0.63,
+      1.05,
+      -1.5
+     ],
+     "to": "cell",
+     "strength": 40,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      0.78,
+      0.38,
+      -0.77
+     ],
+     "to": "cell",
+     "strength": 40,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      0.71,
+      0.8,
+      -1.215
+     ],
+     "to": "rear_struct",
+     "strength": 30,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      0.61,
+      0.6,
+      -1.97
+     ],
+     "to": "rear_struct",
+     "strength": 25,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      0.59,
+      0.9,
+      -1.95
+     ],
+     "to": "rear_struct",
+     "strength": 25,
+     "kind": "weld"
+    }
+   ],
+   "behind": [
+    "rear_struct",
+    "wheel_RL",
+    "strut_RL",
+    "fuel_cell"
+   ]
+  },
+  "quarter_R": {
+   "parent": "cell",
+   "mass": 15,
+   "box": {
+    "min": [
+     -0.829,
+     0.1994,
+     -2.025
+    ],
+    "max": [
+     -0.5714,
+     1.0024,
+     -0.6611
+    ]
+   },
+   "kind": "panel",
+   "sheet": "steel",
+   "gauge_mm": 0.9,
+   "fold_m": 0.085,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      -0.57,
+      0.98,
+      -1.57
+     ],
+     "to": "cell",
+     "strength": 40,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.63,
+      1.05,
+      -1.5
+     ],
+     "to": "cell",
+     "strength": 40,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.78,
+      0.38,
+      -0.77
+     ],
+     "to": "cell",
+     "strength": 40,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.71,
+      0.8,
+      -1.215
+     ],
+     "to": "rear_struct",
+     "strength": 30,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.61,
+      0.6,
+      -1.97
+     ],
+     "to": "rear_struct",
+     "strength": 25,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.59,
+      0.9,
+      -1.95
+     ],
+     "to": "rear_struct",
+     "strength": 25,
+     "kind": "weld"
+    }
+   ],
+   "behind": [
+    "rear_struct",
+    "wheel_RR",
+    "strut_RR",
+    "fuel_cell"
+   ]
+  },
+  "boot": {
+   "parent": "cell",
+   "mass": 11,
+   "box": {
+    "min": [
+     -0.6028,
+     0.7989,
+     -2.0643
+    ],
+    "max": [
+     0.6034,
+     0.9546,
+     -1.3757
+    ]
+   },
+   "kind": "panel",
+   "sheet": "steel",
+   "gauge_mm": 0.8,
+   "fold_m": 0.08,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.42,
+      0.935,
+      -1.4
+     ],
+     "to": "cell",
+     "strength": 8,
+     "kind": "hinge"
+    },
+    {
+     "p": [
+      -0.42,
+      0.935,
+      -1.4
+     ],
+     "to": "cell",
+     "strength": 8,
+     "kind": "hinge"
+    },
+    {
+     "p": [
+      0.25,
+      0.8,
+      -1.94
+     ],
+     "to": "rear_struct",
+     "strength": 4.5,
+     "kind": "pin"
+    },
+    {
+     "p": [
+      -0.25,
+      0.8,
+      -1.94
+     ],
+     "to": "rear_struct",
+     "strength": 4.5,
+     "kind": "pin"
+    }
+   ],
+   "behind": [
+    "rear_struct",
+    "fuel_cell",
+    "cell"
+   ],
+   "drag": 0.5,
+   "hinge": {
+    "a": [
+     -0.42,
+     0.935,
+     -1.4
+    ],
+    "b": [
+     0.42,
+     0.935,
+     -1.4
+    ],
+    "open": [
+     0,
+     80
+    ],
+    "axisSign": 1
+   },
+   "latch": [
+    [
+     0.25,
+     0.8,
+     -1.94
+    ],
+    [
+     -0.25,
+     0.8,
+     -1.94
+    ]
+   ]
+  },
+  "bumper_F": {
+   "parent": "cell",
+   "mass": 13,
+   "box": {
+    "min": [
+     -0.7818,
+     0.2332,
+     1.554
+    ],
+    "max": [
+     0.7818,
+     0.7772,
+     1.909
+    ]
+   },
+   "kind": "panel",
+   "sheet": "steel",
+   "gauge_mm": 0.9,
+   "fold_m": 0.085,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.66,
+      0.72,
+      1.8
+     ],
+     "to": "front_struct",
+     "strength": 16,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      0.66,
+      0.32,
+      1.78
+     ],
+     "to": "front_struct",
+     "strength": 16,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.66,
+      0.72,
+      1.8
+     ],
+     "to": "front_struct",
+     "strength": 16,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.66,
+      0.32,
+      1.78
+     ],
+     "to": "front_struct",
+     "strength": 16,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      0.7,
+      0.5,
+      1.78
+     ],
+     "to": "fender_FL",
+     "strength": 9,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.7,
+      0.5,
+      1.78
+     ],
+     "to": "fender_FR",
+     "strength": 9,
+     "kind": "weld"
+    }
+   ],
+   "behind": [
+    "front_struct",
+    "radiator",
+    "fan"
+   ],
+   "drag": 0.5
+  },
+  "bumper_R": {
+   "parent": "cell",
+   "mass": 13,
+   "box": {
+    "min": [
+     -0.8017,
+     0.2612,
+     -2.0915
+    ],
+    "max": [
+     0.8017,
+     0.8225,
+     -1.6387
+    ]
+   },
+   "kind": "panel",
+   "sheet": "steel",
+   "gauge_mm": 0.9,
+   "fold_m": 0.085,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.45,
+      0.72,
+      -1.99
+     ],
+     "to": "rear_struct",
+     "strength": 16,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      0.45,
+      0.36,
+      -1.99
+     ],
+     "to": "rear_struct",
+     "strength": 16,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.45,
+      0.72,
+      -1.99
+     ],
+     "to": "rear_struct",
+     "strength": 16,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.45,
+      0.36,
+      -1.99
+     ],
+     "to": "rear_struct",
+     "strength": 16,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      0.655,
+      0.55,
+      -1.99
+     ],
+     "to": "quarter_L",
+     "strength": 12,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.655,
+      0.55,
+      -1.99
+     ],
+     "to": "quarter_R",
+     "strength": 12,
+     "kind": "weld"
+    }
+   ],
+   "behind": [
+    "rear_struct",
+    "exhaust"
+   ],
+   "drag": 0.45
+  },
+  "splitter": {
+   "parent": "bumper_F",
+   "mass": 1,
+   "box": {
+    "min": [
+     -0.7237,
+     0.216,
+     1.547
+    ],
+    "max": [
+     0.7237,
+     0.262,
+     1.794
+    ]
+   },
+   "kind": "panel",
+   "sheet": "plastic",
+   "gauge_mm": 2.5,
+   "fold_m": 0.13,
+   "tear": 0.35,
+   "yield": 0.3,
+   "mounts": [
+    {
+     "p": [
+      0.25,
+      0.27,
+      1.74
+     ],
+     "to": "bumper_F",
+     "strength": 1.4,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.55,
+      0.27,
+      1.7
+     ],
+     "to": "bumper_F",
+     "strength": 1.4,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.25,
+      0.27,
+      1.74
+     ],
+     "to": "bumper_F",
+     "strength": 1.4,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.55,
+      0.27,
+      1.7
+     ],
+     "to": "bumper_F",
+     "strength": 1.4,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [],
+   "drag": 0.15
+  },
+  "mirror_L": {
+   "parent": "door_L",
+   "mass": 0.9,
+   "box": {
+    "min": [
+     0.7404,
+     0.8479,
+     0.3007
+    ],
+    "max": [
+     0.9211,
+     1.0303,
+     0.4056
+    ]
+   },
+   "kind": "trim",
+   "sheet": "steel",
+   "gauge_mm": 0.8,
+   "fold_m": 0.08,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.75,
+      0.88,
+      0.33
+     ],
+     "to": "door_L",
+     "strength": 0.7,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [],
+   "drag": 0.05
+  },
+  "mirror_R": {
+   "parent": "door_R",
+   "mass": 0.9,
+   "box": {
+    "min": [
+     -0.9211,
+     0.8479,
+     0.3007
+    ],
+    "max": [
+     -0.7404,
+     1.0303,
+     0.4056
+    ]
+   },
+   "kind": "trim",
+   "sheet": "steel",
+   "gauge_mm": 0.8,
+   "fold_m": 0.08,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      -0.75,
+      0.88,
+      0.33
+     ],
+     "to": "door_R",
+     "strength": 0.7,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [],
+   "drag": 0.05
+  },
+  "mudflap_FL": {
+   "parent": "cell",
+   "mass": 0.8,
+   "box": {
+    "min": [
+     0.72,
+     0.09,
+     0.765
+    ],
+    "max": [
+     0.92,
+     0.42,
+     0.825
+    ]
+   },
+   "kind": "trim",
+   "sheet": "rubber",
+   "gauge_mm": 4,
+   "fold_m": 0.2,
+   "tear": 1.2,
+   "yield": 0.1,
+   "mounts": [
+    {
+     "p": [
+      0.77,
+      0.4,
+      0.795
+     ],
+     "to": "cell",
+     "strength": 0.5,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      0.87,
+      0.4,
+      0.795
+     ],
+     "to": "cell",
+     "strength": 0.5,
+     "kind": "clip"
+    }
+   ],
+   "behind": [],
+   "drag": 0.05
+  },
+  "mudflap_FR": {
+   "parent": "cell",
+   "mass": 0.8,
+   "box": {
+    "min": [
+     -0.92,
+     0.09,
+     0.765
+    ],
+    "max": [
+     -0.72,
+     0.42,
+     0.825
+    ]
+   },
+   "kind": "trim",
+   "sheet": "rubber",
+   "gauge_mm": 4,
+   "fold_m": 0.2,
+   "tear": 1.2,
+   "yield": 0.1,
+   "mounts": [
+    {
+     "p": [
+      -0.77,
+      0.4,
+      0.795
+     ],
+     "to": "cell",
+     "strength": 0.5,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      -0.87,
+      0.4,
+      0.795
+     ],
+     "to": "cell",
+     "strength": 0.5,
+     "kind": "clip"
+    }
+   ],
+   "behind": [],
+   "drag": 0.05
+  },
+  "mudflap_RL": {
+   "parent": "cell",
+   "mass": 0.8,
+   "box": {
+    "min": [
+     0.72,
+     0.09,
+     -1.665
+    ],
+    "max": [
+     0.92,
+     0.42,
+     -1.605
+    ]
+   },
+   "kind": "trim",
+   "sheet": "rubber",
+   "gauge_mm": 4,
+   "fold_m": 0.2,
+   "tear": 1.2,
+   "yield": 0.1,
+   "mounts": [
+    {
+     "p": [
+      0.77,
+      0.4,
+      -1.635
+     ],
+     "to": "quarter_L",
+     "strength": 0.5,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      0.87,
+      0.4,
+      -1.635
+     ],
+     "to": "quarter_L",
+     "strength": 0.5,
+     "kind": "clip"
+    }
+   ],
+   "behind": [],
+   "drag": 0.05
+  },
+  "mudflap_RR": {
+   "parent": "cell",
+   "mass": 0.8,
+   "box": {
+    "min": [
+     -0.92,
+     0.09,
+     -1.665
+    ],
+    "max": [
+     -0.72,
+     0.42,
+     -1.605
+    ]
+   },
+   "kind": "trim",
+   "sheet": "rubber",
+   "gauge_mm": 4,
+   "fold_m": 0.2,
+   "tear": 1.2,
+   "yield": 0.1,
+   "mounts": [
+    {
+     "p": [
+      -0.77,
+      0.4,
+      -1.635
+     ],
+     "to": "quarter_R",
+     "strength": 0.5,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      -0.87,
+      0.4,
+      -1.635
+     ],
+     "to": "quarter_R",
+     "strength": 0.5,
+     "kind": "clip"
+    }
+   ],
+   "behind": [],
+   "drag": 0.05
+  },
+  "lamp_pod": {
+   "parent": "bumper_F",
+   "mass": 6,
+   "box": {
+    "min": [
+     -0.4745,
+     0.4323,
+     1.7978
+    ],
+    "max": [
+     0.4745,
+     0.7034,
+     2.033
+    ]
+   },
+   "kind": "trim",
+   "sheet": "steel",
+   "gauge_mm": 1.2,
+   "fold_m": 0.098,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.2585,
+      0.45,
+      1.88
+     ],
+     "to": "bumper_F",
+     "strength": 1.6,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.2585,
+      0.45,
+      1.88
+     ],
+     "to": "bumper_F",
+     "strength": 1.6,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.1175,
+      0.45,
+      1.92
+     ],
+     "to": "bumper_F",
+     "strength": 1.6,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.1175,
+      0.45,
+      1.92
+     ],
+     "to": "bumper_F",
+     "strength": 1.6,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [],
+   "drag": 0.2
+  },
+  "lamp_HL": {
+   "parent": "front_struct",
+   "mass": 2.2,
+   "box": {
+    "min": [
+     0.4588,
+     0.5482,
+     1.7306
+    ],
+    "max": [
+     0.6312,
+     0.7198,
+     1.8172
+    ]
+   },
+   "kind": "trim",
+   "sheet": "plastic",
+   "gauge_mm": 3,
+   "fold_m": 0.13,
+   "tear": 0.35,
+   "yield": 0.3,
+   "mounts": [
+    {
+     "p": [
+      0.49,
+      0.69,
+      1.7
+     ],
+     "to": "front_struct",
+     "strength": 0.9,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.56,
+      0.7,
+      1.78
+     ],
+     "to": "front_struct",
+     "strength": 0.9,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.56,
+      0.55,
+      1.7
+     ],
+     "to": "front_struct",
+     "strength": 0.9,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [
+    "front_struct",
+    "battery"
+   ]
+  },
+  "lamp_HR": {
+   "parent": "front_struct",
+   "mass": 2.2,
+   "box": {
+    "min": [
+     -0.6312,
+     0.5482,
+     1.7305
+    ],
+    "max": [
+     -0.4588,
+     0.7198,
+     1.8172
+    ]
+   },
+   "kind": "trim",
+   "sheet": "plastic",
+   "gauge_mm": 3,
+   "fold_m": 0.13,
+   "tear": 0.35,
+   "yield": 0.3,
+   "mounts": [
+    {
+     "p": [
+      -0.49,
+      0.69,
+      1.7
+     ],
+     "to": "front_struct",
+     "strength": 0.9,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.56,
+      0.7,
+      1.78
+     ],
+     "to": "front_struct",
+     "strength": 0.9,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.56,
+      0.55,
+      1.7
+     ],
+     "to": "front_struct",
+     "strength": 0.9,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [
+    "front_struct",
+    "battery"
+   ]
+  },
+  "lamp_TL": {
+   "parent": "quarter_L",
+   "mass": 1.2,
+   "box": {
+    "min": [
+     0.3075,
+     0.6305,
+     -2.0665
+    ],
+    "max": [
+     0.6093,
+     0.7235,
+     -2.0077
+    ]
+   },
+   "kind": "trim",
+   "sheet": "plastic",
+   "gauge_mm": 3,
+   "fold_m": 0.13,
+   "tear": 0.35,
+   "yield": 0.3,
+   "mounts": [
+    {
+     "p": [
+      0.36,
+      0.67,
+      -2.0
+     ],
+     "to": "quarter_L",
+     "strength": 0.8,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.55,
+      0.67,
+      -2.08
+     ],
+     "to": "quarter_L",
+     "strength": 0.8,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [
+    "rear_struct"
+   ]
+  },
+  "lamp_TR": {
+   "parent": "quarter_R",
+   "mass": 1.2,
+   "box": {
+    "min": [
+     -0.6093,
+     0.6305,
+     -2.0665
+    ],
+    "max": [
+     -0.3075,
+     0.7235,
+     -2.0077
+    ]
+   },
+   "kind": "trim",
+   "sheet": "plastic",
+   "gauge_mm": 3,
+   "fold_m": 0.13,
+   "tear": 0.35,
+   "yield": 0.3,
+   "mounts": [
+    {
+     "p": [
+      -0.36,
+      0.67,
+      -2.0
+     ],
+     "to": "quarter_R",
+     "strength": 0.8,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.55,
+      0.67,
+      -2.08
+     ],
+     "to": "quarter_R",
+     "strength": 0.8,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [
+    "rear_struct"
+   ]
+  },
+  "glass_windscreen": {
+   "parent": "cell",
+   "mass": 13,
+   "box": {
+    "min": [
+     -0.6543,
+     0.9506,
+     0.0824
+    ],
+    "max": [
+     0.6555,
+     1.292,
+     0.5751
+    ]
+   },
+   "kind": "glass",
+   "sheet": "glass",
+   "gauge_mm": 5,
+   "fold_m": 0.05,
+   "tear": 0.004,
+   "yield": 2.0,
+   "mounts": [
+    {
+     "p": [
+      0.6,
+      0.96,
+      0.46
+     ],
+     "to": "cell",
+     "strength": 4,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      0.57,
+      1.28,
+      0.13
+     ],
+     "to": "cell",
+     "strength": 4,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      0.25,
+      0.95,
+      0.58
+     ],
+     "to": "cell",
+     "strength": 4,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      0.25,
+      1.3,
+      0.08
+     ],
+     "to": "cell",
+     "strength": 4,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      -0.6,
+      0.96,
+      0.46
+     ],
+     "to": "cell",
+     "strength": 4,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      -0.57,
+      1.28,
+      0.13
+     ],
+     "to": "cell",
+     "strength": 4,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      -0.25,
+      0.95,
+      0.58
+     ],
+     "to": "cell",
+     "strength": 4,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      -0.25,
+      1.3,
+      0.08
+     ],
+     "to": "cell",
+     "strength": 4,
+     "kind": "clip"
+    }
+   ],
+   "behind": [
+    "interior"
+   ]
+  },
+  "glass_rear": {
+   "parent": "cell",
+   "mass": 6,
+   "box": {
+    "min": [
+     -0.5976,
+     0.981,
+     -1.318
+    ],
+    "max": [
+     0.5985,
+     1.2761,
+     -0.8266
+    ]
+   },
+   "kind": "glass",
+   "sheet": "glass",
+   "gauge_mm": 3.2,
+   "fold_m": 0.05,
+   "tear": 0.004,
+   "yield": 2.0,
+   "mounts": [
+    {
+     "p": [
+      0.56,
+      1.0,
+      -1.27
+     ],
+     "to": "cell",
+     "strength": 2.5,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      0.5,
+      1.27,
+      -0.85
+     ],
+     "to": "cell",
+     "strength": 2.5,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      -0.56,
+      1.0,
+      -1.27
+     ],
+     "to": "cell",
+     "strength": 2.5,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      -0.5,
+      1.27,
+      -0.85
+     ],
+     "to": "cell",
+     "strength": 2.5,
+     "kind": "clip"
+    }
+   ],
+   "behind": [
+    "cell"
+   ]
+  },
+  "glass_door_L": {
+   "parent": "door_L",
+   "mass": 2.6,
+   "box": {
+    "min": [
+     0.5729,
+     0.915,
+     -0.5764
+    ],
+    "max": [
+     0.7198,
+     1.2668,
+     0.3546
+    ]
+   },
+   "kind": "glass",
+   "sheet": "glass",
+   "gauge_mm": 3.2,
+   "fold_m": 0.05,
+   "tear": 0.004,
+   "yield": 2.0,
+   "mounts": [
+    {
+     "p": [
+      0.7,
+      0.97,
+      -0.555
+     ],
+     "to": "door_L",
+     "strength": 1.5,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      0.7,
+      0.97,
+      0.25
+     ],
+     "to": "door_L",
+     "strength": 1.5,
+     "kind": "clip"
+    }
+   ],
+   "behind": []
+  },
+  "glass_door_R": {
+   "parent": "door_R",
+   "mass": 2.6,
+   "box": {
+    "min": [
+     -0.7198,
+     0.9151,
+     -0.5763
+    ],
+    "max": [
+     -0.5729,
+     1.2668,
+     0.3496
+    ]
+   },
+   "kind": "glass",
+   "sheet": "glass",
+   "gauge_mm": 3.2,
+   "fold_m": 0.05,
+   "tear": 0.004,
+   "yield": 2.0,
+   "mounts": [
+    {
+     "p": [
+      -0.7,
+      0.97,
+      -0.555
+     ],
+     "to": "door_R",
+     "strength": 1.5,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      -0.7,
+      0.97,
+      0.25
+     ],
+     "to": "door_R",
+     "strength": 1.5,
+     "kind": "clip"
+    }
+   ],
+   "behind": []
+  },
+  "glass_quarter_L": {
+   "parent": "cell",
+   "mass": 1.6,
+   "box": {
+    "min": [
+     0.5792,
+     0.9336,
+     -1.0207
+    ],
+    "max": [
+     0.7155,
+     1.2571,
+     -0.595
+    ]
+   },
+   "kind": "glass",
+   "sheet": "glass",
+   "gauge_mm": 3.2,
+   "fold_m": 0.05,
+   "tear": 0.004,
+   "yield": 2.0,
+   "mounts": [
+    {
+     "p": [
+      0.65,
+      1.1,
+      -0.81
+     ],
+     "to": "cell",
+     "strength": 1.5,
+     "kind": "clip"
+    }
+   ],
+   "behind": []
+  },
+  "glass_quarter_R": {
+   "parent": "cell",
+   "mass": 1.6,
+   "box": {
+    "min": [
+     -0.715,
+     0.9349,
+     -1.0118
+    ],
+    "max": [
+     -0.5792,
+     1.257,
+     -0.5946
+    ]
+   },
+   "kind": "glass",
+   "sheet": "glass",
+   "gauge_mm": 3.2,
+   "fold_m": 0.05,
+   "tear": 0.004,
+   "yield": 2.0,
+   "mounts": [
+    {
+     "p": [
+      -0.65,
+      1.1,
+      -0.81
+     ],
+     "to": "cell",
+     "strength": 1.5,
+     "kind": "clip"
+    }
+   ],
+   "behind": []
+  },
+  "front_struct": {
+   "parent": "cell",
+   "mass": 50.6,
+   "box": {
+    "min": [
+     -0.7682,
+     0.173,
+     0.77
+    ],
+    "max": [
+     0.7686,
+     0.807,
+     1.77
+    ]
+   },
+   "kind": "struct",
+   "sheet": "steel",
+   "gauge_mm": 1.6,
+   "fold_m": 0.113,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.37,
+      0.325,
+      0.8
+     ],
+     "to": "cell",
+     "strength": 130,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.37,
+      0.325,
+      0.8
+     ],
+     "to": "cell",
+     "strength": 130,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      0.6,
+      0.72,
+      0.8
+     ],
+     "to": "cell",
+     "strength": 60,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.6,
+      0.72,
+      0.8
+     ],
+     "to": "cell",
+     "strength": 60,
+     "kind": "weld"
+    }
+   ],
+   "behind": [
+    "engine",
+    "gearbox",
+    "radiator"
+   ]
+  },
+  "rear_struct": {
+   "parent": "cell",
+   "mass": 39.2,
+   "box": {
+    "min": [
+     -0.7758,
+     0.202,
+     -1.9879
+    ],
+    "max": [
+     0.776,
+     0.796,
+     -0.71
+    ]
+   },
+   "kind": "struct",
+   "sheet": "steel",
+   "gauge_mm": 1.4,
+   "fold_m": 0.106,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.37,
+      0.325,
+      -0.74
+     ],
+     "to": "cell",
+     "strength": 130,
+     "kind": "weld"
+    },
+    {
+     "p": [
+      -0.37,
+      0.325,
+      -0.74
+     ],
+     "to": "cell",
+     "strength": 130,
+     "kind": "weld"
+    }
+   ],
+   "behind": [
+    "fuel_cell",
+    "diff_R",
+    "exhaust"
+   ]
+  },
+  "engine": {
+   "parent": "front_struct",
+   "mass": 105,
+   "box": {
+    "min": [
+     -0.2283,
+     0.272,
+     0.9283
+    ],
+    "max": [
+     0.23,
+     0.755,
+     1.6638
+    ]
+   },
+   "kind": "solid",
+   "sheet": "cast",
+   "gauge_mm": 6,
+   "fold_m": 1,
+   "tear": 0.05,
+   "yield": 9,
+   "mounts": [
+    {
+     "p": [
+      -0.26,
+      0.565,
+      1.195
+     ],
+     "to": "front_struct",
+     "strength": 28,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.26,
+      0.565,
+      1.195
+     ],
+     "to": "front_struct",
+     "strength": 28,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.0,
+      0.315,
+      0.94
+     ],
+     "to": "front_struct",
+     "strength": 24,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [
+    "cell"
+   ],
+   "core": {
+    "min": [
+     -0.24,
+     0.275,
+     0.94
+    ],
+    "max": [
+     0.24,
+     0.735,
+     1.45
+    ],
+    "block": [
+     0.95,
+     1.39
+    ]
+   }
+  },
+  "gearbox": {
+   "parent": "engine",
+   "mass": 38,
+   "box": {
+    "min": [
+     -0.3022,
+     0.24,
+     0.383
+    ],
+    "max": [
+     0.15,
+     0.5656,
+     0.9926
+    ]
+   },
+   "kind": "solid",
+   "sheet": "cast",
+   "gauge_mm": 6,
+   "fold_m": 1,
+   "tear": 0.05,
+   "yield": 9,
+   "mounts": [
+    {
+     "p": [
+      -0.12,
+      0.385,
+      0.655
+     ],
+     "to": "engine",
+     "strength": 70,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.0,
+      0.27,
+      0.36
+     ],
+     "to": "front_struct",
+     "strength": 24,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [
+    "cell"
+   ],
+   "core": {
+    "min": [
+     -0.12,
+     0.25,
+     0.36
+    ],
+    "max": [
+     0.12,
+     0.52,
+     0.95
+    ]
+   }
+  },
+  "radiator": {
+   "parent": "front_struct",
+   "mass": 8,
+   "box": {
+    "min": [
+     -0.332,
+     0.2885,
+     1.633
+    ],
+    "max": [
+     0.332,
+     0.654,
+     1.7035
+    ]
+   },
+   "kind": "solid",
+   "sheet": "alu",
+   "gauge_mm": 1.0,
+   "fold_m": 0.084,
+   "tear": 0.18,
+   "yield": 0.75,
+   "mounts": [
+    {
+     "p": [
+      0.3,
+      0.63,
+      1.6775
+     ],
+     "to": "front_struct",
+     "strength": 1.8,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.3,
+      0.29,
+      1.6775
+     ],
+     "to": "front_struct",
+     "strength": 1.8,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.3,
+      0.63,
+      1.6775
+     ],
+     "to": "front_struct",
+     "strength": 1.8,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.3,
+      0.29,
+      1.6775
+     ],
+     "to": "front_struct",
+     "strength": 1.8,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [
+    "fan",
+    "engine"
+   ]
+  },
+  "fan": {
+   "parent": "radiator",
+   "mass": 2.5,
+   "box": {
+    "min": [
+     -0.275,
+     0.312,
+     1.567
+    ],
+    "max": [
+     0.275,
+     0.6213,
+     1.645
+    ]
+   },
+   "kind": "solid",
+   "sheet": "plastic",
+   "gauge_mm": 2.5,
+   "fold_m": 0.13,
+   "tear": 0.35,
+   "yield": 0.3,
+   "mounts": [
+    {
+     "p": [
+      0.25,
+      0.59,
+      1.645
+     ],
+     "to": "radiator",
+     "strength": 0.8,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.25,
+      0.59,
+      1.645
+     ],
+     "to": "radiator",
+     "strength": 0.8,
+     "kind": "bolt"
+    }
+   ],
+   "behind": [
+    "engine"
+   ]
+  },
+  "airbox": {
+   "parent": "front_struct",
+   "mass": 1.5,
+   "box": {
+    "min": [
+     -0.46,
+     0.524,
+     1.3442
+    ],
+    "max": [
+     -0.24,
+     0.7379,
+     1.566
+    ]
+   },
+   "kind": "solid",
+   "sheet": "plastic",
+   "gauge_mm": 2.5,
+   "fold_m": 0.13,
+   "tear": 0.35,
+   "yield": 0.3,
+   "mounts": [
+    {
+     "p": [
+      -0.42,
+      0.53,
+      1.45
+     ],
+     "to": "front_struct",
+     "strength": 0.9,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      -0.42,
+      0.53,
+      1.49
+     ],
+     "to": "front_struct",
+     "strength": 0.9,
+     "kind": "clip"
+    }
+   ],
+   "behind": []
+  },
+  "battery": {
+   "parent": "front_struct",
+   "mass": 8,
+   "box": {
+    "min": [
+     0.1736,
+     0.5097,
+     1.2744
+    ],
+    "max": [
+     0.423,
+     0.7284,
+     1.5865
+    ]
+   },
+   "kind": "solid",
+   "sheet": "plastic",
+   "gauge_mm": 3,
+   "fold_m": 0.13,
+   "tear": 0.35,
+   "yield": 0.3,
+   "mounts": [
+    {
+     "p": [
+      0.32,
+      0.53,
+      1.4
+     ],
+     "to": "front_struct",
+     "strength": 3,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.32,
+      0.53,
+      1.55
+     ],
+     "to": "front_struct",
+     "strength": 3,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "exhaust": {
+   "parent": "cell",
+   "mass": 15,
+   "box": {
+    "min": [
+     -0.0435,
+     0.1945,
+     -2.1086
+    ],
+    "max": [
+     0.42,
+     0.3471,
+     1.0965
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 1.2,
+   "fold_m": 0.098,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.0,
+      0.3,
+      0.8
+     ],
+     "to": "cell",
+     "strength": 1.5,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      0.0,
+      0.3,
+      -0.4
+     ],
+     "to": "cell",
+     "strength": 1.2,
+     "kind": "clip"
+    },
+    {
+     "p": [
+      0.0,
+      0.33,
+      -1.84
+     ],
+     "to": "rear_struct",
+     "strength": 1.2,
+     "kind": "clip"
+    }
+   ],
+   "behind": []
+  },
+  "driveshaft": {
+   "parent": "cell",
+   "mass": 8,
+   "box": {
+    "min": [
+     -0.075,
+     0.284,
+     -1.035
+    ],
+    "max": [
+     0.075,
+     0.375,
+     0.384
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 2,
+   "fold_m": 0.127,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.0,
+      0.33,
+      0.36
+     ],
+     "to": "gearbox",
+     "strength": 30,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.0,
+      0.33,
+      -0.15
+     ],
+     "to": "cell",
+     "strength": 9,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.0,
+      0.33,
+      -1.035
+     ],
+     "to": "diff_R",
+     "strength": 30,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "fuel_cell": {
+   "parent": "rear_struct",
+   "mass": 48,
+   "box": {
+    "min": [
+     -0.36,
+     0.3049,
+     -1.663
+    ],
+    "max": [
+     0.36,
+     0.6598,
+     -1.337
+    ]
+   },
+   "kind": "solid",
+   "sheet": "alu",
+   "gauge_mm": 1.5,
+   "fold_m": 0.102,
+   "tear": 0.18,
+   "yield": 0.75,
+   "mounts": [
+    {
+     "p": [
+      0.32,
+      0.34,
+      -1.63
+     ],
+     "to": "rear_struct",
+     "strength": 18,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.32,
+      0.34,
+      -1.49
+     ],
+     "to": "rear_struct",
+     "strength": 18,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.32,
+      0.34,
+      -1.63
+     ],
+     "to": "rear_struct",
+     "strength": 18,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.32,
+      0.34,
+      -1.49
+     ],
+     "to": "rear_struct",
+     "strength": 18,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "diff_R": {
+   "parent": "rear_struct",
+   "mass": 24,
+   "box": {
+    "min": [
+     -0.14,
+     0.199,
+     -1.35
+    ],
+    "max": [
+     0.14,
+     0.403,
+     -1.065
+    ]
+   },
+   "kind": "solid",
+   "sheet": "cast",
+   "gauge_mm": 6,
+   "fold_m": 1,
+   "tear": 0.05,
+   "yield": 9,
+   "mounts": [
+    {
+     "p": [
+      0.14,
+      0.38,
+      -1.335
+     ],
+     "to": "rear_struct",
+     "strength": 30,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.14,
+      0.38,
+      -1.335
+     ],
+     "to": "rear_struct",
+     "strength": 30,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.0,
+      0.38,
+      -1.075
+     ],
+     "to": "rear_struct",
+     "strength": 30,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "wheel_FL": {
+   "parent": "brake_FL",
+   "mass": 14.5,
+   "box": {
+    "min": [
+     0.5975,
+     0.0,
+     0.91
+    ],
+    "max": [
+     0.7825,
+     0.61,
+     1.52
+    ]
+   },
+   "kind": "wheel",
+   "sheet": "cast",
+   "gauge_mm": 6,
+   "fold_m": 1,
+   "tear": 0.05,
+   "yield": 9,
+   "mounts": [
+    {
+     "p": [
+      0.69,
+      0.305,
+      1.215
+     ],
+     "to": "brake_FL",
+     "strength": 70,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "wheel_FR": {
+   "parent": "brake_FR",
+   "mass": 14.5,
+   "box": {
+    "min": [
+     -0.7825,
+     0.0,
+     0.91
+    ],
+    "max": [
+     -0.5975,
+     0.61,
+     1.52
+    ]
+   },
+   "kind": "wheel",
+   "sheet": "cast",
+   "gauge_mm": 6,
+   "fold_m": 1,
+   "tear": 0.05,
+   "yield": 9,
+   "mounts": [
+    {
+     "p": [
+      -0.69,
+      0.305,
+      1.215
+     ],
+     "to": "brake_FR",
+     "strength": 70,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "brake_FL": {
+   "parent": "arm_FL",
+   "mass": 9,
+   "box": {
+    "min": [
+     0.56,
+     0.135,
+     1.045
+    ],
+    "max": [
+     0.71,
+     0.475,
+     1.385
+    ]
+   },
+   "kind": "solid",
+   "sheet": "cast",
+   "gauge_mm": 8,
+   "fold_m": 1,
+   "tear": 0.05,
+   "yield": 9,
+   "mounts": [
+    {
+     "p": [
+      0.595,
+      0.2,
+      1.215
+     ],
+     "to": "arm_FL",
+     "strength": 38,
+     "kind": "pin"
+    },
+    {
+     "p": [
+      0.59,
+      0.395,
+      1.215
+     ],
+     "to": "strut_FL",
+     "strength": 38,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.585,
+      0.3,
+      1.07
+     ],
+     "to": "rod_FL",
+     "strength": 20,
+     "kind": "pin"
+    }
+   ],
+   "behind": []
+  },
+  "brake_FR": {
+   "parent": "arm_FR",
+   "mass": 9,
+   "box": {
+    "min": [
+     -0.71,
+     0.135,
+     1.045
+    ],
+    "max": [
+     -0.56,
+     0.475,
+     1.385
+    ]
+   },
+   "kind": "solid",
+   "sheet": "cast",
+   "gauge_mm": 8,
+   "fold_m": 1,
+   "tear": 0.05,
+   "yield": 9,
+   "mounts": [
+    {
+     "p": [
+      -0.595,
+      0.2,
+      1.215
+     ],
+     "to": "arm_FR",
+     "strength": 38,
+     "kind": "pin"
+    },
+    {
+     "p": [
+      -0.59,
+      0.395,
+      1.215
+     ],
+     "to": "strut_FR",
+     "strength": 38,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.585,
+      0.3,
+      1.07
+     ],
+     "to": "rod_FR",
+     "strength": 20,
+     "kind": "pin"
+    }
+   ],
+   "behind": []
+  },
+  "arm_FL": {
+   "parent": "front_struct",
+   "mass": 4.5,
+   "box": {
+    "min": [
+     0.288,
+     0.182,
+     1.079
+    ],
+    "max": [
+     0.619,
+     0.257,
+     1.351
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 3,
+   "fold_m": 0.155,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.31,
+      0.235,
+      1.1
+     ],
+     "to": "front_struct",
+     "strength": 34,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.31,
+      0.235,
+      1.33
+     ],
+     "to": "front_struct",
+     "strength": 34,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "arm_FR": {
+   "parent": "front_struct",
+   "mass": 4.5,
+   "box": {
+    "min": [
+     -0.619,
+     0.182,
+     1.079
+    ],
+    "max": [
+     -0.288,
+     0.257,
+     1.351
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 3,
+   "fold_m": 0.155,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      -0.31,
+      0.235,
+      1.1
+     ],
+     "to": "front_struct",
+     "strength": 34,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.31,
+      0.235,
+      1.33
+     ],
+     "to": "front_struct",
+     "strength": 34,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "strut_FL": {
+   "parent": "front_struct",
+   "mass": 7,
+   "box": {
+    "min": [
+     0.421,
+     0.3306,
+     1.136
+    ],
+    "max": [
+     0.63,
+     0.7163,
+     1.2604
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 3,
+   "fold_m": 0.155,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.47,
+      0.7,
+      1.205
+     ],
+     "to": "front_struct",
+     "strength": 32,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "strut_FR": {
+   "parent": "front_struct",
+   "mass": 7,
+   "box": {
+    "min": [
+     -0.63,
+     0.3306,
+     1.136
+    ],
+    "max": [
+     -0.421,
+     0.7163,
+     1.2604
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 3,
+   "fold_m": 0.155,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      -0.47,
+      0.7,
+      1.205
+     ],
+     "to": "front_struct",
+     "strength": 32,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "rod_FL": {
+   "parent": "front_struct",
+   "mass": 1,
+   "box": {
+    "min": [
+     0.2542,
+     0.2737,
+     1.043
+    ],
+    "max": [
+     0.6011,
+     0.334,
+     1.097
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 4,
+   "fold_m": 0.179,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.27,
+      0.3,
+      1.07
+     ],
+     "to": "front_struct",
+     "strength": 20,
+     "kind": "pin"
+    }
+   ],
+   "behind": []
+  },
+  "rod_FR": {
+   "parent": "front_struct",
+   "mass": 1,
+   "box": {
+    "min": [
+     -0.6011,
+     0.2737,
+     1.043
+    ],
+    "max": [
+     -0.2542,
+     0.334,
+     1.097
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 4,
+   "fold_m": 0.179,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      -0.27,
+      0.3,
+      1.07
+     ],
+     "to": "front_struct",
+     "strength": 20,
+     "kind": "pin"
+    }
+   ],
+   "behind": []
+  },
+  "wheel_RL": {
+   "parent": "brake_RL",
+   "mass": 14.5,
+   "box": {
+    "min": [
+     0.5875,
+     0.0,
+     -1.52
+    ],
+    "max": [
+     0.7725,
+     0.61,
+     -0.91
+    ]
+   },
+   "kind": "wheel",
+   "sheet": "cast",
+   "gauge_mm": 6,
+   "fold_m": 1,
+   "tear": 0.05,
+   "yield": 9,
+   "mounts": [
+    {
+     "p": [
+      0.68,
+      0.305,
+      -1.215
+     ],
+     "to": "brake_RL",
+     "strength": 70,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "wheel_RR": {
+   "parent": "brake_RR",
+   "mass": 14.5,
+   "box": {
+    "min": [
+     -0.7725,
+     0.0,
+     -1.52
+    ],
+    "max": [
+     -0.5875,
+     0.61,
+     -0.91
+    ]
+   },
+   "kind": "wheel",
+   "sheet": "cast",
+   "gauge_mm": 6,
+   "fold_m": 1,
+   "tear": 0.05,
+   "yield": 9,
+   "mounts": [
+    {
+     "p": [
+      -0.68,
+      0.305,
+      -1.215
+     ],
+     "to": "brake_RR",
+     "strength": 70,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "brake_RL": {
+   "parent": "arm_RL",
+   "mass": 9,
+   "box": {
+    "min": [
+     0.55,
+     0.135,
+     -1.385
+    ],
+    "max": [
+     0.7,
+     0.475,
+     -1.045
+    ]
+   },
+   "kind": "solid",
+   "sheet": "cast",
+   "gauge_mm": 8,
+   "fold_m": 1,
+   "tear": 0.05,
+   "yield": 9,
+   "mounts": [
+    {
+     "p": [
+      0.595,
+      0.2,
+      -1.215
+     ],
+     "to": "arm_RL",
+     "strength": 38,
+     "kind": "pin"
+    },
+    {
+     "p": [
+      0.58,
+      0.395,
+      -1.215
+     ],
+     "to": "strut_RL",
+     "strength": 38,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.585,
+      0.3,
+      -1.355
+     ],
+     "to": "rod_RL",
+     "strength": 20,
+     "kind": "pin"
+    }
+   ],
+   "behind": []
+  },
+  "brake_RR": {
+   "parent": "arm_RR",
+   "mass": 9,
+   "box": {
+    "min": [
+     -0.7,
+     0.135,
+     -1.385
+    ],
+    "max": [
+     -0.55,
+     0.475,
+     -1.045
+    ]
+   },
+   "kind": "solid",
+   "sheet": "cast",
+   "gauge_mm": 8,
+   "fold_m": 1,
+   "tear": 0.05,
+   "yield": 9,
+   "mounts": [
+    {
+     "p": [
+      -0.595,
+      0.2,
+      -1.215
+     ],
+     "to": "arm_RR",
+     "strength": 38,
+     "kind": "pin"
+    },
+    {
+     "p": [
+      -0.58,
+      0.395,
+      -1.215
+     ],
+     "to": "strut_RR",
+     "strength": 38,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.585,
+      0.3,
+      -1.355
+     ],
+     "to": "rod_RR",
+     "strength": 20,
+     "kind": "pin"
+    }
+   ],
+   "behind": []
+  },
+  "arm_RL": {
+   "parent": "rear_struct",
+   "mass": 4.5,
+   "box": {
+    "min": [
+     0.288,
+     0.182,
+     -1.351
+    ],
+    "max": [
+     0.619,
+     0.257,
+     -1.079
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 3,
+   "fold_m": 0.155,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.31,
+      0.235,
+      -1.1
+     ],
+     "to": "rear_struct",
+     "strength": 34,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      0.31,
+      0.235,
+      -1.33
+     ],
+     "to": "rear_struct",
+     "strength": 34,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "arm_RR": {
+   "parent": "rear_struct",
+   "mass": 4.5,
+   "box": {
+    "min": [
+     -0.619,
+     0.182,
+     -1.351
+    ],
+    "max": [
+     -0.288,
+     0.257,
+     -1.079
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 3,
+   "fold_m": 0.155,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      -0.31,
+      0.235,
+      -1.1
+     ],
+     "to": "rear_struct",
+     "strength": 34,
+     "kind": "bolt"
+    },
+    {
+     "p": [
+      -0.31,
+      0.235,
+      -1.33
+     ],
+     "to": "rear_struct",
+     "strength": 34,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "strut_RL": {
+   "parent": "rear_struct",
+   "mass": 7,
+   "box": {
+    "min": [
+     0.4204,
+     0.3307,
+     -1.269
+    ],
+    "max": [
+     0.62,
+     0.7053,
+     -1.139
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 3,
+   "fold_m": 0.155,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.47,
+      0.69,
+      -1.215
+     ],
+     "to": "rear_struct",
+     "strength": 32,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "strut_RR": {
+   "parent": "rear_struct",
+   "mass": 7,
+   "box": {
+    "min": [
+     -0.62,
+     0.3307,
+     -1.269
+    ],
+    "max": [
+     -0.4204,
+     0.7053,
+     -1.139
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 3,
+   "fold_m": 0.155,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      -0.47,
+      0.69,
+      -1.215
+     ],
+     "to": "rear_struct",
+     "strength": 32,
+     "kind": "bolt"
+    }
+   ],
+   "behind": []
+  },
+  "rod_RL": {
+   "parent": "rear_struct",
+   "mass": 1,
+   "box": {
+    "min": [
+     0.294,
+     0.284,
+     -1.3715
+    ],
+    "max": [
+     0.6011,
+     0.334,
+     -1.3385
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 4,
+   "fold_m": 0.179,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.31,
+      0.3,
+      -1.355
+     ],
+     "to": "rear_struct",
+     "strength": 20,
+     "kind": "pin"
+    }
+   ],
+   "behind": []
+  },
+  "rod_RR": {
+   "parent": "rear_struct",
+   "mass": 1,
+   "box": {
+    "min": [
+     -0.6011,
+     0.284,
+     -1.3715
+    ],
+    "max": [
+     -0.294,
+     0.334,
+     -1.3385
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 4,
+   "fold_m": 0.179,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      -0.31,
+      0.3,
+      -1.355
+     ],
+     "to": "rear_struct",
+     "strength": 20,
+     "kind": "pin"
+    }
+   ],
+   "behind": []
+  },
+  "shaft_RL": {
+   "parent": "rear_struct",
+   "mass": 5,
+   "box": {
+    "min": [
+     0.143,
+     0.262,
+     -1.258
+    ],
+    "max": [
+     0.607,
+     0.348,
+     -1.172
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 5,
+   "fold_m": 0.2,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      0.14,
+      0.305,
+      -1.215
+     ],
+     "to": "diff_R",
+     "strength": 16,
+     "kind": "pin"
+    },
+    {
+     "p": [
+      0.58,
+      0.305,
+      -1.215
+     ],
+     "to": "brake_RL",
+     "strength": 24,
+     "kind": "pin"
+    }
+   ],
+   "behind": []
+  },
+  "shaft_RR": {
+   "parent": "rear_struct",
+   "mass": 5,
+   "box": {
+    "min": [
+     -0.607,
+     0.262,
+     -1.258
+    ],
+    "max": [
+     -0.143,
+     0.348,
+     -1.172
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 5,
+   "fold_m": 0.2,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [
+    {
+     "p": [
+      -0.14,
+      0.305,
+      -1.215
+     ],
+     "to": "diff_R",
+     "strength": 16,
+     "kind": "pin"
+    },
+    {
+     "p": [
+      -0.58,
+      0.305,
+      -1.215
+     ],
+     "to": "brake_RR",
+     "strength": 24,
+     "kind": "pin"
+    }
+   ],
+   "behind": []
+  },
+  "cell": {
+   "parent": null,
+   "mass": 140.0,
+   "box": {
+    "min": [
+     -0.7924,
+     0.2006,
+     -1.6017
+    ],
+    "max": [
+     0.7924,
+     1.8051,
+     1.3144
+    ]
+   },
+   "kind": "struct",
+   "sheet": "steel",
+   "gauge_mm": 2.0,
+   "fold_m": 0.127,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [],
+   "behind": []
+  },
+  "interior": {
+   "parent": "cell",
+   "mass": 0,
+   "box": {
+    "min": [
+     -0.62,
+     0.22,
+     -1.1
+    ],
+    "max": [
+     0.62,
+     1.3,
+     0.75
+    ]
+   },
+   "kind": "solid",
+   "sheet": "steel",
+   "gauge_mm": 2,
+   "fold_m": 0.127,
+   "tear": 0.28,
+   "yield": 1.0,
+   "mounts": [],
+   "behind": []
+  }
+ },
+ "zones": [
+  {
+   "name": "nose skin",
+   "box": {
+    "min": [
+     -0.83,
+     0.2,
+     1.72
+    ],
+    "max": [
+     0.83,
+     0.82,
+     1.98
+    ]
+   },
+   "axis": "-z",
+   "depth": 0.247,
+   "stiffness": 35
+  },
+  {
+   "name": "crash cans",
+   "box": {
+    "min": [
+     -0.83,
+     0.2,
+     1.56
+    ],
+    "max": [
+     0.83,
+     0.82,
+     1.72
+    ]
+   },
+   "axis": "-z",
+   "depth": 0.128,
+   "stiffness": 130
+  },
+  {
+   "name": "front rails",
+   "box": {
+    "min": [
+     -0.83,
+     0.2,
+     0.86
+    ],
+    "max": [
+     0.83,
+     0.97,
+     1.56
+    ]
+   },
+   "axis": "-z",
+   "depth": 0.385,
+   "stiffness": 270
+  },
+  {
+   "name": "tail skin",
+   "box": {
+    "min": [
+     -0.83,
+     0.22,
+     -2.09
+    ],
+    "max": [
+     0.83,
+     0.95,
+     -1.99
+    ]
+   },
+   "axis": "+z",
+   "depth": 0.095,
+   "stiffness": 30
+  },
+  {
+   "name": "rear rails",
+   "box": {
+    "min": [
+     -0.83,
+     0.22,
+     -1.99
+    ],
+    "max": [
+     0.83,
+     0.95,
+     -0.78
+    ]
+   },
+   "axis": "+z",
+   "depth": 0.544,
+   "stiffness": 230
+  },
+  {
+   "name": "door left",
+   "box": {
+    "min": [
+     0.61,
+     0.285,
+     -0.74
+    ],
+    "max": [
+     0.83,
+     0.95,
+     0.8
+    ]
+   },
+   "axis": "-x",
+   "depth": 0.11,
+   "stiffness": 75
+  },
+  {
+   "name": "door right",
+   "box": {
+    "min": [
+     -0.83,
+     0.285,
+     -0.74
+    ],
+    "max": [
+     -0.61,
+     0.95,
+     0.8
+    ]
+   },
+   "axis": "+x",
+   "depth": 0.11,
+   "stiffness": 75
+  },
+  {
+   "name": "sill left",
+   "box": {
+    "min": [
+     0.69,
+     0.2,
+     -0.74
+    ],
+    "max": [
+     0.79,
+     0.285,
+     0.8
+    ]
+   },
+   "axis": "-x",
+   "depth": 0.07,
+   "stiffness": 260
+  },
+  {
+   "name": "sill right",
+   "box": {
+    "min": [
+     -0.79,
+     0.2,
+     -0.74
+    ],
+    "max": [
+     -0.69,
+     0.285,
+     0.8
+    ]
+   },
+   "axis": "+x",
+   "depth": 0.07,
+   "stiffness": 260
+  },
+  {
+   "name": "roof",
+   "box": {
+    "min": [
+     -0.6,
+     1.24,
+     -1.1
+    ],
+    "max": [
+     0.6,
+     1.36,
+     0.1
+    ]
+   },
+   "axis": "-y",
+   "depth": 0.06,
+   "stiffness": 160
+  }
+ ],
+ "susp": {
+  "FL": {
+   "armIn": [
+    [
+     0.31,
+     0.235,
+     1.1
+    ],
+    [
+     0.31,
+     0.235,
+     1.33
+    ]
+   ],
+   "ball": [
+    0.595,
+    0.2,
+    1.215
+   ],
+   "strutTop": [
+    0.47,
+    0.7,
+    1.205
+   ],
+   "rodIn": [
+    0.27,
+    0.3,
+    1.07
+   ],
+   "rodOut": [
+    0.585,
+    0.3,
+    1.07
+   ],
+   "hub": [
+    0.69,
+    0.305,
+    1.215
+   ]
+  },
+  "FR": {
+   "armIn": [
+    [
+     -0.31,
+     0.235,
+     1.1
+    ],
+    [
+     -0.31,
+     0.235,
+     1.33
+    ]
+   ],
+   "ball": [
+    -0.595,
+    0.2,
+    1.215
+   ],
+   "strutTop": [
+    -0.47,
+    0.7,
+    1.205
+   ],
+   "rodIn": [
+    -0.27,
+    0.3,
+    1.07
+   ],
+   "rodOut": [
+    -0.585,
+    0.3,
+    1.07
+   ],
+   "hub": [
+    -0.69,
+    0.305,
+    1.215
+   ]
+  },
+  "RL": {
+   "armIn": [
+    [
+     0.31,
+     0.235,
+     -1.1
+    ],
+    [
+     0.31,
+     0.235,
+     -1.33
+    ]
+   ],
+   "ball": [
+    0.595,
+    0.2,
+    -1.215
+   ],
+   "strutTop": [
+    0.47,
+    0.69,
+    -1.215
+   ],
+   "rodIn": [
+    0.31,
+    0.3,
+    -1.355
+   ],
+   "rodOut": [
+    0.585,
+    0.3,
+    -1.355
+   ],
+   "hub": [
+    0.68,
+    0.305,
+    -1.215
+   ]
+  },
+  "RR": {
+   "armIn": [
+    [
+     -0.31,
+     0.235,
+     -1.1
+    ],
+    [
+     -0.31,
+     0.235,
+     -1.33
+    ]
+   ],
+   "ball": [
+    -0.595,
+    0.2,
+    -1.215
+   ],
+   "strutTop": [
+    -0.47,
+    0.69,
+    -1.215
+   ],
+   "rodIn": [
+    -0.31,
+    0.3,
+    -1.355
+   ],
+   "rodOut": [
+    -0.585,
+    0.3,
+    -1.355
+   ],
+   "hub": [
+    -0.68,
+    0.305,
+    -1.215
+   ]
+  }
+ },
+ "axles": {
+  "F": {
+   "z": 1.215,
+   "track": 1.38,
+   "r": 0.305,
+   "w": 0.185
+  },
+  "R": {
+   "z": -1.215,
+   "track": 1.36,
+   "r": 0.305,
+   "w": 0.185
+  }
+ },
+ "eye": [
+  0.34,
+  1.105,
+  -0.255
+ ],
+ "drive": "rwd"
+}

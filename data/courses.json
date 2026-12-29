@@ -1,0 +1,376 @@
+{
+ "prangli": {
+  "id": "prangli",
+  "name": "Prangli",
+  "country": "Estonia",
+  "region": "Southern Estonia",
+  "surface": "Gravel",
+  "about": "Estonia. A real road that hardly ever runs straight, through forest and past farms.",
+  "length": 7258,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1180,
+    "temp": 20,
+    "sky": "Low sun, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Misty morning",
+    "clock": 430,
+    "temp": 12,
+    "sky": "Mist, damp gravel",
+    "night": 0,
+    "mist": 1
+   }
+  }
+ },
+ "nouni": {
+  "id": "nouni",
+  "name": "Nõuni",
+  "country": "Estonia",
+  "region": "Southern Estonia",
+  "surface": "Gravel",
+  "about": "Estonia. A real road, narrow and winding between hills, lakes and farms.",
+  "length": 10366,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1180,
+    "temp": 19,
+    "sky": "Low sun, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Misty morning",
+    "clock": 430,
+    "temp": 11,
+    "sky": "Mist, damp gravel",
+    "night": 0,
+    "mist": 1
+   }
+  }
+ },
+ "postitee": {
+  "id": "postitee",
+  "name": "Postitee",
+  "country": "Estonia",
+  "region": "Southern Estonia",
+  "surface": "Asphalt",
+  "about": "The old post road from Tartu to Võru: narrow asphalt that never stops bending and dipping.",
+  "length": 6717,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1180,
+    "temp": 19,
+    "sky": "Low sun, dry road",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Misty morning",
+    "clock": 430,
+    "temp": 11,
+    "sky": "Mist, damp asphalt",
+    "night": 0,
+    "mist": 1
+   }
+  }
+ },
+ "ouninpohja": {
+  "id": "ouninpohja",
+  "name": "Ouninpohja",
+  "country": "Finland",
+  "region": "Central Finland",
+  "surface": "Gravel",
+  "about": "Finland. A real road, very fast and never flat: crest after crest between lakes.",
+  "length": 10666,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1180,
+    "temp": 18,
+    "sky": "Low sun, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Misty morning",
+    "clock": 430,
+    "temp": 10,
+    "sky": "Mist, damp gravel",
+    "night": 0,
+    "mist": 1
+   }
+  }
+ },
+ "lankamaa": {
+  "id": "lankamaa",
+  "name": "Lankamaa",
+  "country": "Finland",
+  "region": "Central Finland",
+  "surface": "Gravel",
+  "about": "Finland. A real road, short and narrow, winding between farms and forest.",
+  "length": 4851,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1180,
+    "temp": 19,
+    "sky": "Low sun, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Misty morning",
+    "clock": 430,
+    "temp": 11,
+    "sky": "Mist, damp gravel",
+    "night": 0,
+    "mist": 1
+   }
+  }
+ },
+ "turini": {
+  "id": "turini",
+  "name": "Col de Turini",
+  "country": "France",
+  "region": "Maritime Alps",
+  "surface": "Asphalt",
+  "about": "Monte Carlo. The real pass: hairpins up to 1600 metres and down again, with ice near the top.",
+  "length": 10263,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "clear": {
+    "id": "clear",
+    "name": "Clear cold morning",
+    "clock": 520,
+    "temp": 1,
+    "sky": "Clear and cold, ice in the shade",
+    "night": 0,
+    "mist": 0
+   },
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1010,
+    "temp": 5,
+    "sky": "Low sun, dry road, ice in the shade",
+    "night": 0,
+    "mist": 0
+   }
+  }
+ },
+ "braus": {
+  "id": "braus",
+  "name": "Col de Braus",
+  "country": "France",
+  "region": "Maritime Alps",
+  "surface": "Asphalt",
+  "about": "Monte Carlo. The real pass, with its stacks of hairpins on an open mountain side.",
+  "length": 9961,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "clear": {
+    "id": "clear",
+    "name": "Clear cold morning",
+    "clock": 520,
+    "temp": 2,
+    "sky": "Clear and cold, ice in the shade",
+    "night": 0,
+    "mist": 0
+   },
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1010,
+    "temp": 7,
+    "sky": "Low sun, dry road, ice in the shade",
+    "night": 0,
+    "mist": 0
+   }
+  }
+ },
+ "vargasen": {
+  "id": "vargasen",
+  "name": "Vargåsen",
+  "country": "Sweden",
+  "region": "Värmland",
+  "surface": "Snow and ice",
+  "about": "Sweden. A real road through winter forest, over Colin's Crest.",
+  "length": 9458,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "clear": {
+    "id": "clear",
+    "name": "Clear cold morning",
+    "clock": 540,
+    "temp": -12,
+    "sky": "Clear, hard snow",
+    "night": 0,
+    "mist": 0
+   },
+   "night": {
+    "id": "night",
+    "name": "Night with snowfall",
+    "clock": 1110,
+    "temp": -8,
+    "sky": "Dark, snowing",
+    "night": 1,
+    "mist": 0.4
+   }
+  }
+ },
+ "ransby": {
+  "id": "ransby",
+  "name": "Ransby",
+  "country": "Sweden",
+  "region": "Värmland",
+  "surface": "Snow and ice",
+  "about": "Sweden. A real road, fast and flowing, up from the farms into the forest.",
+  "length": 7477,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "clear": {
+    "id": "clear",
+    "name": "Clear cold morning",
+    "clock": 540,
+    "temp": -10,
+    "sky": "Clear, hard snow",
+    "night": 0,
+    "mist": 0
+   },
+   "night": {
+    "id": "night",
+    "name": "Night with snowfall",
+    "clock": 1110,
+    "temp": -7,
+    "sky": "Dark, snowing",
+    "night": 1,
+    "mist": 0.4
+   }
+  }
+ },
+ "forest": {
+  "id": "forest",
+  "name": "Kaarnajoki",
+  "country": "Other",
+  "region": "Nordic forest",
+  "surface": "Gravel",
+  "about": "Fast gravel over blind crests, between birches and a river.",
+  "length": 9939,
+  "splitsAt": [
+   0.27,
+   0.52,
+   0.77
+  ],
+  "conditions": {
+   "evening": {
+    "id": "evening",
+    "name": "Golden evening",
+    "clock": 1180,
+    "temp": 17,
+    "sky": "Low sun, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Misty morning",
+    "clock": 430,
+    "temp": 9,
+    "sky": "Mist, damp gravel",
+    "night": 0,
+    "mist": 1
+   }
+  }
+ },
+ "snow": {
+  "id": "snow",
+  "name": "Col de Sarvaz",
+  "country": "Other",
+  "region": "Mountain pass",
+  "surface": "Snow and ice",
+  "about": "Hairpins over a winter pass, with ice in the shade and walls of snow.",
+  "length": 7358,
+  "splitsAt": [
+   0.26,
+   0.5,
+   0.76
+  ],
+  "conditions": {
+   "clear": {
+    "id": "clear",
+    "name": "Clear cold morning",
+    "clock": 500,
+    "temp": -9,
+    "sky": "Clear, hard snow",
+    "night": 0,
+    "mist": 0
+   },
+   "night": {
+    "id": "night",
+    "name": "Night with snowfall",
+    "clock": 1110,
+    "temp": -6,
+    "sky": "Dark, snowing",
+    "night": 1,
+    "mist": 0.4
+   }
+  }
+ }
+}

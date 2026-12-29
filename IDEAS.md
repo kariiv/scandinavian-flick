@@ -1,0 +1,79 @@
+# Ideas
+
+Small and large things that could make the rally feel better. Nothing here is promised; the order within a part means little.
+
+## Next
+
+1. **Mixed ground** – mud, sand, ruts and the swept line build on it.
+2. **Rain** – changes the look and the driving on every stage.
+
+## Sun and time of day
+
+Done, but for what comes last in this list.
+
+- The sun stands where it really would: from the place of the stage on the map, the date of the rally and the time of the start.
+- Every map needs a correct compass: which way is north. The real roads come from map data, so it is known there; the two made-up stages get a place and a north of their own.
+- The sun stays where it was at the start of the stage. Shadows then cost no more than now.
+- The light follows: low and warm in the morning and evening, high and white at noon, short days in the Swedish winter, light nights in the Finnish summer.
+- A rally weekend has a timetable: each stage has its hour, and the last one of a day may need the lamps.
+- The sky is painted once, while the stage loads.
+- Still open: the date can be chosen; the moon in its true phase; northern lights.
+
+## Ground
+
+- **Mixed ground:** each spot holds shares of gravel, sand, mud, grass, snow and so on, as colours are mixed from red, green and blue. The mixture sets the look, the grip, the colour of the dust and the sound. Sand with grass, mud with grass and all between come by themselves.
+- New pure kinds: mud, sand, wet clay, ice.
+- Each car sweeps loose gravel off the driving line; who starts later has more grip.
+- Ruts get deeper in mud and snow.
+- Cut corners drag dirt and stones onto the road.
+- Dust of the car ahead hangs in the air when the gaps between starts are short.
+
+## Plants
+
+- Done: grass, ferns and low bushes bend under a car and stay down, wheels tear up the turf and leave ruts in the snow, for all players to see.
+- Young trees that bend or break instead of standing like posts.
+- Broken twigs left on the ground.
+
+## Weather
+
+- Rain that begins halfway through a stage, puddles, mud that dries on the car.
+- Fog in the valleys, black ice in the shade.
+- Low sun through a dusty windscreen.
+
+## Models for each country
+
+- Estonia: farmhouses, old and ruined houses, barns, wells, bus stops.
+- Finland: barns, saunas by the lake, rows of mailboxes.
+- Sweden: red cottages with white corners, timber stacks, snow poles.
+- Monte Carlo: stone walls, chapels, tunnels, village streets, guard rails.
+- For all: hay bales, tractors, wrecked cars, power lines, road signs of the country.
+
+## Cars
+
+- A light car with front-wheel drive and an old one with rear-wheel drive would feel most different from the three there are.
+- More cars in each class; then the class can be chosen in multiplayer.
+
+## People and life
+
+- Spectators step back when a car comes close, take photos with flash, help push a stuck car.
+- Birds fly up, a dog barks, a deer stands far off.
+- Marshals wave a yellow flag before a crashed car.
+
+## In the car
+
+- The co-driver has a word about near misses, big jumps and good splits.
+- Working mirrors.
+- A cracked windscreen that hampers the view; things that rattle after a crash.
+- Hot brakes glow at night, and tick as they cool in service.
+
+## Around the stage
+
+- A slow drive to the start line, and a marshal who counts down on the fingers.
+- A short scene at the finish: time card, dirty car, a word from the driver.
+- A shakedown stage before the rally.
+- Photos from the drive on the page with the results.
+
+## Multiplayer
+
+- Solid cars that can touch, as a choice of the host.
+- Choice of a car from a class.

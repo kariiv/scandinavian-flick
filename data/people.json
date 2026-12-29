@@ -1,0 +1,407 @@
+[
+ {
+  "n": "s01_stand",
+  "se": "summer",
+  "p": "stand"
+ },
+ {
+  "n": "s01_cheer",
+  "se": "summer",
+  "p": "cheer"
+ },
+ {
+  "n": "s01_look",
+  "se": "summer",
+  "p": "look"
+ },
+ {
+  "n": "s02_crossed",
+  "se": "summer",
+  "p": "crossed"
+ },
+ {
+  "n": "s02_cheer",
+  "se": "summer",
+  "p": "cheer"
+ },
+ {
+  "n": "s02_phone",
+  "se": "summer",
+  "p": "phone"
+ },
+ {
+  "n": "s03_hips",
+  "se": "summer",
+  "p": "hips"
+ },
+ {
+  "n": "s03_camera",
+  "se": "summer",
+  "p": "camera"
+ },
+ {
+  "n": "s03_clap",
+  "se": "summer",
+  "p": "clap"
+ },
+ {
+  "n": "s04_pockets",
+  "se": "summer",
+  "p": "pockets"
+ },
+ {
+  "n": "s04_horn",
+  "se": "summer",
+  "p": "horn"
+ },
+ {
+  "n": "s04_cheer1",
+  "se": "summer",
+  "p": "cheer1"
+ },
+ {
+  "n": "s05_stand",
+  "se": "summer",
+  "p": "stand"
+ },
+ {
+  "n": "s05_phone",
+  "se": "summer",
+  "p": "phone"
+ },
+ {
+  "n": "s05_cheer",
+  "se": "summer",
+  "p": "cheer"
+ },
+ {
+  "n": "s06_crossed",
+  "se": "summer",
+  "p": "crossed"
+ },
+ {
+  "n": "s06_clap",
+  "se": "summer",
+  "p": "clap"
+ },
+ {
+  "n": "s06_look",
+  "se": "summer",
+  "p": "look"
+ },
+ {
+  "n": "s07_camera",
+  "se": "summer",
+  "p": "camera"
+ },
+ {
+  "n": "s07_pockets",
+  "se": "summer",
+  "p": "pockets"
+ },
+ {
+  "n": "s07_flag",
+  "se": "summer",
+  "p": "flag"
+ },
+ {
+  "n": "s08_cheer",
+  "se": "summer",
+  "p": "cheer"
+ },
+ {
+  "n": "s08_hips",
+  "se": "summer",
+  "p": "hips"
+ },
+ {
+  "n": "s08_phone",
+  "se": "summer",
+  "p": "phone"
+ },
+ {
+  "n": "s09_stand",
+  "se": "summer",
+  "p": "stand"
+ },
+ {
+  "n": "s09_cheer",
+  "se": "summer",
+  "p": "cheer"
+ },
+ {
+  "n": "s09_phone",
+  "se": "summer",
+  "p": "phone"
+ },
+ {
+  "n": "s10_clap",
+  "se": "summer",
+  "p": "clap"
+ },
+ {
+  "n": "s10_crossed",
+  "se": "summer",
+  "p": "crossed"
+ },
+ {
+  "n": "s10_flag",
+  "se": "summer",
+  "p": "flag"
+ },
+ {
+  "n": "s11_look",
+  "se": "summer",
+  "p": "look"
+ },
+ {
+  "n": "s11_cheer1",
+  "se": "summer",
+  "p": "cheer1"
+ },
+ {
+  "n": "s11_hips",
+  "se": "summer",
+  "p": "hips"
+ },
+ {
+  "n": "s12_phone",
+  "se": "summer",
+  "p": "phone"
+ },
+ {
+  "n": "s12_cheer",
+  "se": "summer",
+  "p": "cheer"
+ },
+ {
+  "n": "s12_pockets",
+  "se": "summer",
+  "p": "pockets"
+ },
+ {
+  "n": "s13_crossed",
+  "se": "summer",
+  "p": "crossed"
+ },
+ {
+  "n": "s13_flag",
+  "se": "summer",
+  "p": "flag"
+ },
+ {
+  "n": "s13_clap",
+  "se": "summer",
+  "p": "clap"
+ },
+ {
+  "n": "s14_stand",
+  "se": "summer",
+  "p": "stand"
+ },
+ {
+  "n": "s14_camera",
+  "se": "summer",
+  "p": "camera"
+ },
+ {
+  "n": "s14_cheer",
+  "se": "summer",
+  "p": "cheer"
+ },
+ {
+  "n": "w01_stand",
+  "se": "winter",
+  "p": "stand"
+ },
+ {
+  "n": "w01_cheer",
+  "se": "winter",
+  "p": "cheer"
+ },
+ {
+  "n": "w01_horn",
+  "se": "winter",
+  "p": "horn"
+ },
+ {
+  "n": "w02_pockets",
+  "se": "winter",
+  "p": "pockets"
+ },
+ {
+  "n": "w02_crossed",
+  "se": "winter",
+  "p": "crossed"
+ },
+ {
+  "n": "w02_camera",
+  "se": "winter",
+  "p": "camera"
+ },
+ {
+  "n": "w03_look",
+  "se": "winter",
+  "p": "look"
+ },
+ {
+  "n": "w03_cheer",
+  "se": "winter",
+  "p": "cheer"
+ },
+ {
+  "n": "w03_phone",
+  "se": "winter",
+  "p": "phone"
+ },
+ {
+  "n": "w04_crossed",
+  "se": "winter",
+  "p": "crossed"
+ },
+ {
+  "n": "w04_clap",
+  "se": "winter",
+  "p": "clap"
+ },
+ {
+  "n": "w04_flag",
+  "se": "winter",
+  "p": "flag"
+ },
+ {
+  "n": "w05_cheer1",
+  "se": "winter",
+  "p": "cheer1"
+ },
+ {
+  "n": "w05_pockets",
+  "se": "winter",
+  "p": "pockets"
+ },
+ {
+  "n": "w05_phone",
+  "se": "winter",
+  "p": "phone"
+ },
+ {
+  "n": "w06_stand",
+  "se": "winter",
+  "p": "stand"
+ },
+ {
+  "n": "w06_camera",
+  "se": "winter",
+  "p": "camera"
+ },
+ {
+  "n": "w06_clap",
+  "se": "winter",
+  "p": "clap"
+ },
+ {
+  "n": "w07_hips",
+  "se": "winter",
+  "p": "hips"
+ },
+ {
+  "n": "w07_cheer",
+  "se": "winter",
+  "p": "cheer"
+ },
+ {
+  "n": "w07_horn",
+  "se": "winter",
+  "p": "horn"
+ },
+ {
+  "n": "w08_stand",
+  "se": "winter",
+  "p": "stand"
+ },
+ {
+  "n": "w08_clap",
+  "se": "winter",
+  "p": "clap"
+ },
+ {
+  "n": "w08_cheer",
+  "se": "winter",
+  "p": "cheer"
+ },
+ {
+  "n": "w09_crossed",
+  "se": "winter",
+  "p": "crossed"
+ },
+ {
+  "n": "w09_phone",
+  "se": "winter",
+  "p": "phone"
+ },
+ {
+  "n": "w09_flag",
+  "se": "winter",
+  "p": "flag"
+ },
+ {
+  "n": "w10_pockets",
+  "se": "winter",
+  "p": "pockets"
+ },
+ {
+  "n": "w10_cheer1",
+  "se": "winter",
+  "p": "cheer1"
+ },
+ {
+  "n": "w10_look",
+  "se": "winter",
+  "p": "look"
+ },
+ {
+  "n": "w11_phone",
+  "se": "winter",
+  "p": "phone"
+ },
+ {
+  "n": "w11_cheer",
+  "se": "winter",
+  "p": "cheer"
+ },
+ {
+  "n": "w11_stand",
+  "se": "winter",
+  "p": "stand"
+ },
+ {
+  "n": "m01_stand",
+  "se": "marshal",
+  "p": "stand"
+ },
+ {
+  "n": "m01_marshal",
+  "se": "marshal",
+  "p": "marshal"
+ },
+ {
+  "n": "m01_radio",
+  "se": "marshal",
+  "p": "radio"
+ },
+ {
+  "n": "m02_stand",
+  "se": "marshal",
+  "p": "stand"
+ },
+ {
+  "n": "m02_marshal",
+  "se": "marshal",
+  "p": "marshal"
+ },
+ {
+  "n": "m02_operator",
+  "se": "marshal",
+  "p": "operator"
+ }
+]

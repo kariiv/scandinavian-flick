@@ -1,0 +1,164 @@
+{
+ "gravelSoft": {
+  "id": "gravelSoft",
+  "name": "Gravel, soft",
+  "course": "forest",
+  "about": "Most grip on damp or cool gravel. Wears quickly and punctures more easily.",
+  "grip": [
+   1.05,
+   1.03,
+   1.02,
+   0.9,
+   0.72,
+   0.95,
+   0.9,
+   1.03
+  ],
+  "wear": 1.5,
+  "puncture": 1.4
+ },
+ "gravelMedium": {
+  "id": "gravelMedium",
+  "name": "Gravel, medium",
+  "course": "forest",
+  "about": "Good everywhere, best nowhere.",
+  "grip": [
+   1,
+   1,
+   1,
+   0.86,
+   0.7,
+   0.92,
+   0.94,
+   1
+  ],
+  "wear": 1,
+  "puncture": 1
+ },
+ "gravelHard": {
+  "id": "gravelHard",
+  "name": "Gravel, hard",
+  "course": "forest",
+  "about": "Lasts, and shrugs off rocks. Slides more until it is warm.",
+  "grip": [
+   0.97,
+   0.96,
+   0.97,
+   0.8,
+   0.66,
+   0.88,
+   0.97,
+   0.95
+  ],
+  "wear": 0.6,
+  "puncture": 0.55
+ },
+ "snowStud": {
+  "id": "snowStud",
+  "name": "Snow, long studs",
+  "course": "snow",
+  "about": "Most grip on hard snow and ice. Moves around on bare road.",
+  "grip": [
+   0.88,
+   0.9,
+   0.96,
+   1.65,
+   2.3,
+   1.12,
+   0.78,
+   0.9
+  ],
+  "wear": 1.1,
+  "puncture": 1
+ },
+ "snowShort": {
+  "id": "snowShort",
+  "name": "Snow, short studs",
+  "course": "snow",
+  "about": "Nearly as good on hard snow and better on swept road, weaker on ice. Lasts longer.",
+  "grip": [
+   0.93,
+   0.94,
+   0.96,
+   1.57,
+   1.85,
+   1.06,
+   0.88,
+   0.92
+  ],
+  "wear": 0.9,
+  "puncture": 1
+ },
+ "snowSoft": {
+  "id": "snowSoft",
+  "name": "Snow, no studs",
+  "course": "snow",
+  "about": "For fresh, deep snow. Slides more on hard snow, and ice will catch you out.",
+  "grip": [
+   0.94,
+   0.96,
+   0.98,
+   1.36,
+   0.95,
+   1.25,
+   0.95,
+   0.94
+  ],
+  "wear": 1,
+  "puncture": 1.1
+ },
+ "tarSoft": {
+  "id": "tarSoft",
+  "name": "Asphalt, soft",
+  "course": "tarmac",
+  "about": "Most grip on a cool, dry road. Of little use on ice.",
+  "grip": [
+   0.82,
+   0.78,
+   0.85,
+   0.72,
+   0.6,
+   0.85,
+   1.1,
+   0.9
+  ],
+  "wear": 1.4,
+  "puncture": 1.2
+ },
+ "tarHard": {
+  "id": "tarHard",
+  "name": "Asphalt, hard",
+  "course": "tarmac",
+  "about": "Lasts over a long climb, with a little less grip. Of no use on ice.",
+  "grip": [
+   0.8,
+   0.76,
+   0.84,
+   0.66,
+   0.52,
+   0.82,
+   1.06,
+   0.88
+  ],
+  "wear": 0.7,
+  "puncture": 0.9
+ },
+ "tarWinter": {
+  "id": "tarWinter",
+  "name": "Asphalt, winter studs",
+  "course": "tarmac",
+  "about": "Bites on ice, but moves around on the dry road.",
+  "grip": [
+   0.9,
+   0.92,
+   0.96,
+   1.5,
+   1.75,
+   1.08,
+   0.92,
+   0.93
+  ],
+  "wear": 1.1,
+  "puncture": 1
+ }
+}
