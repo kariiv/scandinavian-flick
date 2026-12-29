@@ -333,15 +333,16 @@ struct At { p: vec2f, dx: vec2f, dy: vec2f }
 fn alb(i: i32, a: vec2f, dx: vec2f, dy: vec2f) -> vec3f { return textureSampleGrad(tAlb, sFine, a, i, dx, dy).rgb; }
 fn nrm(i: i32, a: vec2f, dx: vec2f, dy: vec2f) -> vec3f { return textureSampleGrad(tNrm, sFine, a, i, dx, dy).xyz; }
 fn rgh(i: i32) -> f32 { return G.r[i / 4][i % 4]; }
+// Layers under 5% would hardly show. The second, larger copy hides that the texture repeats; far away its bumps are too small to see.
 fn lay(i: i32, w: f32, q: At, bump: f32, far: f32, nz: f32) {
-  if (w < .015) { return; }
+  if (w < .05) { return; }
   let s = G.k[i].w; let a = q.p / s; let ax = q.dx / s; let ay = q.dy / s; let b = ROT * q.p / (s * 3.37) + .37; let bx = ROT * q.dx / (s * 3.37); let by = ROT * q.dy / (s * 3.37);
   let k = clamp(.28 + .5 * far + (nz - .5) * .7, 0., .8); let c = mix(alb(i, a, ax, ay), alb(i, b, bx, by), k); var n = nrm(i, a, ax, ay); n = vec3f(n.x - .5, .5 - n.y, n.z);
-  if (far < .98) { let m = nrm(i, b, bx, by); n = vec3f(mix(n.xy, transpose(ROT) * vec2f(m.x - .5, .5 - m.y), k), mix(n.z, m.z, k)); }
+  let kn = k * smoothstep(.75, .45, far); if (kn > .01) { let m = nrm(i, b, bx, by); n = vec3f(mix(n.xy, transpose(ROT) * vec2f(m.x - .5, .5 - m.y), kn), mix(n.z, m.z, kn)); }
   let hw = w * (.12 + n.z * n.z * 1.6) * smoothstep(.0, .25, w); S.c += c * G.k[i].rgb * hw; S.n += n.xy * 2. * bump * hw; S.r += rgh(i) * hw; S.h += n.z * hw; S.w += hw;
 }
 fn layRock(i: i32, w: f32, wp: vec3f, dx: vec3f, dy: vec3f, N: vec3f, bump: f32, far: f32) {
-  if (w < .015) { return; }
+  if (w < .05) { return; }
   let side = abs(N.x) / (abs(N.x) + abs(N.z) + 1e-4) > .5; let s = G.k[i].w;
   let p = select(wp.xy, wp.zy, side) / s; let px = select(dx.xy, dx.zy, side) / s; let py = select(dy.xy, dy.zy, side) / s;
   let b = ROT * p / 4.1; let bx = ROT * px / 4.1; let by = ROT * py / 4.1;
@@ -378,7 +379,7 @@ fn soft(m: vec4f, w: f32, q: At, far: f32, nf: vec4f) { // the two strongest of 
   if (!MIXED || w * (m.x + m.y + m.z) < .015) { return; }
   var i = 0; if (m.y > m[i]) { i = 1; } if (m.z > m[i]) { i = 2; } var j = select(0, 1, i == 0); let k = 3 - i - j; if (m[k] > m[j]) { j = k; }
   for (var n = 0; n < 2; n++) {
-    let l = select(j, i, n == 0); let v = w * m[l]; if (v < .015) { break; }
+    let l = select(j, i, n == 0); let v = w * m[l]; if (v < .05) { break; }
     let s = G.k[8 + l].w; let a = q.p / s; let ax = q.dx / s; let ay = q.dy / s; let r = 1. / (s * 3.37); let kk = clamp(.1 + .6 * far + (nf.g - .5) * 1.1, 0., .8);
     var c = alb(8 + l, a, ax, ay); if (kk > .02) { c = mix(c, alb(8 + l, ROT * q.p * r + .37, ROT * q.dx * r, ROT * q.dy * r), kk); } let t = nrm(8 + l, a, ax, ay); let nn = vec2f(t.x - .5, .5 - t.y) * (1. - .6 * kk);
     let hw = v * (.12 + t.z * t.z * 1.6) * smoothstep(.0, .25, v); S.c += c * G.k[8 + l].rgb * hw; S.n += nn * 2.2 * hw; S.r += rgh(8 + l) * hw; S.h += t.z * hw; S.w += hw;

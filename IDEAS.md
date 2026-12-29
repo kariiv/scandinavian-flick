@@ -4,9 +4,8 @@ Small and large things that could make the rally feel better. Nothing here is pr
 
 ## Next
 
-1. **Ready-mixed ground around the car** – see Ground; could make every stage faster to draw.
-2. **Models for each country**, Estonia first.
-3. **A car with rear-wheel drive.**
+1. **Models for each country**, Estonia first.
+2. **A car with rear-wheel drive.**
 
 ## Sun and time of day
 
@@ -24,7 +23,7 @@ Done, but for what comes last in this list.
 
 - Done on the real roads: **mixed ground:** each spot holds shares of gravel, sand, mud, grass, snow and so on, as colours are mixed from red, green and blue. The mixture sets the look, the grip, the colour of the dust and the sound. Sand with grass, mud with grass and all between come by themselves.
 - Sand, mud and clay are there; still open: wet clay that changes with the rain, black ice.
-- A cache of ready-mixed ground around the car: each piece is mixed once and used again, which could make all stages faster to draw.
+- Measured and dropped: a cache of ready-mixed ground around the car. Mixing takes 2–3 of about 12 ms at 2560×1440, but at 150 km/h a cache as sharp as the picture would have to mix about as much new ground each frame, in close to 1 GB of memory.
 - Each car sweeps loose gravel off the driving line; who starts later has more grip.
 - Ruts get deeper in mud and snow.
 - Cut corners drag dirt and stones onto the road.
