@@ -123,7 +123,13 @@ impl Placer<'_> {
         if !o.ghost {
             if let Some(def) = PROPS.get(name) {
                 let (c, n) = (cos(yaw), sin(yaw));
-                for [a, b, r] in &def.s {
+                // A rail is one beam: on the real roads nothing gets caught between its posts.
+                let beam: Vec<[f64; 3]> = if name == "guardrail" && self.s.real().is_some() {
+                    (0..16).map(|i| [0.0, i as f64 / 4.0 + 0.125, def.s[0][2]]).collect()
+                } else {
+                    def.s.clone()
+                };
+                for [a, b, r] in &beam {
                     solids.push(self.s.add_solid(Solid {
                         x: x + a * c + b * n,
                         z: z - a * n + b * c,
@@ -678,6 +684,7 @@ impl Placer<'_> {
         }
         for q in 0..2 {
             let x = [-1.0, 1.0][q];
+            let mut runs: Vec<[usize; 2]> = vec![];
             for i in (c + 40..f - 30).step_by(4) {
                 if (drop[i][q] as f64) < 7.2 || (drop[i + 4][q] as f64) < 7.2 {
                     continue;
@@ -690,13 +697,47 @@ impl Placer<'_> {
                     std::mem::swap(&mut a, &mut b);
                 }
                 let yaw = atan2(b.0 .0 - a.0 .0, b.0 .1 - a.0 .1);
+                let before = self.s.items.len();
                 self.prop(if rail { "guardrail" } else { "parapet_stone" }, a.0 .0, a.0 .1, yaw, Opt {
                     y: Some(a.1),
                     stretch: Some(len / 4.0),
                     tilt: atan2(b.1 - a.1, 4.0),
                     ghost: false,
                 });
+                if rail && self.s.items.len() > before {
+                    match runs.last_mut() {
+                        Some(r) if r[1] == i => r[1] = i + 4,
+                        _ => runs.push([i, i + 4]),
+                    }
+                }
             }
+            // The stages of the original keep their blunt ends.
+            if self.s.real().is_some() {
+                for r in runs {
+                    self.rail_end(r[0], x, -1.0);
+                    self.rail_end(r[1], x, 1.0);
+                }
+            }
+        }
+    }
+
+    /// Rails end bent away from the road and buried, so that no car runs onto a blunt end.
+    fn rail_end(&mut self, i: usize, x: f64, ahead: f64) {
+        let d = self.hw(i) + 1.75;
+        let from = (self.at(i as f64, x * d), self.s.y[i] as f64 + 0.3);
+        let to = self.at(i as f64 + ahead * 4.0, x * (d + 1.5));
+        // Lower than the rail is high.
+        let to = (to, f64::min(self.h(to), from.1) - 0.95);
+        let (a, b) = if (ahead > 0.0) == (x > 0.0) { (from, to) } else { (to, from) };
+        let len = hypot2(b.0 .0 - a.0 .0, b.0 .1 - a.0 .1);
+        let yaw = atan2(b.0 .0 - a.0 .0, b.0 .1 - a.0 .1);
+        let first = self.s.solids.len();
+        self.prop("guardrail", a.0 .0, a.0 .1, yaw, Opt {
+            y: Some(a.1), stretch: Some(len / 4.0), tilt: atan2(b.1 - a.1, len), ghost: false,
+        });
+        // What can be hit goes down with it.
+        for s in &mut self.s.solids[first..] {
+            s.y += (b.1 - a.1) * clamp(hypot2(s.x - a.0 .0, s.z - a.0 .1) / len, 0.0, 1.0);
         }
     }
 

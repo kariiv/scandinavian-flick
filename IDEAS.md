@@ -4,8 +4,9 @@ Small and large things that could make the rally feel better. Nothing here is pr
 
 ## Next
 
-1. **Mixed ground** – mud, sand, ruts and the swept line build on it.
-2. **Rain** – changes the look and the driving on every stage.
+1. **Ready-mixed ground around the car** – see Ground; could make every stage faster to draw.
+2. **Models for each country**, Estonia first.
+3. **A car with rear-wheel drive.**
 
 ## Sun and time of day
 
@@ -21,8 +22,9 @@ Done, but for what comes last in this list.
 
 ## Ground
 
-- **Mixed ground:** each spot holds shares of gravel, sand, mud, grass, snow and so on, as colours are mixed from red, green and blue. The mixture sets the look, the grip, the colour of the dust and the sound. Sand with grass, mud with grass and all between come by themselves.
-- New pure kinds: mud, sand, wet clay, ice.
+- Done on the real roads: **mixed ground:** each spot holds shares of gravel, sand, mud, grass, snow and so on, as colours are mixed from red, green and blue. The mixture sets the look, the grip, the colour of the dust and the sound. Sand with grass, mud with grass and all between come by themselves.
+- Sand, mud and clay are there; still open: wet clay that changes with the rain, black ice.
+- A cache of ready-mixed ground around the car: each piece is mixed once and used again, which could make all stages faster to draw.
 - Each car sweeps loose gravel off the driving line; who starts later has more grip.
 - Ruts get deeper in mud and snow.
 - Cut corners drag dirt and stones onto the road.
@@ -36,7 +38,8 @@ Done, but for what comes last in this list.
 
 ## Weather
 
-- Rain that begins halfway through a stage, puddles, mud that dries on the car.
+- Done: clear, cloudy, mist, rain and snowfall, apart from the time of day; puddles that pull at the car; wipers.
+- Rain that begins or stops halfway through a stage, mud that dries on the car.
 - Fog in the valleys, black ice in the shade.
 - Low sun through a dusty windscreen.
 

@@ -14,6 +14,7 @@ use flick::net::party::{Mate, Party, Sheet, COLOURS};
 use flick::split::{self, By, Round};
 use flick::net::wire::{Pedals, Pose};
 use flick::net::{Doing, Offer, Player, Rules};
+use flick::clip::{Clip, Start};
 use flick::tape::{Tape, Track};
 use flick::camera::{Camera, Mode, Showroom, View};
 use flick::livery::Look;
@@ -90,6 +91,9 @@ struct Options {
     lens: Option<[f32; 2]>,
     /// For tests: show the drive again from this camera at this second, and with the photo page.
     replay: Option<(Eye, f64)>,
+    /// A drive from a file: to watch, or to tell what happened in it.
+    open: Option<Clip>,
+    tell: bool,
     photo: bool,
     livery: String,
     number: u8,
@@ -106,7 +110,7 @@ Without options the game opens with its menu. Those about the stage, car and cam
   --stage NAME             forest, snow, ouninpohja, lankamaa, vargasen, ransby, turini, braus, prangli, nouni
   --reverse                drive it the other way
   --car halden|vesper|tarn
-  --light evening|mist|clear|night
+  --light evening|clear|cloudy|mist|rain|night   weather; night is snowfall, evening and clear are a clear sky
   --clock HH:MM            time of day at the start
   --ai                     let the computer drive
   --at METRES              start this far along the stage, without a countdown
@@ -121,6 +125,8 @@ Without options the game opens with its menu. Those about the stage, car and cam
   --lens METRES,APERTURE   with --shot: focus here with this aperture
   --replay CAMERA,SECOND   with --shot: watch the drive again; cameras are numbered from 0
   --look RIGHT,FORWARD     with --shot: hold the right stick there, each from -1 to 1
+  --open FILE.replay       watch a saved drive; also with --shot and --replay
+  --tell FILE.replay       write what happened to the car in a saved drive, and quit
   --photo                  with --shot: show the photo page
   --ghost SECONDS          with --shot: a ghost drives this far ahead
   --plain                  with --shot: hide dirt on the car
@@ -168,6 +174,8 @@ fn options() -> Result<Options, String> {
         brake: None,
         lens: None,
         replay: None,
+        open: None,
+        tell: false,
         photo: false,
         ghost: None,
         look: [0.0; 2],
@@ -208,6 +216,14 @@ fn options() -> Result<Options, String> {
                 let v = v()?;
                 let p = v.split_once(',').and_then(|(a, b)| Some((*Eye::ALL.get(a.parse::<usize>().ok()?)?, b.parse().ok()?)));
                 o.replay = Some(p.ok_or("--replay CAMERA,SECOND")?);
+            }
+            "--open" | "--tell" => {
+                let v = v()?;
+                let b = std::fs::read(&v).map_err(|e| format!("{v}: {e}"))?;
+                o.open = Some(Clip::read(&b).ok_or(format!("{v} is not a saved drive"))?);
+                o.tell |= k == "--tell";
+                let c = o.open.as_ref().unwrap();
+                (o.plan, o.livery, o.number) = (c.start.plan.clone(), c.livery.clone(), c.number);
             }
             "--photo" => o.photo = true,
             "--look" => {
@@ -371,7 +387,8 @@ impl Game {
     }
     fn on(stage: Stage, plan: &Plan, at: Option<f64>, rolling: bool) -> Game {
         let car = car(&plan.car);
-        let (v, ai) = Game::build_car(plan, &stage, car);
+        let v = Vehicle::new(car, &stage, Default::default());
+        let ai = Driver::new(&stage, car, 0.9, Some(&TYRES[&plan.tyre].on(&plan.light)));
         let race = Race::new(&stage);
         let start = at.unwrap_or(race.start_spot);
         let mut g = Game {
@@ -422,14 +439,6 @@ impl Game {
         g
     }
 
-    fn build_car(plan: &Plan, stage: &Stage, car: &'static Car) -> (Vehicle, Driver) {
-        let tyre = &TYRES[&plan.tyre];
-        let mut v = Vehicle::new(car, stage, Default::default());
-        let pod = flick::render::body::pod(&car.id, plan.sun().dark());
-        v.fit_skin(if pod { &[] } else { &["lamp_pod"] });
-        v.set_tyre(tyre);
-        (v, Driver::new(stage, car, 0.9, Some(tyre)))
-    }
     /// Takes over damage, setup and rivals. `best`: compare with your own best time, if there is one.
     fn enter(&mut self, rally: Option<&Rally>, best: bool) {
         let st = &self.stage;
@@ -458,7 +467,7 @@ impl Game {
     fn change_car(&mut self, id: &str) {
         self.car = car(id);
         self.plan.car = id.into();
-        (self.v, self.ai) = Game::build_car(&self.plan, &self.stage, self.car);
+        self.ai = Driver::new(&self.stage, self.car, 0.9, Some(&TYRES[&self.plan.tyre].on(&self.plan.light)));
         self.line_up();
     }
 
@@ -582,13 +591,21 @@ impl Game {
     fn line_up(&mut self) {
         (self.tape, self.track) = Default::default();
         self.tape.go = self.rolling.then_some(0);
-        self.place();
+        self.tape.start = Some(self.place());
     }
-    fn place(&mut self) {
+    /// It is a new car each time: nothing is left of the drive before, so what is told here and the
+    /// driver's input make the same drive again.
+    fn place(&mut self) -> Start {
         self.stage.stand();
-        self.v.set_wreck(self.wreck.as_ref(), &self.fixed);
-        self.v.apply_setup(&self.tune.setup());
-        self.v.reset(&self.stage, self.start, 0.0);
+        let start = Start {
+            plan: self.plan.clone(),
+            settings: self.v.settings,
+            s: self.start,
+            wreck: self.wreck.clone(),
+            fixed: self.fixed.clone(),
+            tune: self.tune,
+        };
+        self.v = start.car(&self.stage);
         self.trail.snap(&self.v);
         self.ai.reset();
         self.cam.cut();
@@ -599,10 +616,10 @@ impl Game {
         self.v.hold = !self.rolling;
         (self.beat, self.news, self.launch) = (0, None, Default::default());
         self.hud = Hud::new(self.hud.mph);
-        self.v.set_tyre(&TYRES[&self.plan.tyre]);
         (self.left, self.aided, self.idle) = (0.0, false, [0.0; 2]);
         (self.waited, self.times, self.s) = (0.0, [None; 4], self.start);
         self.worn = None;
+        start
     }
 
     fn listen(&mut self, mut snd: Sound) {
@@ -1040,8 +1057,14 @@ fn picture(o: &Options, path: &str) {
         image::save_buffer(path, &pixels(&gpu, &tex), w, h, image::ColorType::Rgba8).unwrap();
         return;
     }
+    let frames = if let Some(c) = &o.open {
+        g.tape = c.drive(&g.stage, |_, _, _| {}).0;
+        0
+    } else {
+        frames.max(1)
+    };
     let mut time = 0.0;
-    for i in 0..frames.max(1) {
+    for i in 0..frames {
         let after = |t: Option<f64>| t.is_some_and(|t| i as f64 >= t * 60.0);
         g.auto = !after(o.crash) && !after(o.brake);
         let brake = after(o.brake) as u8 as f64;
@@ -1404,6 +1427,9 @@ struct App {
     bare: bool,
     /// The end of the drive, shown behind its results.
     rerun: Option<(Reel, Option<Traces>)>,
+    /// Drives in files, and the one to show once its stage is there.
+    clips: Vec<(std::path::PathBuf, Clip)>,
+    clip: Option<Clip>,
     atlas: Atlas,
     /// A car being painted.
     paint: Option<std::sync::mpsc::Receiver<Fresh>>,
@@ -1575,6 +1601,24 @@ impl App {
         }
     }
 
+    /// The files with drives, for the menu.
+    fn files(&mut self) {
+        self.clips = self.store.replays().map_or(vec![], |d| Clip::list(&d, flick::menu::KEPT.len()));
+        let State::Menu(m) = &mut self.state else { return };
+        let tell = |(_, c): &(std::path::PathBuf, Clip)| {
+            let p = &c.start.plan;
+            let time = c.time.map_or("Not finished".into(), |t| flick::hud::clock(t));
+            let way = if p.reverse { ", reverse" } else { "" };
+            [format!("{}{way}, {}", p.place().name, car(&p.car).name), time, c.age()]
+        };
+        m.kept = self.clips.iter().map(tell).collect();
+    }
+    /// Loads the stage of a drive from a file and shows it.
+    fn open(&mut self, c: Clip) {
+        self.store.data.watched = Some((c.start.plan.clone(), c.look()));
+        self.clip = Some(c);
+        self.state = State::Loading(0);
+    }
     fn load(&mut self) {
         let plan = self.store.data.now();
         let look = self.store.data.look_of(&plan.car);
@@ -1592,6 +1636,22 @@ impl App {
         }
         if self.store.data.duo {
             self.pair();
+        }
+        if let Some(c) = self.clip.take() {
+            let (tape, off) = c.drive(&self.game.stage, |_, _, _| {});
+            self.game.tape = tape;
+            self.front = None;
+            self.stop(Menu::replays());
+            self.files();
+            self.watch();
+            if let State::Watch(w) = &mut self.state {
+                w.reel.keep = false;
+            }
+            if let Some(t) = off {
+                self.tell(&format!("Made with another version of the game: from {} on it is not the same drive", flick::hud::clock(t)));
+            }
+            self.last = Instant::now();
+            return;
         }
         if self.store.data.rally.is_some() { self.briefing() } else { self.begin() }
         self.last = Instant::now();
@@ -1730,6 +1790,14 @@ impl App {
             self.unrun();
         }
         match a {
+            Act::Files => self.files(),
+            Act::Open(i) => {
+                let file = self.clips.get(i).and_then(|(p, _)| std::fs::read(p).ok());
+                match file.and_then(|b| Clip::read(&b)) {
+                    Some(c) => self.open(c),
+                    None => self.tell("This replay cannot be read"),
+                }
+            }
             Act::Drive => {
                 let d = &mut self.store.data;
                 d.rally = Some(Rally::single(&d.plan, &d.level, d.number.0, rally::seed()));
@@ -1954,12 +2022,29 @@ impl App {
         }
         g.cam.cut();
         self.film = Some(w.reel.film());
+        // A drive from a file is no drive of ours.
+        if self.store.data.watched.take().is_some() {
+            g.tape = Tape::default();
+            self.front = None;
+        }
         self.stop(w.back);
         self.last = Instant::now();
     }
     fn perform(&mut self, d: Option<Do>) {
         match d {
             Some(Do::Save) => self.snap = true,
+            Some(Do::Keep) => {
+                let clip = Clip::of(&self.game.tape, &self.store.data.look_of(&self.game.car.id));
+                let done = clip.zip(self.store.replays()).map(|(c, dir)| c.save(&dir));
+                if let (State::Watch(w), Some(Ok(_))) = (&mut self.state, &done) {
+                    w.reel.keep = false;
+                }
+                self.tell(&match done {
+                    Some(Ok(p)) => format!("Saved as {}", p.file_name().unwrap_or_default().to_string_lossy()),
+                    Some(Err(e)) => format!("The replay could not be saved: {e}"),
+                    None => "The replay could not be saved".into(),
+                });
+            }
             Some(Do::Photo) => {
                 if let State::Watch(w) = &mut self.state {
                     w.reel.stop();
@@ -2829,6 +2914,10 @@ fn main() {
         std::process::exit(2)
     });
     find_assets();
+    if let (Some(c), true) = (&o.open, o.tell) {
+        let p = &c.start.plan;
+        return print!("{}", c.report(&Stage::build(p.course(), p.reverse, true)));
+    }
     if let Some(p) = &o.wav {
         return record(&o, p);
     }
@@ -2865,6 +2954,8 @@ fn main() {
         room: Showroom::default(),
         bare: false,
         rerun: None,
+        clips: vec![],
+        clip: None,
         atlas: Atlas::default(),
         paint: None,
         heard: String::new(),
@@ -2903,6 +2994,9 @@ fn main() {
     if let (Some(beside), true) = (o.split, o.bench.is_some()) {
         (app.store.data.duo, app.store.data.split.beside) = (true, beside);
         app.state = State::Loading(0);
+    } else if let Some(c) = o.open {
+        app.apply();
+        app.open(c);
     } else if o.straight {
         if !app.game.rolling {
             let d = &mut app.store.data;

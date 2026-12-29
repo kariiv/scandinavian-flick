@@ -91,7 +91,7 @@ pub fn loading(ui: &mut Ui, page: [f32; 2], d: &Saved, atlas: &map::Atlas, w: u3
         x += ui.width(&s.label, &bold) + 34.0;
     }
     let long = map::ready(p.course(), p.reverse).map(|m| format!("{:.2} km", m.length / 1000.0));
-    for t in [Some(light(p)), long, Some(car(&p.car).name.clone())].into_iter().flatten() {
+    for t in [Some(crate::sun::weather(&p.light).into()), Some(super::rally::hour(p.hour())), long, Some(car(&p.car).name.clone())].into_iter().flatten() {
         ui.text(&t, x, 238.0, 40.0, s, Left, Color(0xc9d0cc, 1.0));
         x += ui.width(&t, &s) + 34.0;
     }
@@ -101,21 +101,10 @@ pub fn loading(ui: &mut Ui, page: [f32; 2], d: &Saved, atlas: &map::Atlas, w: u3
 fn course(p: &Plan) -> &'static str {
     &p.place().name
 }
-fn light(p: &Plan) -> String {
-    crate::sun::name(&p.stage, &p.light, p.hour())
-}
 
-/// Weather and hour have a say in the words; at the usual hour the place has its own.
 pub(super) fn weather(p: &Plan) -> String {
     let sky = &p.place().conditions[&p.light];
-    let words = match p.light.as_str() {
-        _ if p.clock.is_none_or(|c| c == sky.clock) => &sky.sky,
-        "mist" => "Mist, damp road",
-        "night" => "Snowing",
-        "clear" => "Clear, hard snow or ice",
-        _ => "Dry",
-    };
-    format!("{words}, {} °C.", sky.temp)
+    format!("{}, {} °C.", sky.sky, sky.temp)
 }
 
 pub(super) fn rows(page: Page, d: &Saved) -> Vec<Row> {
@@ -132,8 +121,9 @@ pub(super) fn rows(page: Page, d: &Saved) -> Vec<Row> {
                 format!("Continue at {}, {}{place}", s.label, s.title)
             })),
             info("stage", "Single stage", "One run, your choice of course and conditions"),
-            info("online", "Multiplayer", "Two at this computer, or others at home and over the Internet"),
+            info("online", "Multiplayer", "Two at this computer, or over the network"),
             info("garage", "Garage", &format!("{} is ready", c.name)),
+            info("replays", "Replays", "Drives you have saved"),
             info("settings", "Settings", "Driving, co-driver, picture, sound"),
             info("controls", "Controls", "Keyboard, gamepad and steering wheel"),
             info("quit", "Quit", "Until the next stage"),
@@ -153,7 +143,7 @@ pub(super) fn rows(page: Page, d: &Saved) -> Vec<Row> {
                 v("course", "Stage", course(p), p.place().about.clone()),
                 v("way", "Direction", if p.reverse { "Reverse" } else { "Forwards" },
                     "The same road the other way round, with its own pace notes and records.".into()),
-                v("light", "Conditions", &light(p), weather(p)),
+                v("light", "Conditions", crate::sun::weather(&p.light), weather(p)),
                 v("clock", "Start time", &super::rally::hour(p.hour()), crate::sun::about(&p.stage, p.hour())),
                 v("car", "Car", &c.name, c.stats.blurb.clone()),
                 v("tyre", "Tyres", &tyre.name, tyre.about.clone()),

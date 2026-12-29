@@ -15,7 +15,7 @@ fn hours() {
         assert!(c.exposure.is_finite() && c.key > 0.0 && c.sun_dir().y > 0.0 && c.sun_dir().is_normalized() && scale.is_finite());
         (l.iter().sum::<f32>() / l.len() as f32, l, c)
     };
-    for w in ["evening", "mist"] {
+    for w in ["evening", "cloudy", "mist", "rain"] {
         // From noon to midnight it gets darker, and the eye opens.
         let day = [13, 19, 22, 1].map(|h| at(w, h));
         assert!(day.windows(2).all(|d| d[0].0 > d[1].0 * 1.2 && d[0].2.exposure <= d[1].2.exposure), "{w}: {:?}", day.map(|d| d.0));

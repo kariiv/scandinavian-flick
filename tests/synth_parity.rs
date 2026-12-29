@@ -55,6 +55,7 @@ fn surface() {
             for w in 0..4 {
                 m.tyres[w] = Tyre {
                     surf: (t * 8.0).floor() as f32,
+                    mix: Default::default(),
                     speed: sp as f32,
                     slide: (6.0 * ((n + w * 3) % 20) as f64 / 20.0) as f32,
                     load: (0.8 + 0.1 * w as f64) as f32,

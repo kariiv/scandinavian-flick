@@ -41,6 +41,8 @@ pub enum Page {
     Times,
     /// Two players at this computer.
     Split,
+    /// Drives kept in files.
+    Replays,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -66,6 +68,9 @@ pub enum Act {
     Resume,
     Restart,
     Replay,
+    /// Look for the drives kept in files; watch one of them.
+    Files,
+    Open(usize),
     Photo,
     /// Set up a steering wheel, the next step of that, the same without this part, forget it.
     Wheel,
@@ -237,6 +242,8 @@ pub struct Menu {
     /// The game with others, as it stands now; games in the local network; the code as far as it is typed.
     pub sheet: Option<crate::net::party::Sheet>,
     pub found: Vec<crate::net::line::Found>,
+    /// Drives in files: name, and what is said about it.
+    pub kept: Vec<[String; 3]>,
     pub typed: String,
     /// Gamepads and wheel that are there; which of two players at this computer are still driving.
     pub gear: crate::split::Gear,
@@ -245,6 +252,9 @@ pub struct Menu {
     spots: Vec<[f32; 4]>,
     tabs: Vec<[f32; 4]>,
 }
+
+/// Rows of drives in files.
+pub const KEPT: [&str; 9] = ["kept0", "kept1", "kept2", "kept3", "kept4", "kept5", "kept6", "kept7", "kept8"];
 
 impl Menu {
     pub fn new(page: Page) -> Menu {
@@ -262,6 +272,7 @@ impl Menu {
             setup: Default::default(),
             sheet: None,
             found: vec![],
+            kept: vec![],
             typed: String::new(),
             gear: (0, false),
             driving: [false; 2],
@@ -276,6 +287,10 @@ impl Menu {
     /// To host or join, with the main menu before it.
     pub fn party() -> Menu {
         Menu { trail: vec![(Page::Main, 2)], at: 1, ..Menu::new(Page::Online) }
+    }
+    /// The drives in files.
+    pub fn replays() -> Menu {
+        Menu { trail: vec![(Page::Main, 4)], ..Menu::new(Page::Replays) }
     }
     /// To the choices for two players at this computer.
     pub fn split() -> Menu {
@@ -339,6 +354,15 @@ impl Menu {
                 r
             }
             Page::Wheel => vec![],
+            Page::Replays => {
+                let l = self.kept.iter().zip(KEPT);
+                let r = l.map(|([name, time, about], id)| Row { name: name.clone().into(), about: format!("{time}. {about}"), ..row(id, "") });
+                let r: Vec<Row> = r.collect();
+                if r.is_empty() {
+                    return vec![Row { about: "Choose Save replay while you watch a drive.".into(), ..row("none", "Nothing is saved yet") }];
+                }
+                r
+            }
             _ => self.rally_rows(d),
         }
     }
@@ -430,6 +454,11 @@ impl Menu {
                     "weekend" => self.open(Page::Weekend),
                     "stage" => self.open(Page::Select),
                     "garage" => self.open(Page::Garage),
+                    "replays" => {
+                        self.open(Page::Replays);
+                        return Some(Act::Files);
+                    }
+                    id if KEPT.contains(&id) => return Some(Act::Open(self.at)),
                     "online" => self.open(Page::Online),
                     "car0" | "car1" | "car2" => {
                         d.plan.car = CARS[self.at - 2].into();
@@ -568,6 +597,7 @@ impl Menu {
             Page::Controls => "Controls",
             Page::Online => "Multiplayer",
             Page::Join => "Join a game",
+            Page::Replays => "Replays",
             _ => "Steering wheel",
         };
         ui.text(title, 48.0, 40.0, 52.0, style(40.0, 850.0).wide(125.0).space(-0.03), Left, INK);
@@ -611,7 +641,7 @@ impl Menu {
         }
         for (i, r) in rows.iter().enumerate() {
             let on = i == self.at;
-            let main = i == 0 && r.value.is_none() && self.page != Page::Controls;
+            let main = i == 0 && r.value.is_none() && !matches!(self.page, Page::Controls | Page::Replays);
             let writes = matches!(r.id, "name" | "code");
             let rh = if main { 84.0 } else { 66.0 };
             let (bg, fg) = match (on, main) {
@@ -816,7 +846,7 @@ mod tests {
         m.key(Key::Down, &mut d);
         assert_eq!(m.key(Key::Right, &mut d), Some(Act::Changed));
         assert_eq!((d.plan.stage.as_str(), d.plan.tyre.as_str()), ("snow", "snowStud"));
-        // The hour of the start; other weather has its own again.
+        // The hour of the start; other weather does not change it.
         for _ in 0..3 {
             m.key(Key::Down, &mut d);
         }
@@ -829,7 +859,9 @@ mod tests {
         assert_eq!(d.plan.hour(), (usual / 30 + 1) * 30);
         m.key(Key::Up, &mut d);
         m.key(Key::Right, &mut d);
-        assert_eq!((d.plan.light.as_str(), d.plan.clock), ("night", None));
+        assert_eq!((d.plan.light.as_str(), d.plan.hour()), ("cloudy", (usual / 30 + 1) * 30));
+        m.key(Key::Right, &mut d);
+        assert_eq!((d.plan.light.as_str(), d.plan.hour()), ("night", (usual / 30 + 1) * 30));
         for _ in 0..5 {
             m.key(Key::Down, &mut d);
         }
@@ -858,6 +890,13 @@ mod tests {
         assert_eq!(d.look(), crate::livery::Look { car: "halden".into(), livery: "glacier".into(), number: 26 });
         m.key(Key::Back, &mut d);
         m.key(Key::Down, &mut d);
+        // Drives in files: none, then one.
+        assert_eq!((m.key(Key::Ok, &mut d), m.page), (Some(Act::Files), Page::Replays));
+        assert_eq!(m.key(Key::Ok, &mut d), None);
+        m.kept = vec![["Road, car".into(), "1:00.0".into(), "Just now".into()]];
+        assert_eq!(m.key(Key::Ok, &mut d), Some(Act::Open(0)));
+        m.key(Key::Back, &mut d);
+        m.key(Key::Down, &mut d);
         m.key(Key::Ok, &mut d);
         assert_eq!(m.page, Page::Settings);
         // Every setting can be changed and put back on every tab.
@@ -874,7 +913,7 @@ mod tests {
             m.key(Key::Next, &mut d);
         }
         m.key(Key::Back, &mut d);
-        assert_eq!((m.page, m.at), (Page::Main, 4));
+        assert_eq!((m.page, m.at), (Page::Main, 5));
         assert_eq!((m.key(Key::Back, &mut d), m.page), (None, Page::Title));
         assert_eq!(Menu::new(Page::Pause).key(Key::Back, &mut d), Some(Act::Resume));
         for replay in [false, true] {

@@ -33,7 +33,8 @@
    1
   ],
   "wear": 1,
-  "puncture": 1
+  "puncture": 1,
+  "rain": 0.97
  },
  "gravelHard": {
   "id": "gravelHard",
@@ -51,7 +52,8 @@
    0.95
   ],
   "wear": 0.6,
-  "puncture": 0.55
+  "puncture": 0.55,
+  "rain": 0.93
  },
  "snowStud": {
   "id": "snowStud",
@@ -141,7 +143,8 @@
    0.88
   ],
   "wear": 0.7,
-  "puncture": 0.9
+  "puncture": 0.9,
+  "rain": 0.94
  },
  "tarWinter": {
   "id": "tarWinter",
@@ -159,6 +162,7 @@
    0.93
   ],
   "wear": 1.1,
-  "puncture": 1
+  "puncture": 1,
+  "rain": 1.05
  }
 }

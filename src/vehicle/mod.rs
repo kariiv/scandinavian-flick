@@ -14,7 +14,7 @@ pub mod wreck;
 
 use crate::data::{Car, TyreSet, SURFACES as MODEL};
 use crate::jsmath::*;
-use crate::stage::{Stage, SURFACES};
+use crate::stage::{pools::FILM, soil, Stage, SURFACES};
 use contact::box_cylinder;
 use damage::{Damage, Effects, FaultRng};
 use faults::Fault;
@@ -23,7 +23,7 @@ const G: f64 = 9.81;
 const AIR: f64 = 1.2;
 const RPM: f64 = 60.0 / (2.0 * std::f64::consts::PI);
 const SUBSTEPS: f64 = 480.0;
-const MAX_SOLIDS: usize = 24;
+const MAX_SOLIDS: usize = 64;
 /// Body points below this index can touch the ground with the car upright.
 const LOW: usize = 10;
 const BODY: usize = 22;
@@ -53,7 +53,7 @@ fn curve(c: &[[f64; 2]], rpm: f64) -> f64 {
     c[c.len() - 1][1]
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     pub abs: f64,
     pub tc: f64,
@@ -163,6 +163,10 @@ pub struct Wheel {
     pub slip_angle: f64,
     pub slide: f64,
     pub surf: u8,
+    /// What else is in the ground there.
+    pub mix: soil::Mix,
+    /// Metres of water it runs through, in rain.
+    pub pool: f64,
     pub pos: [f64; 3],
     pub normal: [f64; 3],
     pub punctured: bool,
@@ -171,6 +175,15 @@ pub struct Wheel {
     pub wear: f64,
     pub bent: f64,
     pub lost: bool,
+}
+
+/// What is left of a tyre's grip as it rides up on the water at speed. Stones reach through it.
+fn afloat(pool: f64, speed: f64, surf: usize) -> f64 {
+    if pool <= FILM {
+        return 1.0;
+    }
+    let most = if surf == 6 { 0.62 } else { 0.42 };
+    1.0 - most * smooth(FILM, 0.022, pool) * smooth(13.0, 32.0, speed)
 }
 
 /// Rotation matrix whose columns are the car's left, up and forward axes.
@@ -275,6 +288,8 @@ pub struct Vehicle {
     pub effects: Effects,
     /// What the road has left on the car: dust, mud, snow.
     pub dirt: [f64; 3],
+    /// The road is wet.
+    pub rain: bool,
     fault_rng: FaultRng,
     /// `None` only while it is at work.
     dmg: Option<Box<Damage>>,
@@ -376,6 +391,10 @@ pub struct Vehicle {
     diff_k: f64,
     bias: f64,
     s_mu: [f64; 8],
+    /// What the wheels stand on, where the ground is mixed.
+    mix_w: [soil::Mix; 4],
+    pool_w: [f64; 4],
+    feel: [Option<soil::Feel>; 4],
     s_drag: [f64; 8],
     s_pl: [f64; 8],
     vf: f64,
@@ -450,6 +469,7 @@ impl Vehicle {
             vel: [0.0; 3],
             angvel: [0.0; 3],
             dirt: [0.0; 3],
+            rain: false,
             accel: [0.0; 3],
             speed: 0.0,
             forward_speed: 0.0,
@@ -578,6 +598,9 @@ impl Vehicle {
             diff_k: 1.0,
             bias: car.brakes.bias,
             s_mu: [0.0; 8],
+            mix_w: Default::default(),
+            pool_w: [0.0; 4],
+            feel: [None; 4],
             s_drag: [0.0; 8],
             s_pl: [0.0; 8],
             vf: 0.0,
@@ -604,6 +627,7 @@ impl Vehicle {
 
     pub fn set_tyre(&mut self, t: &TyreSet) {
         self.tyre_grip = t.grip;
+        self.rain = t.wet;
         self.wear_rate = t.wear;
         self.puncture_rate = t.puncture;
         self.wear = [0.0; 4];
@@ -702,6 +726,9 @@ impl Vehicle {
         self.accel = [0.0; 3];
         self.with_damage(|d, v| d.moved(v));
         self.surf_w = [0; 4];
+        self.mix_w = Default::default();
+        self.pool_w = [0.0; 4];
+        self.feel = [None; 4];
         self.mu = [0.0; 4];
         // Let it settle on its springs.
         let hold = self.hold;
@@ -775,8 +802,10 @@ impl Vehicle {
     /// Dust and snow settle over kilometres, mud at once; water washes them off.
     fn soil(&mut self, t: f64) {
         let way = self.speed * t;
-        let (mut dust, mut snow, mut water, mut slide) = (0.0, 0.0, 0.0, 0.0);
+        let (mut dust, mut snow, mut water, mut mire, mut slide) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        let near = |x: &mut f64, to: f64, k: f64| *x += (to - *x) * (1.0 - (-k).exp());
         for w in self.wheels.iter().filter(|w| w.contact) {
+            water += if w.pool > FILM { 0.12 } else { 0.0 };
             match w.surf {
                 7 => water += 0.25,
                 3 => snow += 0.25,
@@ -784,17 +813,28 @@ impl Vehicle {
                 5 => snow += 0.5,
                 2 => dust += 0.0875,
                 6 => {}
-                _ => dust += 0.25,
+                _ => dust += 0.25 * (1.0 - (w.mix[soil::MUD] + w.mix[soil::CLAY]) as f64),
             }
+            // As water does, but what splashes up stays.
+            mire += 0.25 * (w.mix[soil::MUD] + 0.4 * w.mix[soil::CLAY]) as f64;
             slide += w.slide;
         }
+        if self.rain {
+            // Dust turns to mud, and the rain takes some of it away again.
+            mire += dust * 0.12;
+            dust = 0.0;
+            near(&mut self.dirt[0], 0.0, way / 1500.0 + t / 40.0);
+            near(&mut self.dirt[1], 0.12, t / 90.0);
+        }
         let more = way * (1.0 + slide.min(40.0) * 0.035);
-        let near = |x: &mut f64, to: f64, k: f64| *x += (to - *x) * (1.0 - (-k).exp());
         let [d, m, s] = &mut self.dirt;
         near(d, 0.93, more * dust / 2600.0);
         if snow > 0.0 {
             near(s, 0.92, more * snow / 2300.0);
             near(d, 0.0, way / 9000.0);
+        }
+        if mire > 0.0 && self.speed > 3.0 {
+            near(m, 0.9, way * mire / 160.0);
         }
         if water > 0.0 && self.speed > 3.0 {
             near(m, 0.62, way * water / 26.0);
@@ -1073,7 +1113,7 @@ impl Vehicle {
                 self.k_steer = s + clamp(c - s, -lim * t, lim * t);
             }
             let sf = self.surf_w[0] as usize;
-            let mu = self.s_mu[sf];
+            let mu = self.feel[0].map_or(self.s_mu[sf], |f| f.mu);
             let most = car.wheelbase * mu * G * 1.15 / f64::max(o * o, 1.0)
                 + atan(MODEL.model[sf].py) * if analog { 1.1 } else { 0.95 };
             let reach = j + (j.min(most) - j) * clamp01(0.35 + 0.65 * help);
@@ -1316,7 +1356,7 @@ impl Vehicle {
         for i in 0..4 {
             let mut b = foot * if i < 2 { self.bias } else { 1.0 - self.bias } * 0.5;
             if abs > 0.0 && b > 0.0 && q > 2.5 && !self.hold {
-                let px = MODEL.model[self.surf_w[i] as usize].px;
+                let px = self.feel[i].map_or(MODEL.model[self.surf_w[i] as usize].px, |f| f.model.px);
                 let r = self.rho_y[i];
                 let side = f64::max(0.12, 1.0 - r * r * 0.85).sqrt();
                 let most = self.mu_n[i] * radius * 0.96 * side + 25.0;
@@ -1550,11 +1590,18 @@ impl Vehicle {
                 }
             }
             self.nn[u] = load;
+            let pool = if self.rain && load > 0.0 { stage.pool(g.s, g.d) } else { 0.0 };
+            self.pool_w[u] = pool;
             let q = &mut self.ty[u];
             q.r = r;
             if load > 0.0 {
                 self.surf_w[u] = surf as u8;
-                let lt = &MODEL.model[surf];
+                let (mut lt, mut s_mu, mut s_pl, mut s_drag) = (&MODEL.model[surf], self.s_mu[surf], self.s_pl[surf], self.s_drag[surf]);
+                self.mix_w[u] = g.mix;
+                self.feel[u] = (!soil::pure(&g.mix)).then(|| soil::feel(&g.mix, surf, &self.tyre_grip, s_mu, s_drag, s_pl));
+                if let Some(f) = &self.feel[u] {
+                    (lt, s_mu, s_pl, s_drag) = (&f.model, f.mu, f.plough, f.drag);
+                }
                 let arm = if gap > 0.12 { gap } else { 0.12 };
                 let to = [-nm[0] * arm, -nm[1] * arm, -nm[2] * arm];
                 q.c = [r[0] + to[0], r[1] + to[1], r[2] + to[2]];
@@ -1574,10 +1621,11 @@ impl Vehicle {
                 let side = dot(&ve, &s);
                 q.tvx = along;
                 q.tvy = side;
-                let grip = self.s_mu[surf]
+                let grip = s_mu
                     * if u < 2 { c.grip_f } else { c.grip_r }
                     * if self.punct[u] { 0.82 * self.effects.mu[u] } else { 1.0 }
-                    * (1.0 - 0.1 * self.wear[u]);
+                    * (1.0 - 0.1 * self.wear[u])
+                    * afloat(pool, along.abs(), surf);
                 let roll = along.abs();
                 let total = roll + side.abs();
                 let mut m = self.mu[u];
@@ -1610,8 +1658,8 @@ impl Vehicle {
                 q.secy = w1 * ((1.0 - sl) / (x * lt.ly * lt.py) + sl / (y1 * lt.ly));
                 self.rho_y[u] = f64::min(1.0, ql.abs() / x.max(1.0));
                 q.cl = if total < 3.0 { load * 0.9 * (1.0 - total / 3.0) } else { 0.0 };
-                q.ply = self.s_pl[surf] * load / (side.abs() + 3.5);
-                q.drag = self.s_drag[surf];
+                q.ply = s_pl * load / (side.abs() + 3.5);
+                q.drag = s_drag;
                 let s1 = q.secx * bi;
                 let i1 = j + t * t * radius * radius * s1 + t * radius * radius * q.cl;
                 self.ie[u] = 1.0 / i1;
@@ -1710,13 +1758,14 @@ impl Vehicle {
         }
         self.drivetrain(t);
 
+        let width = self.car.wheel.width;
         let mut spun = 0.0;
         for u in 0..4 {
             let load = self.nn[u];
             let q = &mut self.ty[u];
             let mut along_up = 0.0;
             if load > 0.0 {
-                let s = &MODEL.model[self.surf_w[u] as usize];
+                let s = self.feel[u].as_ref().map_or(&MODEL.model[self.surf_w[u] as usize], |f| &f.model);
                 let (a, b) = (q.tvx, q.tvy);
                 let ve = self.om[u] * radius;
                 let mut dx = q.dx * (self.ux[u] + t * (ve - a));
@@ -1743,6 +1792,13 @@ impl Vehicle {
                 e2 -= q.ply * b;
                 if v > 0.02 {
                     let x = q.drag * load * (0.7 + 0.05 * v) / (v + 0.6);
+                    e1 -= x * a;
+                    e2 -= x * b;
+                }
+                if self.pool_w[u] > FILM {
+                    // The water it has to push aside: one wheel in a puddle pulls the car that way.
+                    let x = 0.5 * 1000.0 * width * (self.pool_w[u] - FILM) * v * v * 0.8;
+                    let x = x.min(0.9 * load) / v.max(1.0);
                     e1 -= x * a;
                     e2 -= x * b;
                 }
@@ -2194,6 +2250,8 @@ impl Vehicle {
             n.slip_angle = self.alp[i];
             n.slide = self.sld[i];
             n.surf = self.surf_w[i];
+            n.mix = self.mix_w[i];
+            n.pool = self.pool_w[i];
             n.camber = if self.wx[i] > 0.0 { 1.0 } else { -1.0 } * (-0.02 - self.comp[i] * 0.22 - self.camb[i]);
             n.normal = self.gn[i];
             if load > 0.0 {

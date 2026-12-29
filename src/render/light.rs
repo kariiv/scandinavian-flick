@@ -24,6 +24,7 @@ pub struct Condition {
     pub night: bool,
     /// It snows, where there is snow.
     pub falling: bool,
+    pub rain: bool,
     pub look: Look,
     disc: [f32; 3],
     haze: f32,
@@ -90,11 +91,23 @@ fn weather(id: &str) -> Weather {
             look: Look { slope: 2.75, toe: 1.6, shoulder: 1.6, sat: 1.18, lo: [0.0, 0.004, 0.008], hi: [0.004, 0.003, -0.003] },
         },
         "clear" => clear,
+        "cloudy" => Weather {
+            el: 24.0, sun: [1.0, 0.95, 0.88], intensity: 0.9, power: 24.0, dust: 1.8, overcast: 0.96, exposure: 0.92,
+            fog: [0.0012, 0.02, 40.0, 3e-4], tint: [0.97, 1.0, 1.04], glow: [0.3, 0.29, 0.27], amb: 0.55,
+            wind: 0.5, mist: 0.05, beams: 0.0, key: 0.17, follow: [0.31, 0.31], haze: 0.45,
+            look: Look { slope: 2.85, toe: 1.55, shoulder: 1.6, sat: 1.2, lo: [-0.002, 0.001, 0.008], hi: [0.002, 0.002, -0.002] },
+        },
+        "rain" => Weather {
+            el: 24.0, sun: [0.95, 0.97, 1.0], intensity: 0.5, power: 24.0, dust: 2.4, overcast: 0.98, exposure: 0.86,
+            fog: [0.0032, 0.022, 20.0, 7e-4], tint: [0.95, 1.0, 1.07], glow: [0.16, 0.17, 0.18], amb: 0.55,
+            wind: 0.75, mist: 0.2, beams: 0.0, key: 0.145, follow: [0.31, 0.31], haze: 0.75,
+            look: Look { slope: 2.8, toe: 1.55, shoulder: 1.6, sat: 1.1, lo: [-0.003, 0.001, 0.01], hi: [-0.002, 0.002, 0.002] },
+        },
         "night" => Weather {
             intensity: 1.6, overcast: 0.9, fog: [0.0016, 0.012, 90.0, 0.0011], tint: [0.9, 1.0, 1.15], glow: [0.12, 0.1, 0.08],
             wind: 0.42, mist: 0.25, beams: 0.0, haze: 0.5, ..clear
         },
-        _ => panic!("no such weather: {id} (evening, mist, clear, night)"),
+        _ => panic!("no such weather: {id} (evening, mist, clear, cloudy, rain, night)"),
     }
 }
 
@@ -162,7 +175,7 @@ pub fn condition(d: &Daylight) -> Condition {
     let disc = if !by_sun {
         Vec3::new(1.4, 1.6, 2.0) * dark
     } else if w.overcast > 0.5 {
-        Vec3::new(60.0, 52.0, 42.0) * (sun / anchor) * if d.weather == "night" { 0.0 } else { 1.0 }
+        Vec3::new(60.0, 52.0, 42.0) * (sun / anchor) * if d.weather == "mist" { 1.0 } else { 0.0 }
     } else {
         light * 420.0 / w.intensity
     };
@@ -183,6 +196,7 @@ pub fn condition(d: &Daylight) -> Condition {
         key: w.key * level.powf(w.follow[1]).clamp(0.14, 1.4),
         night: d.sun.dark(),
         falling: d.weather == "night",
+        rain: d.weather == "rain",
         look,
         disc: disc.to_array(),
         haze: w.haze + (w.haze.max(0.5) - w.haze) * dark,

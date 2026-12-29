@@ -2,7 +2,7 @@
 //! speeds for the whole stage, then steers and slides the car along it.
 use crate::data::{Car, TyreSet, SURFACES as MODEL};
 use crate::jsmath::*;
-use crate::stage::{Stage, SURFACES};
+use crate::stage::{pools::FILM, soil, Ground, Stage, SURFACES};
 use crate::vehicle::{Input, Vehicle};
 
 const G: f64 = 9.81;
@@ -160,6 +160,7 @@ impl Driver {
         let e = self.m;
         let car = self.car;
         let r = self.skill;
+        let wet = tyre.is_some_and(|t| t.wet);
         let grip = |z: usize| {
             SURFACES[z].mu * tyre.map_or(1.0, |t| t.grip[z]) * match z {
                 6 => 0.87,
@@ -173,7 +174,9 @@ impl Driver {
                 t.ground(self.x[z] as f64 + rx[z] as f64 * a, self.z[z] as f64 + rz[z] as f64 * a)
             };
             let (a, b) = (side(-0.75), side(0.75));
-            let (p, q) = (grip(a.surf as usize), grip(b.surf as usize));
+            // Puddles count for the computer as they do for its tyres.
+            let water = |g: &Ground| if wet { 1.0 - 0.38 * smooth(FILM, 0.022, t.pool(g.s, g.d)) } else { 1.0 };
+            let [p, q] = [&a, &b].map(|g| soil::grip(&g.mix, grip(g.surf as usize), tyre) * water(g));
             h[z] = ((a.h + b.h) / 2.0) as f32;
             c[z] = (0.5 * ((p + q) / 2.0) + 0.5 * f64::min(9.0, p).min(q)) as f32;
             f[z] = ((a.h - b.h) / 1.5) as f32;

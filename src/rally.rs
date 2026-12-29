@@ -134,7 +134,7 @@ pub fn suggested(course: &str, light: &str) -> &'static str {
     match (kind(course), light) {
         (Kind::Snow, _) => "snowStud",
         (Kind::Tarmac, _) => "tarSoft",
-        (_, "mist") => "gravelSoft",
+        (_, "mist" | "rain") => "gravelSoft",
         _ => "gravelMedium",
     }
 }
@@ -228,9 +228,9 @@ pub struct Stop {
     pub length: f64,
 }
 impl Stop {
-    /// Weather and hour in a few words.
-    pub fn sky(&self) -> String {
-        crate::sun::name(&self.leg.course, &self.leg.light, self.leg.clock)
+    /// The weather in a word.
+    pub fn sky(&self) -> &'static str {
+        crate::sun::weather(&self.leg.light)
     }
     pub fn kind(&self) -> Kind {
         kind(&self.leg.course)
@@ -245,6 +245,10 @@ impl Stop {
 }
 fn road(l: &Leg) -> String {
     format!("{}-{}", l.course, if l.reverse { "rev" } else { "fwd" })
+}
+/// The computer's times on the road of a leg, dry or wet, by car and tyre.
+pub fn times(l: &Leg) -> &'static HashMap<String, HashMap<String, [f64; 4]>> {
+    &TIMES[&format!("{}{}", road(l), if l.light == "rain" { "-rain" } else { "" })]
 }
 /// Metres from start to finish.
 fn length(l: &Leg) -> f64 {
@@ -471,7 +475,8 @@ impl Rally {
         } else {
             hash(&[&format!("{}-{}", road(leg), leg.light)]) % 97 + 100
         };
-        let times = |car: &str| TIMES[&road(leg)][car][suggested(&leg.course, &leg.light)];
+        let table = times(leg);
+        let times = |car: &str| table[car][suggested(&leg.course, &leg.light)];
         let own = times(&self.car);
         let x: Vec<f64> = [0.0].into_iter().chain(own[1..].iter().map(|s| s / own[0])).chain([1.0]).collect();
         let out = self.out(self.index);

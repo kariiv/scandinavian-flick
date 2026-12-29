@@ -361,7 +361,7 @@ impl Parts {
             j: [0.0; 6],
             near: [Post::default(); NEAR],
             nn: 0,
-            ground: crate::stage::Ground { h: 0.0, nx: 0.0, ny: 1.0, nz: 0.0, surf: 0, s: 0.0, d: 0.0 },
+            ground: crate::stage::Ground { h: 0.0, nx: 0.0, ny: 1.0, nz: 0.0, surf: 0, s: 0.0, d: 0.0, mix: Default::default() },
             cage,
             top: vec![0.0; ROWS * COLS],
             wide: vec![0.0; ROWS * 2],

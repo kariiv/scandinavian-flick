@@ -1,9 +1,12 @@
 //! A replay must be the same drive again, also after jumping about in it.
 use flick::ai::Driver;
+use flick::clip::{Clip, Start};
+use flick::livery::Look;
+use flick::store::Plan;
 use flick::data::{car, TYRES};
 use flick::stage::{Course, Stage};
 use flick::tape::{Player, Tape, Track, STEP};
-use flick::vehicle::{Input, Vehicle};
+use flick::vehicle::{Input, Settings, Vehicle};
 use std::time::Instant;
 
 /// All that can be seen of a car, to the last bit.
@@ -24,15 +27,15 @@ fn print(v: &Vehicle) -> Vec<u64> {
 fn drive(course: Course, id: &str, tyre: &str) {
     let stage = Stage::build(course, false, true);
     let c = car(id);
-    let mut v = Vehicle::new(c, &stage, Default::default());
-    v.settings.damage = 1.0;
-    v.fit_skin(&[]);
-    v.set_tyre(&TYRES[tyre]);
+    let light = if course == Course::Snow { "clear" } else { "evening" };
+    let plan = Plan { stage: if course == Course::Snow { "snow" } else { "forest" }.into(), light: light.into(), car: id.into(), tyre: tyre.into(), ..Plan::default() };
+    let settings = Settings { damage: 1.0, ..Settings::default() };
+    let start = Start { plan, settings, s: 60.0, wreck: None, fixed: vec![], tune: Default::default() };
+    let mut v = start.car(&stage);
     let mut ai = Driver::new(&stage, c, 0.9, Some(&TYRES[tyre]));
-    v.reset(&stage, 60.0, 0.0);
     v.hold = true;
     let (mut tape, mut s) = (Tape::default(), 60.0);
-    tape.go = Some(0);
+    (tape.go, tape.start) = (Some(0), Some(start));
     let (mut seen, mut track) = (vec![], Track::default());
     let mut noise = 1u32;
     const N: usize = 120 * 75;
@@ -104,6 +107,29 @@ fn drive(course: Course, id: &str, tyre: &str) {
     p.back(&tape, &stage, N);
     assert_eq!(fallen, stage.solids.iter().filter(|s| s.down.get()).count());
     println!("{id}: {fallen} down, {} hits, copy {copying:.2} ms, played in {whole:.2} s, a jump takes at most {:.0} ms", tape.hits.len(), worst * 1e3);
+
+    // From a file it is the same drive again, to the last bit.
+    let clip = Clip::of(&tape, &Look { car: id.into(), livery: String::new(), number: 27 }).unwrap();
+    let bytes = clip.bytes();
+    let at = Instant::now();
+    let (again, off) = Clip::read(&bytes).unwrap().drive(&stage, |_, _, _| {});
+    println!("{id}: a file of {} kB, opened in {:.2} s", bytes.len() / 1000, at.elapsed().as_secs_f64());
+    assert_eq!((off, again.len()), (None, N));
+    let mut q = Player::new(&again, &stage).unwrap();
+    for k in [14usize, 3, 10] {
+        q.back(&again, &stage, (k + 1) * 600);
+        q.v.dress(1.0);
+        assert!(print(&q.v) == seen[k], "{id}: another drive from the file after {} s", (k + 1) * 5);
+    }
+    // Damaged files are refused.
+    for n in [0, 7, 11, 500, bytes.len() / 2, bytes.len() - 1] {
+        assert!(Clip::read(&bytes[..n]).is_none(), "{n}");
+    }
+    let dir = std::env::temp_dir().join(format!("flick-clip-{id}-{}", std::process::id()));
+    let path = clip.save(&dir).unwrap();
+    let list = Clip::list(&dir, 9);
+    assert_eq!((list.len(), &list[0].0, list[0].1.look()), (1, &path, clip.look()));
+    std::fs::remove_dir_all(&dir).unwrap();
 
     // The ghost is close to where the car was, and survives being kept.
     let kept = Track::read(&track.bytes()).unwrap();

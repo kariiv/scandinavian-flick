@@ -28,7 +28,7 @@ fn shared(p: &Plan, r: &Rules, gap: u16) -> Vec<Row> {
         v("country", "Country", &p.place().country, &p.place().about),
         v("course", "Stage", &p.place().name, &p.place().about),
         v("way", "Direction", if p.reverse { "Reverse" } else { "Forwards" }, "The same road the other way round."),
-        v("light", "Conditions", &crate::sun::name(&p.stage, &p.light, p.hour()), &super::front::weather(p)),
+        v("light", "Conditions", crate::sun::weather(&p.light), &super::front::weather(p)),
         v("clock", "Start time", &super::rally::hour(p.hour()), &crate::sun::about(&p.stage, p.hour())),
         v("car", "Car", &car(&p.car).name, "Everybody drives the same car."),
         v("tyre", "Tyres", &TYRES[&p.tyre].name, &TYRES[&p.tyre].about),
@@ -358,7 +358,7 @@ impl Menu {
         ui.fill([0.0, 0.0, w, h], 0.0, PAPER);
         ui.fill([w, 0.0, 5.0, h], 0.0, INK);
         let p = &s.room.offer.plan;
-        let facts = [vec![(p.place().name.clone(), true)], vec![(crate::sun::name(&p.stage, &p.light, p.hour()), false)]];
+        let facts = [vec![(p.place().name.clone(), true)], vec![(format!("{}, {}", crate::sun::weather(&p.light), super::rally::hour(p.hour())), false)]];
         let mut y = head(ui, 0.0, w, "Times", &facts);
         let small = style(21.0, 500.0);
         let cols = [560.0, 710.0, 860.0, 1010.0, 1132.0];

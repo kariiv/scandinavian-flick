@@ -7,7 +7,7 @@ struct Mat { color: vec4f, p: vec4f, q: vec4f } // as in scene.wgsl; kind 6 is p
 @group(1) @binding(2) var<uniform> M: Mat; // q.w of paint: how far it has turned into the next
 @group(1) @binding(3) var tNext: texture_2d<f32>;
 
-struct Car { a: vec4f, crack: array<vec4f, 3>, soil: vec4f, dirt: vec4f, size: vec4f, wipe: array<vec4f, 2>, sweep: vec4f, shell: vec4f, lamp: array<vec4f, 9>, head: vec4f, seat: vec4f, axle: vec4f, joint: array<vec4f, 24> } // a: bent, snow, wheel radius, height of the screen
+struct Car { a: vec4f, crack: array<vec4f, 3>, soil: vec4f, dirt: vec4f, size: vec4f, wipe: array<vec4f, 2>, sweep: vec4f, shell: vec4f, lamp: array<vec4f, 9>, head: vec4f, seat: vec4f, axle: vec4f, joint: array<vec4f, 24>, rest: array<vec4f, 2>, glass: vec4f } // a: bent, snow, wheel radius, height of the screen
 struct Node { off: vec4f, turn: vec4f, wear: vec4f }         // wear: strain, scrape, torn off, earth
 struct Part { off: vec4f, turn: vec4f, look: vec4f }         // off.w: seen, over 1 crazed; look.x: plastic
 @group(2) @binding(0) var<uniform> C: Car;
@@ -55,9 +55,20 @@ fn turn(q: vec4f, v: vec3f) -> vec3f { let t = 2. * cross(q.xyz, v); return v + 
 const ARM_L = 2u; const ARM_R = 3u; const HEAD = 4u;
 fn around(p: vec3f, a: f32) -> vec3f { let k = C.axle.xyz; let c = cos(a); let s = sin(a); return p * c + cross(k, p) * s + k * dot(k, p) * (1. - c); }
 
+const SWEEP = 1.25; // seconds for both ways
+fn swept(k: u32) -> f32 { let l = select(C.sweep.zw, C.sweep.xy, k == 0u); return l.x + (l.y - l.x) * (.5 - .5 * cos(F.cam.w / SWEEP * 6.28319)); }
+fn sheet(s: vec2f) -> f32 { let x = s.x * s.x; return C.glass.x + C.glass.y * x + C.glass.z * s.y + C.glass.w * s.y * s.y + C.rest[0].w * x * s.y; }
+fn spin(v: vec2f, a: f32) -> vec2f { let c = cos(a); let s = sin(a); return vec2f(v.x * c + v.y * s, v.y * c - v.x * s); } // from upright towards x
+fn wiping(p: vec3f, j: u32) -> vec3f { // a wiper goes over the glass in the rain, as high above it as the model has it
+  let k = j / 2u; if (F.fogs.w <= .9 || C.wipe[k].w <= 0.) { return p; } let q = C.rest[k]; let at = C.wipe[k].xy; let a = vec2f(p.x, (p.y - C.size.y) / C.a.w); var s = a;
+  if (j % 2u == 1u) { let c = at + vec2f(sin(q.x), cos(q.x)) * q.y; s = c + spin(s - c, q.z); }
+  s = at + spin(s - at, swept(k) - q.x); return vec3f(s.x, C.size.y + s.y * C.a.w, sheet(s) + p.z - sheet(a));
+}
+
 fn stand(i: In) -> Out {
   var o: Out; var p = i.pos; var n = i.nrm; let j = i.kind.w;
-  if (j != 0u && C.seat.x > .5) { // the driver at work
+  if (j >= 20u) { p = wiping(p, j - 20u); }
+  else if (j != 0u && C.seat.x > .5) { // the driver at work
     let at = C.joint[j * 2u]; let b = C.joint[j * 2u + 1u];
     if (j == HEAD) { p = vec3f(0., -1e4, 0.); }
     else if (j == ARM_L || j == ARM_R) { let a = C.axle.w * smoothstep(at.w, .8, dot(p - at.xyz, b.xyz) / max(dot(b.xyz, b.xyz), 1e-4)); let c = C.joint[2].xyz; p = c + around(p - c, a); n = around(n, a); }
@@ -227,6 +238,11 @@ fn thicker(a: f32, n: vec3f, v: vec3f) -> f32 { return 1. - pow(1. - min(a, .985
   return vec4f(fog(c, i.wp), 1.);
 }
 
+fn beads(p: vec2f, age: f32) -> vec3f { // drops on the glass: how much, place in the drop
+  let i = floor(p); let h = fract(sin(vec4f(dot(i, vec2f(127.1, 311.7)), dot(i, vec2f(269.5, 183.3)), dot(i, vec2f(419.2, 371.9)), dot(i, vec2f(83.7, 157.1)))) * 43758.5453);
+  let n = floor(F.cam.w / (2. + 4. * h.x) + h.y); let g = fract(h * (n * .618 + 1.)); if (g.w > min(age * .4, .5)) { return vec3f(0.); }
+  let r = .12 + .24 * g.z * g.z; let d = (p - i - .5 - (g.xy - .5) * (1. - 2. * r)) / (r * vec2f(1., 1.15)); return vec3f(smoothstep(1., .8, length(d)), d);
+}
 fn craze(p: vec2f) -> f32 { // distance to the nearest edge between crumbs
   let i = floor(p); let f = p - i; var a = 9.; var b = 9.;
   for (var y = -1; y < 2; y++) { for (var x = -1; x < 2; x++) {
@@ -289,7 +305,26 @@ fn crackAt(d: vec2f, R: f32, px: f32) -> vec2f { // lines, haze: straight runs w
       let w3 = abs(no); let q = grimed(Plane(flatten(w3, i.rest), flatten(w3, ra), flatten(w3, rb)), exposed(i.rest, no) * .62); grime = thicker(q.a * select(1., .6, i.kind.x == POD), n, v); gc = q.c;
     }
   }
+  var bead = vec3f(0.); var wiped = 9.;
+  if (F.fogs.w > .9 && !lamp && i.wear.w <= 1.) { // rain, and the wipers that take it away
+    var s = i.rest.zy; var age = 9.;
+    if (i.kind.x == SCREEN) {
+      s = vec2f(i.rest.x, (i.rest.y - C.size.y) / R.y); let T = SWEEP; let t = F.cam.w / T;
+      for (var k = 0; k < 2; k++) {
+        let w = C.wipe[k]; if (w.w < 0.) { continue; } let d = s - w.xy; let r = length(d); let an = atan2(d.x, d.y); let lim = select(C.sweep.zw, C.sweep.xy, k == 0);
+        if (r > w.w || r < w.z || an < lim.x || an > lim.y) { continue; }
+        let x = (an - lim.x) / (lim.y - lim.x); let at = acos(clamp(1. - 2. * x, -1., 1.)) / 6.28319; age = min(age, min(fract(t - at), fract(t + at)) * T);
+      }
+    }
+    wiped = age; let far = smoothstep(.0035, .0012, fw); let b0 = beads(s * 46., age); let b1 = beads(s * 91. + 7., age); bead = select(b1, b0, b0.x > .01); bead.x *= mix(.25, 1., far);
+  }
+  var film = 0.;
+  if (C.size.w > .02 && i.kind.x == SCREEN && F.fogs.w > .9) { // a puddle over the windscreen: it runs up in streaks, and the wipers cut through
+    let s = vec2f(i.rest.x, i.rest.y - C.size.y); let n = textureSampleLevel(tWear, sRep, vec2f(s.x * 1.7, s.y * .35 - F.cam.w * .9), 0.).r * .6 + textureSampleLevel(tWear, sRep, vec2f(s.x * 5.3, s.y * .9 - F.cam.w * 1.7), 0.).g * .4;
+    film = smoothstep(1.02 - C.size.w * .85, 1.25 - C.size.w * .8, n + .35 * C.size.w) * min(1., C.size.w * 1.4) * mix(.35, 1., smoothstep(0., .35, wiped));
+  }
   if (gone) { discard; }
+  if (film > 0.) { haze = max(haze, film * .75); }
   let seat = select(C.size.z, 0., lamp); tint *= 1. - .84 * seat; // seen from inside the glass is nearly clear, from outside it is dark and mirrors the trees
   let open = ambientOpen(i.wp, cover); let sun = F.sunc.rgb * sh * sat(dot(n, F.sun.xyz));
   var c = M.color.rgb * irradiance(n) * tint + envSpec(reflect(-v, n), .04) * f * (1. - .9 * seat) * open + sun * ggx(n, v, F.sun.xyz, .08) * .04;
@@ -297,6 +332,11 @@ fn crackAt(d: vec2f, R: f32, px: f32) -> vec2f { // lines, haze: straight runs w
   // the sun shines through the dirt: it glows when you look towards the light
   let glow = gc * (irradiance(n) * open + sun / PI + F.sunc.rgb * sh * (.10 + .9 * pow(max(dot(-v, F.sun.xyz), 0.), 9.)) * .32);
   let k = clamp(crack * .75 + haze * mix(.55, .4, seat), 0., .9); let all = 1. - (1. - a) * (1. - grime) * (1. - k); c = (c * a * (1. - grime) * (1. - k) + glow * grime * (1. - k) + white * 2. * k) / max(all, 1e-3);
+  if (bead.x > .005) { // a drop shows the world upside down: the sky below, the ground above
+    let low = -bead.z; let look = mix(irradiance(vec3f(0., -1., 0.)) * .5, irradiance(vec3f(0., 1., 0.)) * 1.15, smoothstep(-.5, .9, low)); let edge = dot(bead.yz, bead.yz);
+    let q = bead.x * (.22 + .5 * edge); let cc = look * q; let sum = 1. - (1. - all) * (1. - q);
+    c = (c * all * (1. - q) + cc) / max(sum, 1e-3); return vec4f(fog(c, i.wp), sum);
+  }
   if (i.kind.x == POD) { c += shining(i, POD) / max(all, 1e-3); }
   return vec4f(fog(c, i.wp), all);
 }

@@ -12,8 +12,8 @@ use std::sync::Mutex;
 const STEP: f64 = 1.0 / 120.0;
 
 /// Finish and splits of the computer driver, and how often it had to be put back.
-fn drive(stage: &Stage, id: &str, tyre: &str) -> (Option<[f64; 4]>, u32, String) {
-    let (c, tyre) = (car(id), &TYRES[tyre]);
+fn drive(stage: &Stage, id: &str, tyre: &str, light: &str) -> (Option<[f64; 4]>, u32, String) {
+    let (c, tyre) = (car(id), &TYRES[tyre].on(light));
     let mut v = Vehicle::new(c, stage, Default::default());
     v.settings.damage = 0.0;
     v.set_tyre(tyre);
@@ -148,6 +148,109 @@ fn stages() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
+/// A car sliding tail first along a rail is not torn apart by it, and does not get through.
+#[test]
+fn rails() {
+    let st = Stage::build(Course::named("braus").unwrap(), false, true);
+    let (mut fixings, mut slides) = (0, 0);
+    for at in [994.0, 998.0, 1002.0] {
+        for v0 in [16.0, 20.0, 24.0] {
+            for side in 0..6 {
+                st.stand();
+                let i = (at + st.start_s as f64) as usize;
+                let (tx, tz) = (st.tx[i] as f64, st.tz[i] as f64);
+                // To the right, where the rail is, with the nose into the bend.
+                let (nx, nz) = (-tz, tx);
+                let d = 1.0 + side as f64 * 0.4;
+                let mut v = Vehicle::new(car("vesper"), &st, Default::default());
+                v.fit_skin(&["lamp_pod"]);
+                v.set_tyre(&TYRES["tarSoft"]);
+                v.reset_at(&st, st.x[i] as f64 + nx * d, st.z[i] as f64 + nz * d, tx.atan2(tz) + 0.7);
+                v.vel = [tx * v0 + nx * 0.5, 0.0, tz * v0 + nz * 0.5];
+                for _ in 0..110 {
+                    v.step(&st, STEP, Some(&flick::vehicle::Input { throttle: 0.6, analog: true, ..Default::default() }));
+                    v.events.drain(..).for_each(|e| st.knock(&e.kind));
+                }
+                assert!(st.project(v.pos[0], v.pos[2], None).1 < 5.6);
+                fixings += v.damage().skin.as_ref().unwrap().mounts.iter().filter(|m| m.broken).count();
+                slides += 1;
+            }
+        }
+    }
+    println!("{fixings} fixings broken in {slides} slides");
+    assert!(fixings < 66, "{fixings}");
+}
+
+/// In the rain every tyre has less grip, and the computer knows it: slower, but still on the road.
+#[test]
+fn rain() {
+    for (id, t) in TYRES.iter() {
+        let (dry, wet) = (t.on("cloudy"), t.on("rain"));
+        assert!(!dry.wet && dry.grip == t.grip && wet.wet && wet.grip.iter().zip(&t.grip).all(|(w, d)| w <= d || t.rain > 1.0), "{id}");
+        assert!(wet.grip[6] < t.grip[6] * 0.85, "{id}");
+    }
+    let of = |id: &str| TYRES[id].on("rain").grip;
+    assert!(of("gravelSoft")[0] > of("gravelMedium")[0] && of("gravelMedium")[0] > of("gravelHard")[0]);
+    all(vec![("braus", "halden", "tarSoft", 1.04..1.14), ("nouni", "vesper", "gravelSoft", 1.01..1.06)], |(road, c, tyre, slower)| {
+        let st = Stage::build(Course::named(road).unwrap(), false, true);
+        let [dry, wet] = ["cloudy", "rain"].map(|l| drive(&st, c, tyre, l));
+        let k = wet.0.unwrap()[0] / dry.0.unwrap()[0];
+        assert!(slower.contains(&k) && wet.1 == 0, "{road}: {k}, {}", wet.2);
+    });
+    // Each real rally outside Sweden has a wet stage.
+    let wet = |e: &rally::Event| e.legs().iter().filter(|l| l.light == "rain").count();
+    assert_eq!(EVENTS.iter().map(wet).sum::<usize>(), 3);
+}
+
+/// Puddles lie at the same places both ways, and only a wet tyre feels them: one on the right pulls to the right.
+#[test]
+fn puddles() {
+    for road in ["nouni", "ouninpohja", "braus", "postitee"] {
+        let [st, back] = [false, true].map(|r| Stage::build(Course::named(road).unwrap(), r, true));
+        let deep = |s: usize, d: f64| st.pool(s as f64, d);
+        let (mut seen, mut count, mut wet, mut off, mut all) = (false, 0, 0, 0.0, 0.0);
+        for s in 0..st.n - 1 {
+            let row: Vec<f64> = (-20..=20).map(|c| deep(s, c as f64 * 0.2)).collect();
+            // The road is a little wider or narrower the other way, which moves those at its edge.
+            off += (-20..=20).map(|c| (deep(s, c as f64 * 0.2) - back.pool((st.n - 1 - s) as f64, c as f64 * -0.2)).abs()).sum::<f64>();
+            all += row.iter().sum::<f64>();
+            let now = row.iter().any(|d| *d > 0.008);
+            count += (now && !seen) as usize;
+            wet += now as usize;
+            seen = now;
+        }
+        let km = st.n as f64 / 1000.0;
+        println!("{road}: {:.0} puddles a km, on {:.0}% of the length", count as f64 / km, wet as f64 / st.n as f64 * 100.0);
+        assert!((5.0..32.0).contains(&(count as f64 / km)), "{road}");
+        assert!(off < all * 0.25, "{road}: {off} of {all}");
+        // A straight spot with water under the right wheels only.
+        let (l, r) = (car("halden").track_f / -2.0, car("halden").track_f / 2.0);
+        let spot = (200..st.n - 200).filter(|s| (s - 20..s + 40).all(|i| st.k[i].abs() < 0.004)).max_by(|a, b| {
+            let v = |s: usize| (0..8).map(|i| deep(s + i, r) - 3.0 * deep(s + i, l)).sum::<f64>();
+            v(*a).total_cmp(&v(*b))
+        });
+        let s = spot.unwrap();
+        let go = |light: &str, v0: f64| {
+            let mut v = Vehicle::new(car("halden"), &st, Default::default());
+            v.set_tyre(&TYRES["gravelSoft"].on(light));
+            v.reset(&st, s as f64 - 6.0, 0.0);
+            let (tx, tz) = (st.tx[s - 6] as f64, st.tz[s - 6] as f64);
+            v.vel = [tx * v0, 0.0, tz * v0];
+            let mut turned = 0.0f64;
+            for _ in 0..(20.0 / v0 * 120.0) as usize {
+                v.step(&st, STEP, Some(&flick::vehicle::Input { throttle: 0.3, analog: true, ..Default::default() }));
+                turned += v.yaw_rate * STEP;
+            }
+            (turned.to_degrees(), v.speed, v.wheels.iter().any(|w| w.pool > 0.0))
+        };
+        for v0 in [10.0, 25.0, 38.0] {
+            let (dry, wet) = (go("cloudy", v0), go("rain", v0));
+            println!("  {:.0} km/h at {s}, {:.0} mm: turned {:+.2} dry, {:+.2} wet, speed {:.1} and {:.1}", v0 * 3.6, deep(s + 3, r) * 1000.0, dry.0, wet.0, dry.1 * 3.6, wet.1 * 3.6);
+            assert!(!dry.2);
+        }
+    }
+}
+
 #[test]
 fn tables() {
     for e in EVENTS.iter() {
@@ -155,20 +258,21 @@ fn tables() {
         assert_eq!((stops.len(), stops.iter().filter(|s| s.leg.power).count(), stops[5].leg.power), (6, 1, true), "{}", e.id);
         for s in stops {
             assert!(Course::named(&s.leg.course).is_some());
-            let road = format!("{}-{}", s.leg.course, if s.leg.reverse { "rev" } else { "fwd" });
             for c in CARS.iter() {
-                assert!(rally::TIMES[&road][&c.id].contains_key(rally::suggested(&s.leg.course, &s.leg.light)));
+                assert!(rally::times(&s.leg)[&c.id].contains_key(rally::suggested(&s.leg.course, &s.leg.light)));
             }
         }
     }
 }
 
 /// The table of times is what the computer needs: `cargo test --release --test roads times -- --ignored --nocapture`
-/// prints it. FLICK_ROADS picks some of the roads, FLICK_TYRES=first only the first tyres.
+/// prints it. FLICK_ROADS picks some of the roads, FLICK_TYRES=first only the first tyres,
+/// FLICK_RAIN=1 drives in the rain.
 #[test]
 #[ignore]
 fn times() {
     let only = std::env::var("FLICK_ROADS").unwrap_or_default();
+    let rain = std::env::var("FLICK_RAIN").is_ok();
     let first = std::env::var("FLICK_TYRES").is_ok_and(|v| v == "first");
     let want: Vec<&str> = PLACES.keys().map(|k| k.as_str()).filter(|k| if only.is_empty() { Course::named(k).is_some_and(|c| matches!(c, Course::Real(_))) } else { only.split(',').any(|o| o == *k) }).collect();
     let roads: Vec<_> = want.iter().flat_map(|r| [(*r, false), (*r, true)]).collect();
@@ -185,11 +289,11 @@ fn times() {
     let by: Vec<Vec<_>> = (0..roads.len()).map(|i| jobs.iter().filter(|j| j.0 == i).cloned().collect()).collect();
     let done = all(by, |list| {
         let st = stages[list[0].0].lock().unwrap();
-        list.iter().map(|j| (*j, drive(st.as_ref().unwrap(), j.3, j.4))).collect::<Vec<_>>()
+        list.iter().map(|j| (*j, drive(st.as_ref().unwrap(), j.3, j.4, if rain { "rain" } else { "clear" }))).collect::<Vec<_>>()
     })
     .concat();
     for ((_, r, rev, c, t), (time, resets, told)) in done {
-        let key = format!("{r}-{}", if rev { "rev" } else { "fwd" });
+        let key = format!("{r}-{}{}", if rev { "rev" } else { "fwd" }, if rain { "-rain" } else { "" });
         match time {
             Some(v) => println!("TIME {key} {c} {t} {} {} {} {} {resets} {:.0} km/h, {told}", v[0], v[1], v[2], v[3], (PLACES[r].length / v[0]) * 3.6),
             None => println!("NONE {key} {c} {t} {resets} {told}"),

@@ -4,6 +4,7 @@ use super::glb::Model;
 use super::tex::{self, Img};
 use super::world::Inst;
 use crate::data::{car, structure};
+use crate::stage::pools::FILM;
 use crate::vehicle::skin::SkinData;
 use crate::vehicle::Vehicle;
 use bytemuck::{Pod, Zeroable};
@@ -209,7 +210,7 @@ struct Uniform {
     soil: [f32; 4],
     /// Dust, mud, snow from the road; half the wheelbase.
     dirt: [f32; 4],
-    /// Half the length; foot of the windscreen; seen from the seat.
+    /// Half the length; foot of the windscreen; seen from the seat; water splashed on the glass.
     size: [f32; 4],
     /// Wipers: pivot, shortest and longest reach; angles they sweep.
     wipe: [[f32; 4]; 2],
@@ -225,6 +226,9 @@ struct Uniform {
     axle: [f32; 4],
     /// Pivot and rotation of each of `JOINTS`, counted from 1; for an arm the shoulder, where it starts to follow, and the hand.
     joint: [[[f32; 4]; 2]; 12],
+    /// Wipers at rest: angle, length, turn of the blade; the glass they go over, the last of it in the first w.
+    rest: [[f32; 4]; 2],
+    glass: [f32; 4],
 }
 
 #[derive(Clone, Copy)]
@@ -267,6 +271,9 @@ pub struct Body {
     pods: Vec<Vec3>,
     /// How far the brake and reverse lamps are lit; a bulb takes a moment.
     glowing: [f32; 2],
+    /// Water thrown over the windscreen, and whether a front wheel is in a puddle.
+    splash: f32,
+    wipers: super::wiper::Wipers,
     pub glow: Vec<[[f32; 4]; 3]>,
     /// Tail lamps as lights: places and strengths, then their direction.
     pub rear: [[f32; 4]; 3],
@@ -297,6 +304,13 @@ pub const PALE: [f32; 3] = [0.45, 0.8, 1.0];
 
 pub const NODE_SIZE: usize = 48;
 
+/// Foot of the windscreen, and how high it goes for each metre along the glass.
+fn foot(car: &str) -> f32 {
+    if car == "tarn" { 0.9 } else { 0.93 }
+}
+fn height(car: &str) -> f32 {
+    if car == "halden" { 0.5 } else { 0.62 }
+}
 /// Whether the car carries its extra lamps.
 pub fn pod(car: &str, night: bool) -> bool {
     car != "vesper" || night
@@ -318,6 +332,7 @@ impl Body {
         let prims: BTreeMap<(usize, usize), (usize, usize)> =
             data.prims.iter().map(|p| ((p[0], p[1]), (p[2], p[3]))).collect();
         let at = |n: &str| m.find(n).map_or(Vec3::ZERO, |i| m.nodes[i].world.w_axis.truncate());
+        let (marks, wipers) = super::wiper::find(m, id, foot(id), height(id));
         // Pieces inside that move by themselves and are not part of the bodywork.
         let apart = |n: &str| {
             n.starts_with("needle_")
@@ -384,7 +399,10 @@ impl Body {
                 let joint = free.and_then(|f| JOINTS.iter().position(|j| *j == f)).map_or(0, |j| j as u8 + 1);
                 let e = merged.entry((spot, p.mat)).or_default();
                 let base = e.0.len() as u32;
+                let mut wipes = vec![0u8; if marks.contains_key(&(i, k)) { p.verts.len() } else { 0 }];
+                marks.get(&(i, k)).into_iter().flatten().for_each(|(v, w)| wipes[*v] = *w);
                 for (i, v) in p.verts.iter().enumerate() {
+                    let joint = wipes.get(i).copied().filter(|w| *w > 0).unwrap_or(joint);
                     let pos = to.transform_point3(v.pos.into());
                     let (node, weight, part) = match first {
                         Some(f) => binder.bind(data.own[f + i], pos),
@@ -523,10 +541,12 @@ impl Body {
             tails,
             pods: pods.iter().map(|n| n.world.w_axis.truncate()).collect(),
             glowing: [0.0; 2],
+            splash: 0.0,
             glow: vec![],
             rear: [[0.0; 4]; 3],
             ghosts,
             joints,
+            wipers,
             seat: None,
         }
     }
@@ -624,10 +644,7 @@ impl Body {
             self.seen.fill(u32::MAX);
         }
         self.bent = bent.is_some();
-        let high = match self.id.as_str() {
-            "halden" => 0.5,
-            _ => 0.62,
-        };
+        let high = height(&self.id);
         let soil: [f32; 3] = if snow { [0.83, 0.87, 0.93] } else { [0.43, 0.345, 0.25] };
         use crate::vehicle::faults::LAMP_HL;
         // Lamps are as bright in the picture at night as by day: strengths are over the exposure.
@@ -644,6 +661,11 @@ impl Body {
             *g += (on as u8 as f32 - *g) * k;
         }
         let [brake, back] = self.glowing;
+        self.splash *= (-dt * 2.2).exp();
+        for w in v.wheels.iter().take(2).filter(|w| w.contact) {
+            let k = ((w.pool - FILM) / 0.02).clamp(0.0, 1.0) * ((v.speed - 9.0) / 16.0).clamp(0.0, 1.0);
+            self.splash = self.splash.max(k as f32);
+        }
         let c = |l: f32, g: f32, b: f32, ok: f32| [l * rt * ok, l * g * rt * ok, l * b * rt * ok, 0.0];
         let head = match (on.on, on.night) {
             (true, true) => 46.0,
@@ -693,11 +715,14 @@ impl Body {
             "vesper" => [249.0, 178.0, 0.0, 255.0],
             _ => [200.0, 76.0, 11.0, 255.0],
         };
-        let (wipe, sweep) = match self.id.as_str() {
-            "halden" => ([[0.0, -0.02, 0.1, 0.66], [0.0, 0.0, 0.0, -1.0]], [-1.42, 1.3, 0.0, 0.0]),
-            "vesper" => ([[0.22, -0.03, 0.12, 0.56], [-0.42, -0.03, 0.12, 0.56]], [-1.35, 0.62, -1.35, 0.62]),
-            _ => ([[0.2, -0.03, 0.12, 0.52], [-0.4, -0.03, 0.12, 0.52]], [-1.3, 0.6, -1.3, 0.6]),
-        };
+        let sweep = if self.wipers.all.len() == 1 { [-1.42, 1.3, 0.0, 0.0] } else { [-1.4, 0.15, -1.4, 0.15] };
+        let (mut wipe, mut rest) = ([[0.0, 0.0, 0.0, -1.0]; 2], [[0.0; 4]; 2]);
+        for (i, w) in self.wipers.all.iter().enumerate() {
+            wipe[i] = [w.pivot.x, w.pivot.y, (w.reach - w.half).max(0.03), w.reach + w.half];
+            rest[i] = [w.rest, w.reach, w.turn, 0.0];
+        }
+        let [a, b, c, d, e] = self.wipers.glass;
+        rest[0][3] = e;
         let (axle, joint) = self.work(v, on.inside, dt);
         let u = Uniform {
             seat: [
@@ -714,9 +739,11 @@ impl Body {
             crack: hurt.map_or([[0.0; 4]; 3], |(_, p)| p.crack),
             soil: [soil[0], soil[1], soil[2], 0.0],
             dirt: { let [d, m, s] = if on.dirt { v.dirt } else { [0.0; 3] }; [d, m, s, v.car.wheelbase / 2.0].map(|x| x as f32) },
-            size: [v.car.body.l as f32 / 2.0, if self.id == "tarn" { 0.9 } else { 0.93 }, on.inside as u8 as f32, 0.0],
+            size: [v.car.body.l as f32 / 2.0, foot(&self.id), on.inside as u8 as f32, self.splash],
             wipe,
             sweep,
+            rest,
+            glass: [a, b, c, d],
             shell: shell.map(|c| (c / 255.0f32).powf(2.2)),
         };
         q.write_buffer(&self.uni, 0, bytemuck::bytes_of(&u));

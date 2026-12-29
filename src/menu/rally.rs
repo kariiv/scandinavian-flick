@@ -347,7 +347,7 @@ impl Menu {
                 let at = x[2] + ui.width(&s.title, &name) + 12.0;
                 tag(ui, "Power stage", at, y + (rh - 38.0) / 2.0, 21.0);
             }
-            ui.text(&s.sky(), x[3], y, rh, t, Left, fg);
+            ui.text(s.sky(), x[3], y, rh, t, Left, fg);
             if let Some(m) = map::ask(s.course(), s.leg.reverse) {
                 let at = [x[4], y + (rh - 58.0) / 2.0, 150.0, 58.0];
                 for (svg, c) in m.small().iter().zip([fg.fade(0.1), fg, RED]) {
@@ -406,12 +406,12 @@ impl Menu {
         let long = m.map_or(s.length, |m| m.length);
         let val = style(25.0, 700.0).wide(92.0);
         let cells = [
-            ("Conditions", s.sky()),
+            ("Conditions", s.sky().to_string()),
             ("Air", format!("{} °C", s.temp).replace('-', "−")),
             ("Length", km(long)),
             ("Climb", m.map_or(String::new(), |m| format!("{:.0} m", m.up))),
         ];
-        let first = f32::max(w / 4.0, 70.0 + ui.width(&s.sky(), &val));
+        let first = f32::max(w / 4.0, 70.0 + ui.width(s.sky(), &val));
         for (i, (name, v)) in cells.iter().enumerate() {
             let x = if i == 0 { 26.0 } else { first + (i - 1) as f32 * (w - first) / 3.0 };
             if i > 0 {
@@ -497,7 +497,7 @@ impl Menu {
         }
         let (w, h, s, o) = (1145.0, page[1], r.stop(), r.result(r.index));
         sheet(ui, w, h);
-        let y = head(ui, 0.0, w, &s.title, &[vec![("Stage result".into(), false)], vec![(s.sky(), true)]]);
+        let y = head(ui, 0.0, w, &s.title, &[vec![("Stage result".into(), false)], vec![(s.sky().into(), true)]]);
         let x = [48.0, 110.0, 176.0, 230.0, 681.0, 865.0, 993.0];
         let th = cond(21.0, 500.0);
         ui.text("No.", x[1] + 25.0, y, 39.0, th, Center, SOFT);
@@ -801,7 +801,7 @@ impl Menu {
         ui.fill([x - 5.0, 0.0, 5.0, h], 0.0, INK);
         ui.fill([x, 0.0, w, h], 0.0, PAPER);
         let title = style(27.0, 750.0).wide(112.0).space(-0.005);
-        ui.text(&format!("Tyres for {}, {}", next.label, lower(&next.sky())), x + 40.0, 42.0, 30.0, title, Left, INK);
+        ui.text(&format!("Tyres for {}, {}", next.label, lower(next.sky())), x + 40.0, 42.0, 30.0, title, Left, INK);
         ui.fill([x, 82.0, w, 3.0], 0.0, INK);
         let mut y = 85.0;
         let (snow, chosen) = self.kinds(d);

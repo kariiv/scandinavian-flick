@@ -36,5 +36,5 @@ for road, cars in runs.items():
     r = lambda v: round(v, 1)
     table[road] = {c: {t: [r(sum(v)), r(v[0]), r(v[0] + v[1]), r(sum(v[:3]))] for t, v in l.items()} for c, l in out.items()}
 known = json.load(open('data/courses.json'))
-table = {k: v for k, v in table.items() if k.rsplit('-', 1)[0] in known}
+table = {k: v for k, v in table.items() if k.split('-')[0] in known}
 json.dump(table, open('data/times.json', 'w'), indent=1)

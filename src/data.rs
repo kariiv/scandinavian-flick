@@ -213,7 +213,7 @@ pub struct Car {
     pub brakes: Brakes,
     pub aero: Aero,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct TyreSet {
     pub id: String,
     pub name: String,
@@ -223,9 +223,32 @@ pub struct TyreSet {
     pub grip: [f64; 8],
     pub wear: f64,
     pub puncture: f64,
+    /// How it copes with rain, next to the soft tyre.
+    #[serde(default = "whole")]
+    pub rain: f64,
+    /// `grip` is that on a wet road.
+    #[serde(skip)]
+    pub wet: bool,
+}
+fn whole() -> f64 {
+    1.0
+}
+/// What rain leaves of the grip of each surface.
+const WET: [f64; 8] = [0.9, 0.93, 0.8, 1.0, 0.92, 1.0, 0.77, 0.94];
+impl TyreSet {
+    /// The same tyre in this weather. All that reads its grip, the car, the computer and the mixed
+    /// ground, then finds the road as it is.
+    pub fn on(&self, light: &str) -> TyreSet {
+        let mut t = self.clone();
+        if light == "rain" {
+            t.wet = true;
+            t.grip = std::array::from_fn(|i| self.grip[i] * WET[i] * self.rain);
+        }
+        t
+    }
 }
 /// How a tyre behaves on a surface.
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 pub struct TyreModel {
     pub px: f64,
     pub py: f64,

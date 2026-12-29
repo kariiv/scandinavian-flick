@@ -10,10 +10,12 @@ pub mod light;
 pub mod plants;
 pub mod sky;
 pub mod tex;
+mod wiper;
 mod tread;
 pub mod ui;
 pub mod world;
 
+use crate::stage::soil::{CELL, ON_LAND, ON_ROAD};
 use crate::sun::Daylight;
 use crate::camera::View;
 use crate::livery::Look;
@@ -552,7 +554,7 @@ impl Renderer {
         let arr = image(wgpu::TextureViewDimension::D2Array, true);
         let lg = layout(
             &d,
-            &[(10, arr), (11, arr), (12, D2), (13, image(wgpu::TextureViewDimension::D2, false)), (14, UNI), (16, D2)],
+            &[(10, arr), (11, arr), (12, D2), (13, image(wgpu::TextureViewDimension::D2, false)), (14, UNI), (16, D2), (17, D2)],
         );
         let (id, look) = if snow { ("snow", SNOW_LOOK) } else { ("forest", FOREST_LOOK) };
         let set = |k: &str, srgb: bool| {
@@ -567,13 +569,19 @@ impl Renderer {
         let (alb, nrm) = (set("a", true), set("n", false));
         let ctl = tex::upload(&d, &q, &[land::control(s)], false, false);
         let side = tex::upload(&d, &q, &[land::sides(s)], false, false);
+        let soil = tex::upload(&d, &q, &[land::soil(s)], false, false);
         let t = &s.terrain;
-        let mut g = [[0.0f32; 4]; 12];
+        let mut g = [[0.0f32; 4]; 18];
         g[0] = [t.x0 as f32, t.z0 as f32, (1.0 / (t.n as f64 * t.gs)) as f32, (1.0 / (t.nz as f64 * t.gs)) as f32];
         g[1] = [t.x0 as f32, t.z0 as f32, t.gs as f32, t.n as f32];
         for (i, l) in look.iter().enumerate() {
             g[2 + i] = [l[0], l[1], l[2], l[3]];
-            g[10 + i / 4][i % 4] = l[4];
+            g[14 + i / 4][i % 4] = l[4];
+        }
+        let m = &s.soil;
+        if !m.map.is_empty() {
+            let wide = |n: usize| (1.0 / (n as f64 * CELL)) as f32;
+            g[17] = [wide(m.n), wide(m.nz), ON_ROAD as f32, if snow { 0.0 } else { ON_LAND as f32 }];
         }
         let gu = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
@@ -602,6 +610,7 @@ impl Renderer {
                         (13, Rt(&th)),
                         (14, gu.as_entire_binding()),
                         (16, Rt(&side)),
+                        (17, Rt(&soil)),
                     ],
                 );
                 (Mesh::new(&d, &v, &i), b)
@@ -671,7 +680,8 @@ impl Renderer {
             make_pipes: {
                 let (d, lay) = (d.clone(), lay.clone());
                 let (p, f) = ([&post_layout, &lens_layout, &haze_layout].map(Clone::clone), [&fx_layout, &fx_small].map(Clone::clone));
-                Box::new(move |samples| pipelines(&d, out, &l0, &ls, &lay, &lg, p.each_ref(), f.each_ref(), samples))
+                let mixed = !s.soil.map.is_empty();
+                Box::new(move |samples| pipelines(&d, out, &l0, &ls, &lay, &lg, p.each_ref(), f.each_ref(), samples, mixed))
             },
             two: [HDR, DEPTH].iter().all(|f| {
                 d.features().contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
@@ -1151,7 +1161,7 @@ impl Renderer {
                 lamps[i * 2 + 1] = v4(q * Vec3::new(0.0, -0.045, 1.0).normalize(), 0.0);
             }
         }
-        let wet = if c.mist > 0.5 { 0.8 } else { 0.0 };
+        let wet = if c.rain { 1.0 } else if c.mist > 0.5 { 0.8 } else { 0.0 };
         let sc = c.sun.map(|x| x * c.intensity);
         let eye = self.eye(v, w as f32 / h as f32);
         let (mut w2c, mut body, mut wh) = (Mat4::IDENTITY, [0.0; 4], [0.0; 4]);
@@ -1549,6 +1559,10 @@ const FOREST_LOOK: &[[f32; 5]] = &[
     [0.8, 0.84, 0.78, 4.2, 0.86],
     [0.52, 0.55, 0.58, 3.4, 0.9],
     [0.95, 0.95, 0.95, 2.6, 0.82],
+    // Sand, mud and clay.
+    [0.86, 0.84, 0.8, 3.1, 0.95],
+    [1.0, 1.0, 1.0, 3.6, 0.6],
+    [0.66, 0.72, 0.78, 3.8, 0.72],
 ];
 const SNOW_LOOK: &[[f32; 5]] = &[
     [1.98, 1.9, 1.68, 3.0, 0.62],
@@ -1570,8 +1584,11 @@ fn pipelines(
     lp: [&wgpu::BindGroupLayout; 3],
     lf: [&wgpu::BindGroupLayout; 2],
     samples: u32,
+    mixed: bool,
 ) -> Pipes {
-    let scene = shader(d, wgpu::include_wgsl!("scene.wgsl"));
+    // Stages without mixed ground do not pay for it.
+    let own = include_str!("scene.wgsl").replace("const MIXED = false;", if mixed { "const MIXED = true;" } else { "const MIXED = false;" });
+    let scene = shader(d, wgpu::ShaderModuleDescriptor { label: Some("scene.wgsl"), source: wgpu::ShaderSource::Wgsl(own.into()) });
     let post = shader(d, wgpu::include_wgsl!("post.wgsl"));
     let shared = include_str!("scene.wgsl").split("// ==== end").next().unwrap();
     let fx = shader(d, wgpu::ShaderModuleDescriptor {
@@ -1598,7 +1615,7 @@ fn pipelines(
     let imp_i = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
     let land_v = wgpu::vertex_attr_array![0 => Float32x3];
     let land_i = wgpu::vertex_attr_array![1 => Float32x2];
-    let road_v = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Unorm8x4];
+    let road_v = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Unorm8x4, 4 => Unorm8x4];
     let hill_v = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
     let water_v = wgpu::vertex_attr_array![0 => Float32x4];
     fn vb(stride: usize, a: &[wgpu::VertexAttribute], inst: bool) -> Option<wgpu::VertexBufferLayout<'_>> {
@@ -1612,7 +1629,7 @@ fn pipelines(
     let body = [vb(std::mem::size_of::<body::Vertex>(), &body::ATTRS, false), vb(std::mem::size_of::<Inst>(), &mesh_i, true)];
     let imp = [vb(32, &imp_i, true)];
     let land = [vb(12, &land_v, false), vb(8, &land_i, true)];
-    let road = [vb(40, &road_v, false)];
+    let road = [vb(std::mem::size_of::<land::RoadVertex>(), &road_v, false)];
     let hill = [vb(24, &hill_v, false)];
     let water = [vb(16, &water_v, false)];
 

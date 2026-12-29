@@ -45,7 +45,7 @@
    {
     "course": "lankamaa",
     "reverse": false,
-    "light": "mist",
+    "light": "rain",
     "day": "Sunday",
     "clock": 440,
     "power": false
@@ -147,7 +147,7 @@
    {
     "course": "braus",
     "reverse": true,
-    "light": "evening",
+    "light": "rain",
     "day": "Saturday",
     "clock": 1000,
     "power": false
@@ -210,7 +210,7 @@
    {
     "course": "postitee",
     "reverse": false,
-    "light": "mist",
+    "light": "rain",
     "day": "Sunday",
     "clock": 440,
     "power": false

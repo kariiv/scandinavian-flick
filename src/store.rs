@@ -133,7 +133,9 @@ impl Plan {
         &rally::PLACES[&self.stage]
     }
     fn lights(&self) -> Vec<&'static str> {
-        self.place().conditions.keys().map(|k| k.as_str()).collect()
+        let all = &self.place().conditions;
+        // Where both names of a clear sky are known, rallies use the other one; it is the same weather.
+        all.keys().map(|k| k.as_str()).filter(|k| *k != "evening" || !all.contains_key("clear")).collect()
     }
     /// Minutes after midnight at the start.
     pub fn hour(&self) -> u32 {
@@ -170,8 +172,9 @@ impl Plan {
         self.tyre = self.suggested().into();
     }
     pub fn next_light(&mut self, by: i32) {
+        // The hour stays as it is.
+        self.clock = Some(self.hour());
         self.light = turn(&self.lights(), &self.light, by);
-        self.clock = None;
         self.tyre = self.suggested().into();
     }
     pub fn next_car(&mut self, by: i32) {
@@ -186,6 +189,7 @@ impl Plan {
             *self = Plan::default();
         }
         if !self.lights().contains(&self.light.as_str()) {
+            self.clock = self.clock.or(self.place().conditions.get(&self.light).map(|c| c.clock));
             self.light = self.lights()[0].into();
         }
         self.clock = self.clock.filter(|c| *c < 1440);
@@ -198,7 +202,14 @@ impl Plan {
     }
     /// Times are compared among drives with the same key.
     pub fn key(&self) -> String {
-        format!("{}/{}/{}/{}", self.stage, if self.reverse { "reverse" } else { "forward" }, self.light, self.car)
+        // Real roads got mixed ground, which is slower: older times are kept, but not compared.
+        let soil = if Course::named(&self.stage).is_some_and(|c| c.is_real()) { "/soil" } else { "" };
+        let light = if self.lights().contains(&self.light.as_str()) { &self.light } else { "clear" };
+        format!("{}/{}/{light}/{}{soil}", self.stage, if self.reverse { "reverse" } else { "forward" }, self.car)
+    }
+    /// Whether it is the same road, driven with the same car and tyres.
+    pub fn same_road(&self, o: &Plan) -> bool {
+        (&self.stage, self.reverse, &self.car, &self.tyre) == (&o.stage, o.reverse, &o.car, &o.tyre)
     }
     /// Whether it is the same road in the same weather; the car may differ.
     pub fn same_place(&self, o: &Plan) -> bool {
@@ -236,6 +247,9 @@ pub struct Saved {
     pub split: crate::split::Split,
     #[serde(skip)]
     pub duo: bool,
+    /// The drive from a file that is being watched, and its car.
+    #[serde(skip)]
+    pub watched: Option<(Plan, Look)>,
     /// What the host has chosen for everybody, in a game with others.
     #[serde(skip)]
     pub online: Option<crate::net::Offer>,
@@ -276,11 +290,17 @@ impl Saved {
         self.look_of(&self.plan.car)
     }
     pub fn look_of(&self, car: &str) -> Look {
+        if let Some((_, l)) = self.watched.as_ref().filter(|w| w.1.car == car) {
+            return Look { car: car.into(), livery: livery(car, &l.livery).id.into(), number: l.number };
+        }
         let id = self.livery.get(car).map_or("", |s| s.as_str());
         Look { car: car.into(), livery: livery(car, id).id.into(), number: self.number.0 }
     }
     /// The stage to drive now, with its car and tyres.
     pub fn now(&self) -> Plan {
+        if let Some((p, _)) = &self.watched {
+            return p.clone();
+        }
         if let Some(o) = &self.online {
             return o.plan.clone();
         }
@@ -367,7 +387,31 @@ impl Store {
         s.render_scale = s.render_scale.clamp(50, 200);
         (s.shadows, s.smooth, s.slant) = (s.shadows.min(1), s.smooth.min(1), s.slant.min(3));
         s.wheel_range = s.wheel_range.clamp(20, 100);
-        Store { data, path }
+        let mut store = Store { data, path };
+        store.merge();
+        store
+    }
+    /// Where drives are kept.
+    pub fn replays(&self) -> Option<PathBuf> {
+        Some(self.path.as_ref()?.parent()?.join("replays"))
+    }
+    /// Clear weather had two names on some roads, with records of their own: the better one counts.
+    fn merge(&mut self) {
+        let old = self.data.best.clone();
+        for (k, t) in old.iter().filter(|(k, _)| k.contains("/evening/")) {
+            let place = k.split('/').next().and_then(|s| rally::PLACES.get(s));
+            if !place.is_some_and(|p| p.conditions.contains_key("clear")) {
+                continue;
+            }
+            let to = k.replace("/evening/", "/clear/");
+            if self.data.best.get(&to).is_none_or(|b| t[3] < b[3]) {
+                let ghost = self.ghost(k);
+                self.data.best.insert(to.clone(), *t);
+                if let Some(g) = ghost {
+                    self.keep(&to, &g);
+                }
+            }
+        }
     }
     fn track(&self, key: &str) -> Option<PathBuf> {
         Some(self.path.as_ref()?.parent()?.join("ghosts").join(key.replace('/', "-") + ".ghost"))
@@ -458,11 +502,54 @@ mod tests {
     #[test]
     fn choices() {
         let mut p = Plan::default();
-        p.next_light(1);
+        p.next_light(-1);
+        assert_eq!((p.light.as_str(), p.tyre.as_str()), ("rain", "gravelSoft"));
+        p.next_light(-1);
         assert_eq!((p.light.as_str(), p.tyre.as_str()), ("mist", "gravelSoft"));
         p.next_stage(1);
         assert_eq!((p.light.as_str(), p.tyre.as_str()), ("clear", "snowStud"));
         p.next_car(-1);
         assert_eq!(p.key(), "snow/forward/clear/tarn");
+        assert!(Plan { stage: "nouni".into(), ..Plan::default() }.key().ends_with("/soil"));
+    }
+    #[test]
+    fn weather() {
+        // Every stage has several kinds of weather, each once, and the hour stays when they change.
+        for stage in rally::PLACES.keys() {
+            let mut p = Plan::default();
+            p.go_to(stage);
+            p.next_hour(3);
+            let (hour, first) = (p.hour(), p.light.clone());
+            let mut names = vec![];
+            loop {
+                names.push(crate::sun::weather(&p.light));
+                p.next_light(1);
+                assert_eq!(p.hour(), hour, "{stage}");
+                if p.light == first {
+                    break;
+                }
+            }
+            println!("{stage}: {}", names.join(", "));
+            let all = names.len();
+            names.sort();
+            names.dedup();
+            assert!(names.len() == all && all >= 3, "{stage}");
+        }
+        // Clear evenings had records of their own once. The better one is kept, with its ghost.
+        let dir = std::env::temp_dir().join(format!("flick-merge-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("save.json");
+        let (a, b) = ("braus/forward/evening/vesper/soil", "braus/forward/clear/vesper/soil");
+        let text = format!(r#"{{"plan":{{"stage":"braus","light":"evening","car":"vesper","tyre":"tarSoft"}},"best":{{"{a}":[1,2,3,4],"{b}":[1,2,3,5]}}}}"#);
+        std::fs::write(&file, text).unwrap();
+        let mut ghost = Track::default();
+        ghost.time = 4.0;
+        let st = crate::stage::Stage::build(Course::Forest, false, true);
+        ghost.add(1.0, &crate::vehicle::Vehicle::new(crate::data::car("vesper"), &st, Default::default()));
+        Store { data: Saved::default(), path: Some(file.clone()) }.keep(a, &ghost);
+        let s = Store::at(Some(file));
+        assert_eq!((s.data.plan.light.as_str(), s.data.plan.hour(), s.data.plan.key().as_str()), ("clear", 1010, b));
+        assert_eq!((s.data.best[b][3], s.data.best.len(), s.ghost(b).map(|g| g.time)), (4.0, 2, Some(4.0)));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

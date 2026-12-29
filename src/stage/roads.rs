@@ -27,6 +27,8 @@ pub struct Road {
     pub birch: f64,
     /// Alpine houses and stone parapets beside the road.
     pub alps: bool,
+    /// How much sand, mud, clay, turf in the middle of the road and stones there are, 0 to 1.
+    pub soil: [f64; 5],
     pub(super) seed: u32,
     file: &'static [u8],
 }
@@ -55,7 +57,7 @@ macro_rules! file {
 }
 const GRAVEL: Road = Road {
     id: "", name: "", kind: Kind::Gravel, hw: 3.4, grade: 0.11, smooth: 9, up: 0.75, down: 0.62, jumps: &[], crest: None,
-    ice: &[], pine: 0.36, birch: 0.16, alps: false, seed: 0, file: &[],
+    ice: &[], pine: 0.36, birch: 0.16, alps: false, soil: [0.0; 5], seed: 0, file: &[],
 };
 const SNOW: Road = Road { kind: Kind::Snow, hw: 3.2, smooth: 11, ..GRAVEL };
 const TARMAC: Road =
@@ -64,16 +66,19 @@ const TARMAC: Road =
 pub static ROADS: [Road; 9] = [
     Road {
         id: "ouninpohja", name: "Ouninpohja", hw: 3.6, seed: 101, file: file!("ouninpohja"),
+        soil: [0.3, 0.3, 0.0, 0.3, 0.35],
         jumps: &[(0.09, 1.7), (0.22, 2.0), (0.35, 1.6), (0.48, 2.1), (0.62, 1.7), (0.76, 2.0), (0.91, 1.7)],
         ..GRAVEL
     },
     Road {
         id: "lankamaa", name: "Lankamaa", hw: 3.5, seed: 102, file: file!("lankamaa"),
+        soil: [0.75, 0.35, 0.0, 0.4, 0.3],
         jumps: &[(0.17, 1.7), (0.42, 1.6), (0.68, 1.9), (0.88, 1.6)],
         ..GRAVEL
     },
     Road {
         id: "vargasen", name: "Vargåsen", seed: 103, file: file!("vargasen"),
+        soil: [0.0, 0.0, 0.0, 0.0, 0.5],
         // Colin's Crest.
         crest: Some((1724, 1.3)),
         jumps: &[(0.47, 1.7), (0.8, 1.7)],
@@ -82,32 +87,38 @@ pub static ROADS: [Road; 9] = [
     },
     Road {
         id: "ransby", name: "Ransby", seed: 104, file: file!("ransby"),
+        soil: [0.0, 0.0, 0.0, 0.0, 0.6],
         jumps: &[(0.25, 1.6), (0.55, 1.8), (0.82, 1.6)],
         ice: &[0.12, 0.36, 0.47, 0.66, 0.91],
         ..SNOW
     },
     Road {
         id: "turini", name: "Col de Turini", seed: 105, file: file!("turini"),
+        soil: [0.15, 0.0, 0.3, 0.0, 0.85],
         ice: &[0.3, 0.46, 0.58, 0.66, 0.73, 0.78, 0.84, 0.93],
         ..TARMAC
     },
     Road {
         id: "braus", name: "Col de Braus", seed: 106, file: file!("braus"),
+        soil: [0.3, 0.0, 0.3, 0.0, 0.8],
         ice: &[0.37, 0.53, 0.64, 0.83],
         ..TARMAC
     },
     Road {
         id: "prangli", name: "Prangli", hw: 3.3, seed: 107, file: file!("prangli"), pine: 0.42, birch: 0.24,
+        soil: [0.9, 0.35, 0.15, 0.55, 0.25],
         jumps: &[(0.1, 1.6), (0.26, 1.8), (0.44, 1.6), (0.63, 1.9), (0.84, 1.6)],
         ..GRAVEL
     },
     Road {
         id: "nouni", name: "Nõuni", hw: 3.2, seed: 108, file: file!("nouni"), pine: 0.3, birch: 0.26,
+        soil: [0.35, 0.55, 0.85, 0.65, 0.2],
         jumps: &[(0.13, 1.7), (0.31, 1.6), (0.5, 1.8), (0.7, 1.6), (0.9, 1.7)],
         ..GRAVEL
     },
     Road {
         id: "postitee", name: "Postitee", hw: 3.0, smooth: 5, seed: 109, file: file!("postitee"),
+        soil: [0.4, 0.4, 0.6, 0.0, 0.6],
         up: 0.75, down: 0.62, pine: 0.4, birch: 0.24, alps: false,
         // The old road goes over every hillock.
         jumps: &[(0.12, 1.2), (0.3, 1.4), (0.47, 1.2), (0.64, 1.4), (0.85, 1.3)],

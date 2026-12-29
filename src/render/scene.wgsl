@@ -234,6 +234,7 @@ fn dither(fade: f32, p: vec2f) -> bool {
     }
     m.aoDirect = mix(.55, 1., ao);
   } else { m.aoDirect = mix(.5, 1., ao); }
+  if (F.fogs.w > .9) { let w = smoothstep(-.5, .4, ng.y); m.rough = mix(m.rough, .4, .6 * w); alb *= mix(.86, .66, w * smoothstep(.3, .8, M.p.x)); }
   m.alb = alb; m.n = n; m.cover = canopyAt(i.wp); m.sh = sunOn(i.wp, ng, n, m.cover);
   var c = shade(m) + alb * M.q.x;
   if (M.p.z > 0.) { // lacquer
@@ -306,22 +307,24 @@ fn cell(c: f32, row0: f32, u: vec2f) -> vec2f {
 }
 
 // ---- ground ----
-struct Ground { t: vec4f, h: vec4f, k: array<vec4f, 8>, r: array<vec4f, 2> } // k: gain and tile size, r: roughness
+struct Ground { t: vec4f, h: vec4f, k: array<vec4f, 12>, r: array<vec4f, 3>, m: vec4f } // k: gain and tile size, r: roughness, m: size of the soil map, how much of it is on the road and on the land
 @group(1) @binding(10) var tAlb: texture_2d_array<f32>;
 @group(1) @binding(11) var tNrm: texture_2d_array<f32>;
 @group(1) @binding(12) var tCtl: texture_2d<f32>;
 @group(1) @binding(13) var tH: texture_2d<f32>;
 @group(1) @binding(14) var<uniform> G: Ground;
 @group(1) @binding(16) var tSide: texture_2d<f32>;
+const MIXED = false; // whether the stage has a soil map; set when the shader is built
+@group(1) @binding(17) var tSoil: texture_2d<f32>; // sand, mud, clay, stones
 
 struct LandOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f }
 @vertex fn vs_land(@location(0) p: vec3f, @location(1) at: vec2f) -> LandOut {
   let gw = p.xz + at; let gi = clamp(vec2i(floor((gw - G.h.xy) / G.h.z + .5)), vec2i(0), vec2i(textureDimensions(tH)) - 1);
   var o: LandOut; o.wp = vec3f(gw.x, textureLoad(tH, gi, 0).r + p.y, gw.y); o.clip = F.vp * vec4f(o.wp, 1.); return o;
 }
-struct RoadIn { @location(0) p: vec3f, @location(1) n: vec3f, @location(2) road: vec3f, @location(3) kind: vec4f }
-struct RoadOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) road: vec3f, @location(3) kind: vec3f }
-@vertex fn vs_road(i: RoadIn) -> RoadOut { var o: RoadOut; o.wp = i.p; o.n = i.n; o.road = i.road; o.kind = i.kind.xyz; o.clip = F.vp * vec4f(i.p, 1.); return o; }
+struct RoadIn { @location(0) p: vec3f, @location(1) n: vec3f, @location(2) road: vec3f, @location(3) kind: vec4f, @location(4) soil: vec4f }
+struct RoadOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) road: vec3f, @location(3) kind: vec4f, @location(4) soil: vec3f }
+@vertex fn vs_road(i: RoadIn) -> RoadOut { var o: RoadOut; o.wp = i.p; o.n = i.n; o.road = i.road; o.kind = i.kind; o.soil = i.soil.xyz; o.clip = F.vp * vec4f(i.p, 1.); return o; }
 
 struct Mix { c: vec3f, n: vec2f, r: f32, w: f32, h: f32 }
 var<private> S: Mix;
@@ -365,6 +368,22 @@ fn nature(wp: vec3f, dx: vec3f, dy: vec3f, N: vec3f, D: f32, meadow: f32, open: 
   }
   S.c *= 1. - select(.38, .16, F.ground.w > .5) * tr.r; S.n += tr.zw * S.w * select(1.6, 2.2, F.ground.w > .5);
 }
+// Shares of sand, mud, clay and stones as the car feels them, broken up by noise at their edges.
+fn ragged(m: vec4f, nz: vec4f, nf: vec4f) -> vec4f {
+  if (dot(m, vec4f(1.)) < .02) { return vec4f(0.); }
+  let n = vec4f(nf.g, nf.b, nz.b, nf.a) - .5; let o = smoothstep(vec4f(.12), vec4f(.78), m + (n * 1.5 + (nf.r - .5) * .4) * sqrt(m) * (1.15 - m)); return o / max(dot(o, vec4f(1.)), 1.); // full in the middle: one kind is cheaper to draw than four
+}
+fn soilAt(wp: vec3f) -> vec4f { if (!MIXED) { return vec4f(0.); } return textureSampleLevel(tSoil, sClamp, (wp.xz - G.t.xy) * G.m.xy, 0.); }
+fn soft(m: vec4f, w: f32, q: At, far: f32, nf: vec4f) { // the two strongest of sand, mud and clay
+  if (!MIXED || w * (m.x + m.y + m.z) < .015) { return; }
+  var i = 0; if (m.y > m[i]) { i = 1; } if (m.z > m[i]) { i = 2; } var j = select(0, 1, i == 0); let k = 3 - i - j; if (m[k] > m[j]) { j = k; }
+  for (var n = 0; n < 2; n++) {
+    let l = select(j, i, n == 0); let v = w * m[l]; if (v < .015) { break; }
+    let s = G.k[8 + l].w; let a = q.p / s; let ax = q.dx / s; let ay = q.dy / s; let r = 1. / (s * 3.37); let kk = clamp(.1 + .6 * far + (nf.g - .5) * 1.1, 0., .8);
+    var c = alb(8 + l, a, ax, ay); if (kk > .02) { c = mix(c, alb(8 + l, ROT * q.p * r + .37, ROT * q.dx * r, ROT * q.dy * r), kk); } let t = nrm(8 + l, a, ax, ay); let nn = vec2f(t.x - .5, .5 - t.y) * (1. - .6 * kk);
+    let hw = v * (.12 + t.z * t.z * 1.6) * smoothstep(.0, .25, v); S.c += c * G.k[8 + l].rgb * hw; S.n += nn * 2.2 * hw; S.r += rgh(8 + l) * hw; S.h += t.z * hw; S.w += hw;
+  }
+}
 fn ctl(wp: vec3f) -> vec4f { return textureSampleLevel(tCtl, sClamp, (wp.xz - G.t.xy + .5 * G.h.z) * G.t.zw, 0.); }
 fn sideRoad(wp: vec3f, q: At, far: f32, nz: vec4f, nf: vec4f, w: f32) -> f32 { // public roads that leave the stage; returns how much of the ground they are
   let t = textureSampleLevel(tSide, sClamp, (wp.xz - G.t.xy + .5 * G.h.z) * G.t.zw, 0.); let d = t.r * 10. - 4.; let on = (1. - smoothstep(-.3, .45, d + (nf.g - .5) * 1.1 + (nf.a - .5) * .4)) * w;
@@ -379,13 +398,20 @@ fn underCar(wp: vec3f) -> f32 { // the car keeps the light of the sky off the gr
   let d = abs(p.xz) - F.body.xz + .4; let s = length(max(d, vec2f(0.))) + min(max(d.x, d.y), 0.) - .4; let soft = .38 + air * 1.1; var a = (1. - smoothstep(-soft * 1.15, soft, s)) * .86;
   let w = vec2f(select(F.wh.y, F.wh.x, p.z > 0.), F.wh.z); let q = (abs(p.xz) - w) / vec2f(.17, .3); a = max(a, .8 * exp(-dot(q, q) * .9)); return 1. - a * F.body.w * (1. - smoothstep(.05, .2, y)) / (1. + air * 2.2);
 }
+var<private> pool: f32 = 0.; // a puddle that the tyres feel too
+var<private> film: f32 = 0.; // rain stands on asphalt and sinks into gravel
+fn rings(p: vec2f) -> vec2f { // where drops fall into a puddle
+  let i = floor(p); let h = fract(sin(vec3f(dot(i, vec2f(127.1, 311.7)), dot(i, vec2f(269.5, 183.3)), dot(i, vec2f(419.2, 371.9)))) * 43758.5453); let t = fract(F.cam.w * (1.1 + .6 * h.x) + h.z);
+  let d = p - i - .5 - (h.xy - .5) * .4; let r = length(d); let x = (r - t * .42) * 38.; return d / max(r, 1e-3) * sin(x) * exp(-x * x * .12) * (1. - t) * smoothstep(.5, .4, r) * .22;
+}
 fn finish(wp: vec3f, N: vec3f, far: f32, dist: f32, nz: vec4f, pol: f32, wet: f32, puddle0: f32, cover: vec4f) -> vec4f {
   let snow = F.ground.w > .5; S.c /= S.w; S.n /= S.w; S.r /= S.w; S.h /= S.w; S.n *= 1. - .55 * smoothstep(60., 260., dist);
   let mac = textureSampleLevel(tNoise, sRep, wp.xz / 310., 0.).r * .6 + nz.g * .4;
   if (snow) { S.r = mix(S.r, .42, pol * .8); S.c *= mix(1., .90, pol); S.n *= mix(1., .55, pol); S.c *= mix(.94, 1.05, mac); }
   else {
     S.c *= mix(vec3f(1.), vec3f(.80, .79, .78), pol); S.n *= mix(1., .6, pol); S.c *= mix(vec3f(.74, .76, .74), vec3f(1.26, 1.2, 1.14), mac);
-    let dk = wet * (1. - .35 * S.h); S.c *= mix(1., .52, dk); S.r = mix(S.r, .46 + .3 * S.h, wet * .8); let p = puddle0 * smoothstep(.62, .30, S.h); S.r = mix(S.r, .05, p); S.c *= mix(1., .55, p); S.n *= 1. - p * .97;
+    let dk = wet * (1. - .35 * S.h); S.c *= mix(1., .52, dk); S.r = mix(S.r, .46 + .3 * S.h, wet * .8); if (F.fogs.w > .9) { S.r = mix(S.r, .17 + .34 * S.h, smoothstep(.7, .85, wet) * .85 * film); S.c *= mix(.72, 1., film); } let p = max(puddle0 * smoothstep(.62, .30, S.h), pool * smoothstep(1.25, .85, S.h + 1. - pool)); S.r = mix(S.r, .05, p); S.c *= mix(1., .55, p); S.n *= 1. - p * .97;
+    if (F.fogs.w > .9 && p > .05 && dist < 26.) { S.n += (rings(wp.xz * 4.3) + rings(wp.zx * 6.1 + 3.7)) * p * smoothstep(26., 8., dist); }
   }
   var m: Lit; m.alb = S.c; m.n = normalize(vec3f(N.x + S.n.x, N.y, N.z + S.n.y)); m.wp = wp; m.rough = S.r; m.metal = 0.; m.spec = 1.; m.ao = min(1., mix(1., .45 + .75 * S.h, .55 * (1. - .6 * far))); m.aoDirect = 1.; m.cover = cover; m.sh = sunOn(wp, N, m.n, cover);
   var c = shade(m);
@@ -395,27 +421,35 @@ fn finish(wp: vec3f, N: vec3f, far: f32, dist: f32, nz: vec4f, pol: f32, wet: f3
   }
   return vec4f(fog(c * underCar(wp), wp), 1.);
 }
+fn acrossRoad(d: f32, wp: vec3f) -> vec2f { let a = dpdx(wp.xz); let b = dpdy(wp.xz); let u = dpdx(d); let v = dpdy(d); let k = a.x * b.y - a.y * b.x; let g = vec2f(u * b.y - v * a.y, v * a.x - u * b.x) * sign(k); return g / max(length(g), 1e-9); }
+fn landSoil(wp: vec3f, N: vec3f, nz: vec4f, nf: vec4f) -> vec4f { if (!MIXED || G.m.w <= 0.) { return vec4f(0.); } let m = soilAt(wp) * G.m.w; return ragged(vec4f(m.xyz, 0.), nz, nf) * smoothstep(.72, .86, N.y); } // not on rock
 @fragment fn fs_land(i: LandOut) -> @location(0) vec4f {
   let wp = i.wp; let dx = dpdx(wp); let dy = dpdy(wp); let dist = length(wp - F.cam.xyz); let far = smoothstep(18., 90., dist); let ct = ctl(wp);
   let nz = textureSample(tNoise, sRep, wp.xz / 97.); let nf = textureSample(tNoise, sRep, wp.zx / 23.); let cn = canopyAt(wp);
   var N = vec3f(ct.r * 2. - 1.004, 0., ct.g * 2. - 1.004); N.y = sqrt(max(.02, 1. - dot(N.xz, N.xz))); N = normalize(N); S = Mix(vec3f(0.), vec2f(0.), 0., 1e-5, 0.);
-  let so = sideRoad(wp, At(wp.xz, dx.xz, dy.xz), far, nz, nf, 1.); nature(wp, dx, dy, N, ct.b * 51., ct.a, cn.r, far, nz, nf, 1. - so); return finish(wp, N, far, dist, nz, 0., F.fogs.w * .6, 0., cn);
+  let q = At(wp.xz, dx.xz, dy.xz); let so = sideRoad(wp, q, far, nz, nf, 1.); let sm = landSoil(wp, N, nz, nf); let sw = sm.x + sm.y + sm.z; soft(sm, 1. - so, q, far, nf);
+  nature(wp, dx, dy, N, ct.b * 51., ct.a, cn.r, far, nz, nf, (1. - so) * (1. - sw)); return finish(wp, N, far, dist, nz, 0., max(F.fogs.w * .6, (sm.y * .85 + sm.z * .35) * (1. - so)), sm.y * (1. - so) * smoothstep(.5, .75, nz.b) * .8, cn);
 }
 @fragment fn fs_road(i: RoadOut) -> @location(0) vec4f {
   let wp = i.wp; let dx = dpdx(wp); let dy = dpdy(wp); let dist = length(wp - F.cam.xyz); let far = smoothstep(18., 90., dist); let ct = ctl(wp);
   let nz = textureSample(tNoise, sRep, wp.xz / 97.); let nf = textureSample(tNoise, sRep, wp.zx / 23.); let cn = canopyAt(wp); let N = normalize(i.n);
   let q = At(wp.xz, dx.xz, dy.xz); let rp = At(i.road.yx, dpdx(i.road.yx), dpdy(i.road.yx)); S = Mix(vec3f(0.), vec2f(0.), 0., 1e-5, 0.);
   let d = i.road.y; let ad = abs(d); let e = ad - i.road.z; let tar = i.kind.x; let ice = i.kind.y; let wet = i.kind.z; let en = e + (nf.g - .5) * 1.3 + (nf.a - .5) * .35;
+  let edge0 = select(i.soil.y, i.soil.z, d > 0.) * smoothstep(-1.9, -.6, e); let bare = (1. - tar) * (1. - ice) * (1. - wet) * G.m.z; let raw = soilAt(wp); var sm = vec4f(0.); if (MIXED) { sm = ragged(vec4f(raw.xyz * bare, raw.w * bare + edge0 * (1. - ice)), nz, nf); }
   let on = 1. - smoothstep(-.12, .55, en); let rr = (ad - .79) / .30; let rut = exp(-rr * rr); var frost = 0.; var pol = 0.; var pud = 0.; var gw = 0.;
   if (F.ground.w > .5) {
     let edge = smoothstep(-1.15, -.2, en); let im = sat(ice * smoothstep(.30, .62, nf.r * .55 + nz.g * .3 + .35 * rut + ice * .25)) * on * (1. - edge);
-    lay(0, on * (1. - edge * .7) * (1. - im), rp, .9, far, nf.b); lay(1, on * edge * .8, q, .8, far, nf.g); lay(5, im, q, .35, far, nf.b); lay(4, on * (1. - edge) * smoothstep(.66, .80, nf.b * .6 + nz.b * .4 + rut * .14) * .7 * (1. - im), q, .7, far, nf.g);
+    let grit = sm.w * (1. - im); if (MIXED) { lay(4, on * grit, q, .9, far, nf.r); } let sn = 1. - grit;
+    lay(0, on * (1. - edge * .7) * (1. - im) * sn, rp, .9, far, nf.b); lay(1, on * edge * .8, q, .8, far, nf.g); lay(5, im, q, .35, far, nf.b); lay(4, on * (1. - edge) * smoothstep(.66, .80, nf.b * .6 + nz.b * .4 + rut * .14) * .7 * (1. - im) * sn, q, .7, far, nf.g);
     let so = sideRoad(wp, q, far, nz, nf, 1. - on); nature(wp, dx, dy, N, max(e, 0.), 0., cn.r, far, nz, nf, 1. - on - so); pol = on * rut * (1. - im);
   } else {
     let dc = d / .42; let loose = sat(smoothstep(-1.05, -.25, en) + .85 * exp(-dc * dc) * smoothstep(.25, .6, nf.b + .15) + smoothstep(.62, .8, nz.b) * .6) * (1. - rut * .8); let tr = tar * (1. - smoothstep(-.5, -.12, en));
-    lay(6, on * tr, q, .6, far, nf.b); lay(0, on * (1. - tr) * (1. - loose), q, .95, far, nf.g); lay(1, on * (1. - tr) * loose, q, 1.05, far, nf.b); lay(7, wet * .8, q, .6, far, nf.r);
-    let so = sideRoad(wp, q, far, nz, nf, 1. - on); let free = 1. - on - so; let mud = free * smoothstep(1.5, .4, e) * .5; lay(1, mud, q, 1., far, nf.b); nature(wp, dx, dy, N, max(e, 0.), ct.a, cn.r, far, nz, nf, free - mud * free); pol = on * rut * (1. - tr) * .7;
-    pud = on * smoothstep(.55, .72, nz.b * .55 + nf.r * .3 + rut * .22 - loose * .2) * F.fogs.w; gw = sat(max(F.fogs.w * .85, wet * 1.2));
+    film = tr; let dt = d / .4; var turf = 0.; if (MIXED) { turf = sat(i.soil.x * exp(-dt * dt) * bare * 1.7 - nf.a * .55); } let sw = sm.x + sm.y + sm.z; let r1 = on * (1. - sw) * (1. - turf); let r2 = r1 * (1. - sm.w);
+    lay(6, r2 * tr, q, .6, far, nf.b); lay(0, r2 * (1. - tr) * (1. - loose), q, .95, far, nf.g); lay(1, r2 * (1. - tr) * loose + r1 * sm.w, q, 1.05, far, nf.b); lay(7, wet * .8, q, .6, far, nf.r);
+    soft(sm, on * (1. - turf), q, far, nf); if (MIXED) { lay(2, on * turf, q, 1.1, far, nf.g); } let mire = on * (sm.y + sm.z * .45);
+    if (MIXED && mire > .01 && far < .98) { let across = acrossRoad(d, wp); let rs = (ad - .79) / .17; let deep = on * (sm.y + sm.z * .7) * (1. - far); S.n += across * sign(d) * rs * exp(-rs * rs * .5) * -.75 * deep * S.w * (.6 + .8 * nf.b); S.c *= 1. - .3 * deep * exp(-rs * rs * .6); }
+    let so = sideRoad(wp, q, far, nz, nf, 1. - on); let free = 1. - on - so; let mud = free * smoothstep(1.5, .4, e) * .5; let ls = landSoil(wp, N, nz, nf); let lw = ls.x + ls.y + ls.z; lay(1, mud * (1. - lw), q, 1., far, nf.b); soft(ls, free, q, far, nf); nature(wp, dx, dy, N, max(e, 0.), ct.a, cn.r, far, nz, nf, (free - mud * free) * (1. - lw)); pol = on * rut * (1. - tr) * .7 * (1. - .7 * sw);
+    pud = on * smoothstep(.55, .72, nz.b * .55 + nf.r * .3 + rut * .22 - loose * .2) * F.fogs.w; if (F.fogs.w > .9) { pud *= .3; pool = on * smoothstep(.075, .15, i.kind.w + (nf.g - .5) * .09); } gw = sat(max(max(F.fogs.w * .85, wet * 1.2), mire * (.55 + .45 * rut) + free * ls.y * .8)); pud = max(pud, on * sm.y * smoothstep(.5, .8, nz.b * .5 + nf.r * .25 + rut * .4));
     let slick = ice * tr * smoothstep(.28, .5, nf.r * .5 + nz.g * .3 + ice * .25); pud = max(pud, slick * 1.4); gw = max(gw, slick); frost = slick * smoothstep(.35, .7, nf.b);
   }
   S.c = mix(S.c, vec3f(.55, .6, .66) * S.w, frost * .45);

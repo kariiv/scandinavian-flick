@@ -18,7 +18,8 @@ impl App {
         let State::Menu(back) = std::mem::replace(&mut self.state, State::Drive) else { return };
         let g = &mut self.game;
         let film = self.film.take().unwrap_or_else(|| Film::new(Set::new(&g.stage)));
-        let (mut v, _) = Game::build_car(&g.plan, &g.stage, g.car);
+        let start = Start { plan: g.plan.clone(), settings: g.v.settings, s: g.start, wreck: None, fixed: vec![], tune: Default::default() };
+        let mut v = start.car(&g.stage);
         v.settings = g.v.settings;
         g.stage.stand();
         let traces = self.screen.as_mut().map(|s| s.r.set_aside(&g.stage, &g.car.id));

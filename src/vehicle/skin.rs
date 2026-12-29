@@ -43,7 +43,7 @@ const MOUNT_KN: f64 = 0.0022;
 const DIRTY: [f64; 8] = [0.8, 1.0, 0.9, 0.9, 0.15, 1.0, 0.0, 1.2];
 /// Structure nodes each skin node follows.
 const BINDS: usize = 8;
-const OBS: usize = 12;
+const OBS: usize = 32;
 const CUTS: usize = 1024;
 /// Bytes for a packed node.
 const NODE: usize = 10;

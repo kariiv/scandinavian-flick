@@ -107,6 +107,9 @@ fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
+/// How hard it rains.
+const RAIN: f32 = 0.75;
+
 impl Sound {
     /// Opens the default output and starts playing.
     pub fn open(files: Arc<Files>, stage: &Stage, car: &'static crate::data::Car) -> Result<Sound, String> {
@@ -430,18 +433,21 @@ impl Sound {
         }));
 
         let mut s =
-            surface::State { speed: d as f32, inside: w.inside as f32, level: lev as f32, ..surface::State::default() };
-        let mut water = false;
+            surface::State { speed: d as f32, inside: w.inside as f32, level: lev as f32, rain: if v.rain { RAIN } else { 0.0 }, wet: v.rain as u8 as f32, ..surface::State::default() };
+        let (mut water, mut deep) = (false, 0.0f64);
         for q in 0..4 {
             let j = &v.wheels[q];
             let travel = (j.comp - self.comp[q]) / dt;
             self.comp[q] = j.comp;
             let limp = self.crash.wheels[q];
             let on = (j.contact && !limp.lost) as u8 as f64;
-            water |= on > 0.0 && j.surf == 7;
+            let pool = on > 0.0 && j.pool > 0.007;
+            water |= pool || on > 0.0 && j.surf == 7;
+            deep = f64::max(deep, if j.surf == 7 { 0.04 } else { j.pool });
             let load = if j.load > 6.0 { j.load / 3000.0 } else { j.load };
             s.tyres[q] = surface::Tyre {
-                surf: j.surf as f32,
+                surf: if pool { 7.0 } else { j.surf as f32 },
+                mix: j.mix,
                 speed: f64::max(d * on, j.omega.abs() * 0.32 * on * 0.7) as f32,
                 slide: (j.slide * on) as f32,
                 load: load.clamp(0.0, 2.0) as f32,
@@ -462,7 +468,11 @@ impl Sound {
         }
         let fx = self.fx();
         if water && !self.wet && d > 4.0 && self.ok("splash", 0.5) {
-            let k = (d / 30.0).clamp(0.1, 1.0);
+            let k = (d / 30.0).clamp(0.1, 1.0) * (0.35 + deep / 0.045).min(1.0);
+            // It also thumps under the floor.
+            if v.rain {
+                self.shot("splash", 1.1 * k * self.fx(), 0.05, Shot { to: Bus::Inside, low: 260.0, rate: 0.6, ..SHOT });
+            }
             self.hit("splash", 0.5 + 0.9 * k, Shot { low: 3200.0, ..SHOT }, 1.0, 2400.0);
         }
         self.wet = water;

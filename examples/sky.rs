@@ -12,7 +12,7 @@ fn main() {
         let (i, scale) = sky::paint(&c);
         println!(
             "{} {}: sun {:.1}, air {:.0} ms, sky {:.0} ms, scale {scale:.3}, light {:.2} {:.2?}, exposure {:.2}, key {:.3}, dome {:.2}",
-            a[2], flick::sun::name(&a[2], &a[3], clock), plan.sun().el, first.as_secs_f64() * 1e3, (now.elapsed() - first).as_secs_f64() * 1e3, c.intensity, c.sun, c.exposure, c.key, c.dome
+            a[2], flick::sun::weather(&a[3]), plan.sun().el, first.as_secs_f64() * 1e3, (now.elapsed() - first).as_secs_f64() * 1e3, c.intensity, c.sun, c.exposure, c.key, c.dome
         );
         // As the camera would show it.
         let k = scale * c.exposure;

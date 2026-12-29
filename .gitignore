@@ -1,6 +1,9 @@
 # Build output
 /target/
 
+# Game debug files
+/replays/
+
 # macOS
 .DS_Store
 

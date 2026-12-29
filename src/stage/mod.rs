@@ -1,9 +1,11 @@
 //! A rally stage: road, terrain, surfaces and everything placed along it.
 pub mod noise;
 pub mod notes;
+pub mod pools;
 pub mod roads;
 mod scatter;
 pub mod sides;
+pub mod soil;
 
 use crate::jsmath::*;
 use noise::*;
@@ -245,6 +247,8 @@ pub struct Ground {
     pub surf: u8,
     pub s: f64,
     pub d: f64,
+    /// What else is in the ground.
+    pub mix: soil::Mix,
 }
 
 /// An upright collision cylinder.
@@ -365,6 +369,8 @@ pub struct Stage {
     /// Circles kept free of trees: x, z, radius.
     pub clear: Vec<[f64; 3]>,
     pub solids: Vec<Solid>,
+    pub soil: soil::Soil,
+    pools: pools::Pools,
     rut: Vec<f32>,
     verge: Vec<[f32; 2]>,
     inner: f64,
@@ -749,11 +755,19 @@ impl Stage {
             trees: Trees::default(),
             clear: vec![],
             solids: vec![],
+            soil: Default::default(),
+            pools: Default::default(),
             rut,
             verge,
             inner: if snow { 1.7 } else { 2.1 },
             grid: HashMap::new(),
         };
+        if let Course::Real(r) = course {
+            st.soil = soil::lay(&st, r);
+        }
+        if kind != Kind::Snow {
+            st.pools = pools::lay(&st);
+        }
         st.notes = notes::build(&st);
         if place {
             scatter::place(&mut st);
@@ -980,6 +994,13 @@ impl Stage {
                 } else {
                     c
                 };
+                if !self.soil.map.is_empty() {
+                    if off <= 0.25 && !matches!(out.surf, surf::WATER | surf::ICE) {
+                        out.mix = self.road_mix(i, d, x, z);
+                    } else if out.surf == surf::GRASS {
+                        out.mix = self.land_mix(x, z);
+                    }
+                }
                 return out;
             }
         }
@@ -1001,6 +1022,9 @@ impl Stage {
         } else {
             surf::GRASS
         };
+        if out.surf == surf::GRASS {
+            out.mix = self.land_mix(x, z);
+        }
         out
     }
 
@@ -1028,6 +1052,14 @@ impl Stage {
     }
 
     /// Calls `f` with every standing solid within `r` of a point.
+    /// What it is, in a word.
+    pub fn solid_name(&self, id: usize) -> String {
+        match self.solids[id].kind {
+            SolidKind::Prop(p) => self.items[p].name.into(),
+            SolidKind::Rock => "a rock".into(),
+            SolidKind::Tree(_) => "a tree".into(),
+        }
+    }
     pub fn solids_near(&self, x: f64, z: f64, r: f64, mut f: impl FnMut(usize, &Solid)) {
         let lo = |v: f64| ((v - r - 3.0) / CELL).floor() as i64;
         let hi = |v: f64| ((v + r + 3.0) / CELL).floor() as i64;

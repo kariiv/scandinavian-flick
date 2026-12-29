@@ -22,6 +22,8 @@ pub enum Do {
     Leave,
     Photo,
     Save,
+    /// Keep the drive in a file.
+    Keep,
 }
 
 pub struct Reel {
@@ -36,6 +38,8 @@ pub struct Reel {
     /// A free camera was used, so there is one to go back to.
     mine: bool,
     pub hidden: bool,
+    /// It can be kept in a file; false once it is.
+    pub keep: bool,
     left: f64,
     to: Option<usize>,
     from: usize,
@@ -61,6 +65,7 @@ impl Reel {
             free: Free::default(),
             mine: false,
             hidden: false,
+            keep: tape.start.is_some() && tape.good(),
             left: 0.0,
             to: Some(from),
             from,
@@ -106,6 +111,7 @@ impl Reel {
             Cell::dial("camera", "Camera", self.eye().name().into(), 160.0),
             Cell::act("free", free),
             Cell::act("photo", "Photo"),
+            Cell { still: !self.keep, ..Cell::act("keep", if self.keep { "Save replay" } else { "Saved" }) },
             Cell::act("exit", "Leave replay"),
         ]
     }
@@ -141,6 +147,7 @@ impl Reel {
                 }
             }
             "photo" => return Some(Do::Photo),
+            "keep" => return self.keep.then_some(Do::Keep),
             "exit" => return Some(Do::Leave),
             id => self.turn(id, 1),
         }

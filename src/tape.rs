@@ -10,16 +10,16 @@ const EVERY: usize = 480;
 /// The most copies.
 const MARKS: usize = 120;
 /// Steps between points of the path.
-const PATH: usize = 24;
+pub const PATH: usize = 24;
 /// Half an hour; what comes later is not on the tape.
 const MOST: usize = 120 * 60 * 30;
 
 /// One step: what the car was told.
 #[derive(Clone, Copy)]
-struct Beat {
-    input: Input,
-    hold: bool,
-    lamps: bool,
+pub struct Beat {
+    pub input: Input,
+    pub hold: bool,
+    pub lamps: bool,
 }
 struct Mark {
     step: usize,
@@ -35,10 +35,12 @@ pub struct Spot {
 
 #[derive(Default)]
 pub struct Tape {
-    beats: Vec<Beat>,
-    settings: Vec<(usize, Settings)>,
+    /// What it began with, if it can be kept in a file.
+    pub start: Option<crate::clip::Start>,
+    pub(crate) beats: Vec<Beat>,
+    pub(crate) settings: Vec<(usize, Settings)>,
     /// Put back on the road before this step, at this station.
-    resets: Vec<(usize, f64)>,
+    pub(crate) resets: Vec<(usize, f64)>,
     marks: Vec<Mark>,
     /// How often the distance between them was doubled.
     sparse: u32,

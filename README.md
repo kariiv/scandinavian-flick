@@ -209,6 +209,14 @@ The game does not need this; the finished files are in `data/roads`.
 | F11 | Full screen |
 | P or Esc | Pause |
 
+**Mixed ground:** on the real roads every spot is a mixture of kinds: sand on dry rises, mud in hollows and beside lakes, clay in the fields, grass in the middle of the road, stones where cars cut corners or side roads join, bare patches in worn snow. The same mixture sets the look, the grip, the dust, the dirt on the car and the sound. The two made-up stages keep the ground of the original. `src/stage/soil.rs` lays it out, and `cargo run --release --example ground nouni` prints what a road is made of.
+
+**Weather:** clear, cloudy, mist, rain and snowfall, chosen under **Conditions**. Each stage offers those that suit it (`data/courses.json`). The weather and the start time are chosen separately, and neither changes the other.
+
+**Rain:** on gravel and asphalt. Asphalt loses about a quarter of its grip and gravel a tenth; soft tyres cope best, hard ones worst (`rain` in `data/tyres.json`, the ground in `TyreSet::on`). The computer drives to suit, and rivals have their own times for the wet. One stage each in Finland, Monte Carlo and Estonia is wet. Puddles lie in the ruts, at the edges and in hollows (`src/stage/pools.rs`). The car, the computer and the picture use the same depths: a wheel in a puddle is held back and pulls the car to that side, and at speed the tyres ride up on the water. After a change to grip or puddles, `FLICK_RAIN=1` before the command in `tools/times.py` measures those times again.
+
+**Replays:** choose **Save replay** while you watch a drive, and open it later under **Replays** in the main menu. The files are in the folder `replays` beside the saved game (on a Mac `~/Library/Application Support/Scandinavian Flick/replays`, on Windows `%APPDATA%\Scandinavian Flick\replays`). A file holds what the driver did, about 100 kB a minute, and the game drives it again, so it shows everything from any camera. A changed game can make another drive of it; the game says so and from when. To look into a crash, `--tell FILE.replay` writes every hit and every broken part.
+
 **Time of day:** each stage has its place on the map and its rally a date, so the sun stands where it really would at the start time. Change **Start time** in half hours beside the conditions; the page says how high the sun stands and when it rises and sets. It keeps its place during the stage. The sky is painted while the stage loads and costs nothing while driving. After sunset the lamps go on. Records and rivals' times count for the conditions, whatever the hour.
 
 **The start:** in the countdown the car is yours. Hold the handbrake with full throttle and let it go at Go; after that you see your reaction time. If you cross the line before Go, it is a false start and costs 10 s. As long as you touch nothing, the car stands by itself.
@@ -229,10 +237,12 @@ cargo run --release -- --stage snow --car vesper --camera cockpit
 | --- | --- |
 | `--stage` | `forest`, `snow`, `ouninpohja`, `lankamaa`, `vargasen`, `ransby`, `turini`, `braus`, `prangli`, `nouni`, `postitee` |
 | `--car` | `halden`, `vesper`, `tarn` |
-| `--light` | `evening`, `mist` (gravel); `clear`, `night` (snow); `clear`, `evening` (asphalt) |
+| `--light` | Weather: `evening` (clear), `cloudy`, `mist`, `rain` on gravel; `clear`, `cloudy`, `night` (snowfall) on snow; `clear`, `cloudy`, `mist`, `rain` on asphalt |
 | `--clock 21:30` | Time of day at the start; the sun stands where it really would |
 | `--camera` | `chase`, `far`, `bonnet`, `cockpit`, `bumper` |
 | `--reverse` | Drive the stage the other way |
+| `--open FILE.replay` | Watch a saved drive |
+| `--tell FILE.replay` | Write what happened to the car in a saved drive, and quit |
 | `--ai` | The computer drives |
 | `--mute` | No sound |
 | `--bench 10` | Drive by itself for 10 seconds and print the frame rate |

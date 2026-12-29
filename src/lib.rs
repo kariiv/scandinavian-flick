@@ -22,6 +22,7 @@ pub mod hud;
 pub mod render;
 pub mod audio;
 pub mod tape;
+pub mod clip;
 pub mod film;
 pub mod bar;
 pub mod pad;

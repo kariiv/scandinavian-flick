@@ -18,7 +18,16 @@
     "name": "Golden evening",
     "clock": 1180,
     "temp": 20,
-    "sky": "Low sun, dry",
+    "sky": "Clear sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 1180,
+    "temp": 17,
+    "sky": "Grey sky, dry",
     "night": 0,
     "mist": 0
    },
@@ -30,6 +39,15 @@
     "sky": "Mist, damp gravel",
     "night": 0,
     "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 1180,
+    "temp": 13,
+    "sky": "Rain, wet gravel",
+    "night": 0,
+    "mist": 0.3
    }
   }
  },
@@ -52,7 +70,16 @@
     "name": "Golden evening",
     "clock": 1180,
     "temp": 19,
-    "sky": "Low sun, dry",
+    "sky": "Clear sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 1180,
+    "temp": 16,
+    "sky": "Grey sky, dry",
     "night": 0,
     "mist": 0
    },
@@ -64,6 +91,15 @@
     "sky": "Mist, damp gravel",
     "night": 0,
     "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 1180,
+    "temp": 12,
+    "sky": "Rain, wet gravel",
+    "night": 0,
+    "mist": 0.3
    }
   }
  },
@@ -86,7 +122,16 @@
     "name": "Golden evening",
     "clock": 1180,
     "temp": 19,
-    "sky": "Low sun, dry road",
+    "sky": "Clear sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 1180,
+    "temp": 16,
+    "sky": "Grey sky, dry road",
     "night": 0,
     "mist": 0
    },
@@ -98,6 +143,15 @@
     "sky": "Mist, damp asphalt",
     "night": 0,
     "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 1180,
+    "temp": 12,
+    "sky": "Rain, wet road",
+    "night": 0,
+    "mist": 0.3
    }
   }
  },
@@ -120,7 +174,16 @@
     "name": "Golden evening",
     "clock": 1180,
     "temp": 18,
-    "sky": "Low sun, dry",
+    "sky": "Clear sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 1180,
+    "temp": 15,
+    "sky": "Grey sky, dry",
     "night": 0,
     "mist": 0
    },
@@ -132,6 +195,15 @@
     "sky": "Mist, damp gravel",
     "night": 0,
     "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 1180,
+    "temp": 11,
+    "sky": "Rain, wet gravel",
+    "night": 0,
+    "mist": 0.3
    }
   }
  },
@@ -154,7 +226,16 @@
     "name": "Golden evening",
     "clock": 1180,
     "temp": 19,
-    "sky": "Low sun, dry",
+    "sky": "Clear sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 1180,
+    "temp": 16,
+    "sky": "Grey sky, dry",
     "night": 0,
     "mist": 0
    },
@@ -166,6 +247,15 @@
     "sky": "Mist, damp gravel",
     "night": 0,
     "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 1180,
+    "temp": 12,
+    "sky": "Rain, wet gravel",
+    "night": 0,
+    "mist": 0.3
    }
   }
  },
@@ -188,16 +278,43 @@
     "name": "Clear cold morning",
     "clock": 520,
     "temp": 1,
-    "sky": "Clear and cold, ice in the shade",
+    "sky": "Clear sky, dry road, ice in the shade",
     "night": 0,
     "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 520,
+    "temp": 2,
+    "sky": "Grey sky, dry road",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Mist",
+    "clock": 520,
+    "temp": 3,
+    "sky": "Mist, damp asphalt",
+    "night": 0,
+    "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 520,
+    "temp": 5,
+    "sky": "Rain, wet road",
+    "night": 0,
+    "mist": 0.3
    },
    "evening": {
     "id": "evening",
     "name": "Golden evening",
     "clock": 1010,
     "temp": 5,
-    "sky": "Low sun, dry road, ice in the shade",
+    "sky": "Clear sky, dry road, ice in the shade",
     "night": 0,
     "mist": 0
    }
@@ -222,16 +339,43 @@
     "name": "Clear cold morning",
     "clock": 520,
     "temp": 2,
-    "sky": "Clear and cold, ice in the shade",
+    "sky": "Clear sky, dry road, ice in the shade",
     "night": 0,
     "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 520,
+    "temp": 3,
+    "sky": "Grey sky, dry road",
+    "night": 0,
+    "mist": 0
+   },
+   "mist": {
+    "id": "mist",
+    "name": "Mist",
+    "clock": 520,
+    "temp": 4,
+    "sky": "Mist, damp asphalt",
+    "night": 0,
+    "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 520,
+    "temp": 6,
+    "sky": "Rain, wet road",
+    "night": 0,
+    "mist": 0.3
    },
    "evening": {
     "id": "evening",
     "name": "Golden evening",
     "clock": 1010,
     "temp": 7,
-    "sky": "Low sun, dry road, ice in the shade",
+    "sky": "Clear sky, dry road, ice in the shade",
     "night": 0,
     "mist": 0
    }
@@ -256,7 +400,16 @@
     "name": "Clear cold morning",
     "clock": 540,
     "temp": -12,
-    "sky": "Clear, hard snow",
+    "sky": "Clear sky, hard snow",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 540,
+    "temp": -9,
+    "sky": "Grey sky, hard snow",
     "night": 0,
     "mist": 0
    },
@@ -265,7 +418,7 @@
     "name": "Night with snowfall",
     "clock": 1110,
     "temp": -8,
-    "sky": "Dark, snowing",
+    "sky": "Snowing",
     "night": 1,
     "mist": 0.4
    }
@@ -290,7 +443,16 @@
     "name": "Clear cold morning",
     "clock": 540,
     "temp": -10,
-    "sky": "Clear, hard snow",
+    "sky": "Clear sky, hard snow",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 540,
+    "temp": -7,
+    "sky": "Grey sky, hard snow",
     "night": 0,
     "mist": 0
    },
@@ -299,7 +461,7 @@
     "name": "Night with snowfall",
     "clock": 1110,
     "temp": -7,
-    "sky": "Dark, snowing",
+    "sky": "Snowing",
     "night": 1,
     "mist": 0.4
    }
@@ -324,7 +486,16 @@
     "name": "Golden evening",
     "clock": 1180,
     "temp": 17,
-    "sky": "Low sun, dry",
+    "sky": "Clear sky, dry",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 1180,
+    "temp": 14,
+    "sky": "Grey sky, dry",
     "night": 0,
     "mist": 0
    },
@@ -336,6 +507,15 @@
     "sky": "Mist, damp gravel",
     "night": 0,
     "mist": 1
+   },
+   "rain": {
+    "id": "rain",
+    "name": "Rain",
+    "clock": 1180,
+    "temp": 10,
+    "sky": "Rain, wet gravel",
+    "night": 0,
+    "mist": 0.3
    }
   }
  },
@@ -358,7 +538,16 @@
     "name": "Clear cold morning",
     "clock": 500,
     "temp": -9,
-    "sky": "Clear, hard snow",
+    "sky": "Clear sky, hard snow",
+    "night": 0,
+    "mist": 0
+   },
+   "cloudy": {
+    "id": "cloudy",
+    "name": "Cloudy",
+    "clock": 500,
+    "temp": -6,
+    "sky": "Grey sky, hard snow",
     "night": 0,
     "mist": 0
    },
@@ -367,7 +556,7 @@
     "name": "Night with snowfall",
     "clock": 1110,
     "temp": -6,
-    "sky": "Dark, snowing",
+    "sky": "Snowing",
     "night": 1,
     "mist": 0.4
    }

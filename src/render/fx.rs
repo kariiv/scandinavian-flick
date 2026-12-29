@@ -1,6 +1,7 @@
 //! Dust, spray, stones, tyre marks, weather and flames.
+use crate::stage::soil::{blend, pure, Mix};
 use super::tex::{self, Img};
-use crate::stage::Stage;
+use crate::stage::{pools::FILM, Stage};
 use crate::vehicle::{Event, EventKind, Vehicle};
 use bytemuck::{Pod, Zeroable};
 use glam::{Quat, Vec3};
@@ -28,6 +29,27 @@ const THROWN: [[f32; 4]; 8] = [
     [0.0, 0.05, 0.0, 0.0],
     [0.0, 0.0, 0.4, 0.0],
 ];
+/// The same for sand, mud, clay, turf and stones, and the colour of their dust.
+const MIXED: [([f32; 4], Vec3); 5] = [
+    ([1.35, 0.3, 0.05, 0.0], Vec3::new(0.56, 0.45, 0.3)),
+    ([0.0, 0.1, 1.5, 0.0], Vec3::new(0.13, 0.095, 0.065)),
+    ([0.15, 0.08, 0.9, 0.0], Vec3::new(0.32, 0.2, 0.13)),
+    ([0.16, 0.12, 0.9, 0.0], Vec3::new(0.16, 0.125, 0.07)),
+    ([0.7, 1.1, 0.05, 0.0], Vec3::new(0.4, 0.36, 0.3)),
+];
+/// What a wheel throws up from mixed ground, and its colour.
+fn thrown(snow: bool, surf: usize, mix: &Mix) -> ([f32; 4], Vec3) {
+    let (t, c) = (THROWN[surf], dust(snow, surf));
+    if pure(mix) {
+        return (t, c);
+    }
+    let v = |base: f32, of: &dyn Fn(usize) -> f32| blend(mix, base as f64, |k| of(k) as f64) as f32;
+    let out = std::array::from_fn(|i| v(t[i], &|k| MIXED[k].0[i]));
+    // Little of the colour comes from what hardly flies.
+    let w = |t: &[f32; 4]| t[0] + t[1] * 0.3 + t[2] * 0.3 + 0.02;
+    let all = v(w(&t), &|k| w(&MIXED[k].0));
+    (out, Vec3::from_array(std::array::from_fn(|i| v(c[i] * w(&t), &|k| MIXED[k].1[i] * w(&MIXED[k].0)) / all)))
+}
 pub(super) const SNOW: Vec3 = Vec3::new(0.9, 0.93, 0.98);
 const WATER: Vec3 = Vec3::new(0.66, 0.74, 0.84);
 const DROPS: Vec3 = Vec3::new(0.62, 0.7, 0.8);
@@ -133,6 +155,8 @@ struct Wheel {
     leaves: f32,
     water: f32,
     surf: usize,
+    thrown: [f32; 4],
+    col: Vec3,
     contact: bool,
 }
 
@@ -216,6 +240,7 @@ pub struct Fx {
     snow: bool,
     night: bool,
     falling: bool,
+    rain: bool,
     exposure: f32,
     gust: f32,
     mist: f32,
@@ -286,7 +311,10 @@ impl Fx {
             shown: 0,
         };
         let mut list = vec![];
-        if snow {
+        if c.rain {
+            list.push(air(3.0, 9000, [15.0, 10.0, 15.0], 0.0011));
+            list.push(air(3.0, 15000, [52.0, 22.0, 52.0], 0.0026));
+        } else if snow {
             list.push(air(0.0, 11000, [18.0, 11.0, 18.0], 0.0044));
             list.push(air(0.0, 15000, [62.0, 26.0, 62.0], 0.0092));
         } else {
@@ -300,6 +328,7 @@ impl Fx {
             snow,
             night: c.night,
             falling: c.falling,
+            rain: c.rain,
             exposure: c.exposure,
             gust: c.wind,
             mist: c.mist,
@@ -450,6 +479,12 @@ impl Fx {
         u.p = p;
         u.known = true;
         u.surf = surf;
+        (u.thrown, u.col) = thrown(self.snow, surf, &g.mix);
+        if self.rain {
+            let t = u.thrown;
+            u.thrown = [0.0, t[1] * 0.6, t[2] + 0.3 * t[0].min(1.0), 0.0];
+            u.col *= 0.6;
+        }
         u.contact = w.contact;
         if u.prev.distance_squared(p) > 25.0 {
             u.prev = p;
@@ -465,8 +500,9 @@ impl Fx {
             self.wheels[i] = u;
             return;
         }
-        self.mark(s, i, p.x, p.z, w.slide as f32, surf, spec.wheel.width as f32 / 2.0);
-        let t = THROWN[surf];
+        let flood = if surf == 7 { 1.0 } else { ((w.pool - FILM) as f32 / 0.02).clamp(0.0, 1.2) };
+        self.mark(s, i, p.x, p.z, w.slide as f32, if flood > 0.1 { 7 } else { surf }, spec.wheel.width as f32 / 2.0);
+        let t = u.thrown;
         let (ahead, left) = (q * Vec3::Z, q * Vec3::X);
         let a = -w.steer as f32;
         let roll = ahead * a.cos() - left * a.sin();
@@ -484,7 +520,7 @@ impl Fx {
             return;
         }
         let th = Throw { v: u.v, slip, roll, turn, left, slide, side, speed };
-        let (dc, dirt) = (dust(self.snow, surf), dust(self.snow, surf) * if (3..=5).contains(&surf) { 0.98 } else { 0.74 });
+        let (dc, dirt) = (u.col, u.col * if (3..=5).contains(&surf) { 0.98 } else { 0.74 });
         let out = left * side;
         let k = load * dt;
         if t[0] > 0.0 {
@@ -589,9 +625,32 @@ impl Fx {
                 self.bit(p, v, r, c, 2.4, 0.12, l, 0.05);
             }
         }
-        if surf == 7 && speed > 2.0 {
-            let hard = (speed / 16.0).min(1.3);
-            u.water += (40.0 + 130.0 * hard) * dt;
+        // Spray from the wet road.
+        if self.rain && flood < 0.05 && speed > 3.0 {
+            let hard = (speed / 28.0).min(1.4);
+            let c = if surf == 6 { WATER * 0.8 } else { WATER.lerp(u.col * 1.6, 0.5) };
+            u.water += ((8.0 + 50.0 * hard) * if rear { 1.3 } else { 0.6 } + slide * 5.0) * dt;
+            while u.water > 1.0 {
+                u.water -= 1.0;
+                let v = self.throw(&th);
+                let g = &mut self.rng;
+                let at = u.prev.lerp(u.p, g.next());
+                let (r, gr, l, a) = (g.to(0.12, 0.26), g.to(0.6, 1.3) + 0.5 * hard, g.to(0.7, 1.7), (0.03 + 0.055 * hard) * g.to(0.6, 1.4));
+                let w = u.v * g.to(0.25, 0.6) + out * g.to(0.0, 1.2) + Vec3::Y * g.to(0.4, 1.6) * hard;
+                let m = more(None, -0.9, 1.4, 0.008, 0.5, h, 0.08);
+                self.puff(Vec3::new(at.x, h + r * 0.6, at.z), w, r, gr, l, a, c, m);
+                for k in [0.7, 1.1] {
+                    let g = &mut self.rng;
+                    let (r, l, v) = (g.to(0.0015, 0.005), g.to(0.4, 0.9), v * k * g.to(0.8, 1.3));
+                    self.streak(Vec3::new(at.x, h + 0.05, at.z), v, r, DROPS, 0.55, l, 1.0, 0.0, 0.5);
+                }
+            }
+        }
+        if flood > 0.05 && speed > 2.0 {
+            // A puddle is over at once, so all of it comes at once.
+            let (deep, much) = if surf == 7 { (1.0, 1.0) } else { (0.45 + 0.5 * flood, 1.2 + 1.2 * flood) };
+            let hard = (speed / 16.0).min(1.3) * deep;
+            u.water += (40.0 + 130.0 * hard) * much * dt;
             while u.water > 1.0 {
                 u.water -= 1.0;
                 let g = &mut self.rng;
@@ -686,9 +745,9 @@ impl Fx {
 
     /// Dust or snow thrown up all around, by a landing or a blow.
     fn burst(&mut self, at: Vec3, surf: usize, k: f32, out: Vec3, still: Vec3) {
-        let t = THROWN[surf];
-        let c = if t[3] > 0.0 { SNOW } else if surf == 7 { WATER } else { dust(self.snow, surf) };
-        let wet = (surf == 7) as u8 as f32;
+        let t = if self.rain { [0.0; 4] } else { THROWN[surf] };
+        let c = if t[3] > 0.0 { SNOW } else if surf == 7 || self.rain { WATER } else { dust(self.snow, surf) };
+        let wet = (surf == 7 || self.rain) as u8 as f32;
         for _ in 0..((8.0 + 20.0 * k) * (t[0] + t[3] + wet + 0.2).min(1.0)) as usize {
             let g = &mut self.rng;
             let (a, e) = (g.next() * TAU, g.to(0.8, 4.2) * k + 0.4);
@@ -810,7 +869,7 @@ impl Fx {
         self.flash *= (-dt * 26.0).exp();
         if dt > 0.001 {
             let (a, b) = (self.wheels[2], self.wheels[3]);
-            let (ta, tb) = (THROWN[a.surf], THROWN[b.surf]);
+            let (ta, tb) = (a.thrown, b.thrown);
             if a.contact || b.contact {
                 self.trail += (ta[0] + tb[0] + ta[3] + tb[3]) * 0.5 * (speed - 7.0).max(0.0) * 0.85 * dt;
             }
@@ -826,7 +885,7 @@ impl Fx {
                 let (up, r, gr) = (g.to(0.15, 0.8), g.to(0.32, 0.52), g.to(0.9, 1.9) + speed * 0.02);
                 let life = if snow { g.to(2.2, 4.5) } else { g.to(5.0, 9.0) };
                 let alpha = if snow { 0.055 } else { 0.05 } + 0.0018 * speed;
-                let c = if snow { SNOW } else { dust(self.snow, a.surf) };
+                let c = if snow { SNOW } else { a.col };
                 let m = more(None, if snow { -0.35 } else { 0.03 }, 1.5, 0.0, 0.7, h, 0.2);
                 self.puff(Vec3::new(p.x, h + up, p.z), v, r, gr, life, alpha, c, m);
             }
@@ -905,6 +964,7 @@ impl Fx {
                     if self.mist <= 0.3 { 0.9 } else { 0.5 } * thin,
                     a.n,
                 ),
+                3 => (Vec3::new(wind.x * 1.6, -8.8, wind.z * 1.6), 1.0, a.n),
                 _ => (Vec3::new(wind.x * 0.5, -0.7, wind.z * 0.5), 1.0, a.n),
             };
             a.off = (a.off + a.fall * dt) % (a.size * 4.0);

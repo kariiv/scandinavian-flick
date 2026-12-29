@@ -1,5 +1,6 @@
 //! Tyres on the ground, stones in the wheel arches, wind and rain.
 use super::dsp::{both, one, Bank};
+use crate::stage::soil::{blend, pure, Mix};
 use libm::{cos, exp, pow, sin};
 
 const TAU: f64 = 6.283185307;
@@ -19,10 +20,21 @@ const GROUND: [[f64; 22]; 8] = [
     [0.52, 130., 0.5, 480., 1.1, 9., 850., 0.7, 0.4, 0.22, 1., 470., 1.1, 0.75, 0.4, 2500., 4., 0.15, 0., 0., 0., 1.],
 ];
 
+/// The same for sand, mud, clay, turf and stones.
+const MIXED: [[f64; 22]; 5] = [
+    [0.52, 130., 0.4, 300., 1.2, 14., 1700., 0.8, 0.3, 0.12, 1.5, 340., 1.3, 0.7, 0.2, 2600., 3., 0.05, 0., 0., 0., 0.],
+    [0.6, 105., 0.5, 260., 1.2, 7., 520., 0.7, 0.4, 0.03, 1.2, 280., 1.2, 0.8, 0.45, 1300., 5., 0.1, 0., 0.12, 0., 0.35],
+    [0.45, 125., 0.38, 380., 1., 5., 700., 0.5, 0.25, 0.03, 1., 420., 1., 0.5, 0.3, 1600., 4., 0.05, 0., 0.2, 0., 0.12],
+    GROUND[2],
+    [0.6, 170., 0.64, 380., 1., 14., 1100., 0.65, 1.5, 0., 2.2, 440., 1.1, 2.6, 0.55, 2200., 6., 0.8, 0., 0., 0., 0.],
+];
+
 /// One wheel, as sent by the game.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Tyre {
     pub surf: f32,
+    /// What else is in the ground.
+    pub mix: Mix,
     pub speed: f32,
     pub slide: f32,
     pub load: f32,
@@ -42,6 +54,8 @@ pub struct Tyre {
 pub struct State {
     pub speed: f32,
     pub rain: f32,
+    /// Water on the road, 0 to 1.
+    pub wet: f32,
     pub inside: f32,
     pub level: f32,
     pub tyres: [Tyre; 4],
@@ -102,6 +116,9 @@ pub struct Surface {
 fn scaled(sr: f64, p: f64, list: &[[f64; 3]]) -> Bank {
     Bank::ringing(sr, &list.iter().map(|[f, t, g]| [f * p, *t, *g]).collect::<Vec<_>>())
 }
+
+/// How much louder rain is than in the original game, on the roof and outside.
+const LOUD: [f64; 2] = [4.0, 16.0];
 
 impl Surface {
     pub fn new(sr: f64) -> Surface {
@@ -175,13 +192,22 @@ impl Surface {
         let m = self.m;
         self.speed += (m.speed as f64 - self.speed) * d;
         self.rain += (m.rain as f64 - self.rain) * d * 0.3;
+        let wet = m.wet as f64;
         self.inside += (m.inside as f64 - self.inside) * d;
         self.level += (m.level as f64 - self.level) * d;
         for i in 0..4 {
             let (e, t) = (&mut self.w[i], m.tyres[i]);
             let g = &GROUND[(t.surf as i32).clamp(0, 7) as usize];
             for f in 0..22 {
-                e.p[f] += (g[f] - e.p[f]) * x;
+                let to = if pure(&t.mix) { g[f] } else { blend(&t.mix, g[f], |k| MIXED[k][f]) };
+                // Water under the tyres: it hisses, and asphalt does not squeal.
+                let to = match f {
+                    9 => to + 0.1 * wet,
+                    20 => to * (1.0 - 0.85 * wet),
+                    21 => f64::max(to, 0.42 * wet),
+                    _ => to,
+                };
+                e.p[f] += (to - e.p[f]) * x;
             }
             e.v += ((t.speed as f64).abs() - e.v) * d;
             e.s += (f64::min(25.0, (t.slide as f64).abs()) - e.s) * d;
@@ -526,6 +552,8 @@ impl Surface {
                 air[i] = (w[1] * 7.0 + self.wt[i] * 0.75) * wind * gust;
             }
             if self.rain > 0.004 {
+                // In a rally car it has to be heard over the engine.
+                let loud = LOUD.map(|k| 1.0 + (k - 1.0) * self.m.wet as f64);
                 let f = (60.0 + 1500.0 * self.rain) * (1.0 + s_ * 0.02) / b;
                 let s = one(&mut c);
                 let mut m = 0.0;
@@ -533,10 +561,10 @@ impl Surface {
                     let k = s / f;
                     m = (0.2 + 2.2 * k * k * k * k) * (0.5 + 0.5 * self.rain);
                 }
-                let w = self.roof.shaped(|_, g| g * m * 0.085);
+                let w = self.roof.shaped(|_, g| g * m * 0.085) * loud[0];
                 self.rh += (nn - self.rh) * 0.15;
                 self.rh2 += (self.rh - self.rh2) * 0.06;
-                let q = (self.rh - self.rh2) * self.rain * 0.3;
+                let q = (self.rh - self.rh2) * self.rain * 0.3 * loud[1];
                 air[0] += w * self.inside * 0.8 + q * (1.0 - 0.75 * self.inside);
                 air[1] += w * self.inside * 0.62 + q * (1.0 - 0.75 * self.inside) * 0.9;
             }

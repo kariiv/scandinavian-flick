@@ -84,28 +84,25 @@ impl Sun {
     }
 }
 
-/// Weather and hour in a few words.
-pub fn name(course: &str, light: &str, minutes: u32) -> String {
+/// The weather in a word. It says nothing of the hour, which is chosen by itself.
+pub fn weather(light: &str) -> &'static str {
+    match light {
+        "mist" => "Mist",
+        "rain" => "Rain",
+        "night" => "Snowfall",
+        "cloudy" => "Cloudy",
+        _ => "Clear",
+    }
+}
+/// The part of the day.
+fn part(course: &str, minutes: u32) -> &'static str {
     let s = over(course, minutes);
     let am = s.az < 180.0;
-    let part = match s.el {
-        e if e < -6.0 => "night",
-        e if e < -0.5 => if am { "dawn" } else { "dusk" },
-        _ if (660..840).contains(&minutes) => "midday",
-        _ => if am { "morning" } else if minutes >= 990 { "evening" } else { "afternoon" },
-    };
-    let big = |s: &str| s[..1].to_uppercase() + &s[1..];
-    match light {
-        "mist" => format!("Misty {part}"),
-        "night" => if part == "night" { "Night with snowfall".into() } else { format!("Snowfall, {part}") },
-        _ => match part {
-            "night" => "Clear night".into(),
-            "morning" if s.el < 5.0 => "Sunrise".into(),
-            "evening" | "afternoon" if s.el < 3.0 => "Sunset".into(),
-            "evening" if s.el < 26.0 => "Golden evening".into(),
-            "morning" if light == "clear" => "Clear cold morning".into(),
-            p => big(p),
-        },
+    match s.el {
+        e if e < -6.0 => "Night",
+        e if e < -0.5 => if am { "Dawn" } else { "Dusk" },
+        _ if (660..840).contains(&minutes) => "Midday",
+        _ => if am { "Morning" } else if minutes >= 990 { "Evening" } else { "Afternoon" },
     }
 }
 /// What the player reads about the hour chosen.
@@ -122,7 +119,7 @@ pub fn about(course: &str, minutes: u32) -> String {
         "The sun is below the horizon.".into()
     };
     let day = times(course).map_or(String::new(), |[a, b]| format!(" It rises at {} and sets at {}.", clock(a), clock(b)));
-    stands + &day
+    format!("{}. {stands}{day}", part(course, minutes))
 }
 
 /// All that the light on a stage comes from.
@@ -138,8 +135,11 @@ impl Plan {
         over(&self.stage, self.hour())
     }
     pub fn daylight(&self) -> Daylight {
-        let seed = self.stage.bytes().chain(self.light.bytes()).fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
-        Daylight { weather: self.light.clone(), sun: self.sun(), seed: seed.wrapping_add(self.hour() / 30) }
+        // On these roads the clear sky of the afternoon is a warmer one.
+        let warm = self.light == "clear" && self.place().conditions.contains_key("evening") && self.hour() >= 720;
+        let light = if warm { "evening" } else { &self.light };
+        let seed = self.stage.bytes().chain(light.bytes()).fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+        Daylight { weather: light.into(), sun: self.sun(), seed: seed.wrapping_add(self.hour() / 30) }
     }
 }
 
@@ -164,7 +164,7 @@ mod tests {
         for e in crate::rally::EVENTS.iter() {
             for l in e.legs() {
                 let s = over(&l.course, l.clock);
-                println!("{} {} {}:{:02}: {:.1} high, {:.0}: {}", e.id, l.course, l.clock / 60, l.clock % 60, s.el, s.az, name(&l.course, &l.light, l.clock));
+                println!("{} {} {}:{:02}: {:.1} high, {:.0}: {}", e.id, l.course, l.clock / 60, l.clock % 60, s.el, s.az, weather(&l.light));
                 assert_eq!(l.light == "night", s.dark(), "{} at {}", l.course, l.clock);
             }
         }

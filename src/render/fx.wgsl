@@ -79,7 +79,11 @@ fn rnd(n: u32, k: u32) -> f32 { var i = (n * 374761393u) ^ (k * 668265263u) ^ 21
   let size = W.size.w * (.55 + .9 * s.w); let w = max(size, least(d) * .6); let thin = size / w; var st = (W.fall.xyz - X.camv.xyz) * .0038; st -= V * dot(st, V); var L = min(length(st), .9); var dir = F.right.xyz; if (L > 1e-4) { dir = st / L; }
   let e = abs(c - ctr) / (box * .5); let edge = smoothstep(1., .82, max(e.x, max(e.y, e.z))); let near = smoothstep(.45, select(1.1, 2.4, kind < .5), d);
   let sh = airShadow(c); let sky = skyAmb(c); let S = F.sun.xyz; let mu = max(dot(V, S), 0.); var lit = vec3f(0.); var al = 0.; var p = c;
-  if (kind > 1.5) {
+  if (kind > 2.5) { // rain
+    let sp = W.fall.xyz - X.camv.xyz; var h = sp * .011; h -= V * dot(h, V); L = min(length(h), .5) + w; if (L > w + 1e-4) { dir = normalize(h); }
+    let side = normalize(cross(dir, V)); p = c + dir * q.x * L + side * q.y * w; o.k = vec3f(L / w, 0., 0.);
+    lit = vec3f(.9, .96, 1.) * (sky * 1.25 + F.sunc.rgb * .3183 * sh * (.3 + 3. * pow(mu, 6.)) + lampAir(c) * .5); al = .27 * near * edge * thin;
+  } else if (kind > 1.5) {
     let x = t * (1.5 + 2. * s.x) + ph; let b = t * (1. + 2. * s.z) + ph * 3.; let N = normalize(vec3f(-sin(x) * cos(b), .6 + .4 * sin(b), cos(x) * cos(b))); var A = vec3f(cos(x), sin(b) * .5, sin(x)); A = normalize(A - N * dot(A, N)); let B = cross(N, A);
     p = c + A * q.x * w * 1.6 + B * q.y * w + dir * dot(q, vec2f(.5)) * L * .4; let ns = abs(dot(N, S)); let alb = mix(vec3f(.42, .27, .05), vec3f(.3, .12, .03), s.y) * (.7 + .6 * s.z);
     lit = alb * (F.sunc.rgb * .3183 * sh * (.35 * ns + 1.2 * mu * ns + .25) + sky * .8); al = near * edge; o.k = vec3f(1., 0., 1.);

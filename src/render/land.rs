@@ -3,6 +3,7 @@
 use super::tex::{half, mips, Img};
 use crate::data::TREES;
 use crate::jsmath::*;
+use crate::stage::pools::DEEPEST;
 use crate::stage::{noise, roads::Cover, FeatKind, Stage};
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
@@ -187,6 +188,15 @@ pub fn sides(s: &Stage) -> Vec<Img> {
     vec![Img { w: t.n as u32, h: t.nz as u32, data: t.side.iter().flat_map(|c| [c[0], c[1], 0, 0]).collect() }]
 }
 
+/// Sand, mud, clay and stones.
+pub fn soil(s: &Stage) -> Vec<Img> {
+    let m = &s.soil;
+    if m.map.is_empty() {
+        return vec![Img { w: 1, h: 1, data: vec![0; 4] }];
+    }
+    mips(Img { w: m.n as u32, h: m.nz as u32, data: m.map.as_flattened().to_vec() }, false)
+}
+
 /// Terrain heights for one level of detail; coarse levels dip under the road.
 pub fn heights(s: &Stage, step: usize) -> Vec<f32> {
     let t = &s.terrain;
@@ -262,8 +272,10 @@ pub struct RoadVertex {
     pub n: [f32; 3],
     /// Station, offset and half width.
     pub road: [f32; 3],
-    /// Asphalt, ice and wetness.
+    /// Asphalt, ice, the ford, and depth of a puddle.
     pub kind: [u8; 4],
+    /// Turf in the middle, stones on the left and right.
+    pub soil: [u8; 4],
 }
 
 pub const NEAR: (&[f64], &[f64]) = (
@@ -294,7 +306,8 @@ pub fn road(t: &Stage, from: usize, to: usize, step: usize, rows: (&[f64], &[f64
                 p: [px as f32, y as f32, pz as f32],
                 n: [0.0, 1.0, 0.0],
                 road: [g as f32, d as f32, hw as f32],
-                kind: [(t.tar[g] * 255.0) as u8, (t.ice[g] * 255.0) as u8, (t.wet[g] * 255.0) as u8, 0],
+                kind: [(t.tar[g] * 255.0) as u8, (t.ice[g] * 255.0) as u8, (t.wet[g] * 255.0) as u8, (t.pool(g as f64, d) / DEEPEST * 255.0) as u8],
+                soil: t.soil.road.get(g).map_or([0; 4], |r| [r[0], r[1], r[2], 0]),
             });
             if it > 0 && f > 0 {
                 let (p, l) = ((it * lt + f) as u32, lt as u32);
