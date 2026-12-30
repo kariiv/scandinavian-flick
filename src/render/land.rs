@@ -165,7 +165,8 @@ pub fn control(s: &Stage) -> Vec<Img> {
             }
         }
     }
-    if let Some(m) = s.real() {
+    let m = s.data();
+    if !s.course.0.made {
         // Fields, with soft edges.
         for y in 0..cz {
             for x in 0..c {
@@ -372,8 +373,8 @@ pub fn water(t: &Stage) -> (Vec<[f32; 4]>, Vec<u32>) {
             q += 40.0;
         }
     }
-    if let Some(m) = t.real().filter(|_| !t.is_snow()) {
-        for ([x, z], y) in m.lake_cells() {
+    if !t.is_snow() {
+        for ([x, z], y) in t.data().lake_cells() {
             let e = v.len() as u32;
             for (a, b) in [(0.0, 0.0), (10.0, 0.0), (0.0, 10.0), (10.0, 10.0)] {
                 v.push([(x + a) as f32, y as f32, (z + b) as f32, 1.0]);
@@ -416,46 +417,37 @@ pub fn water(t: &Stage) -> (Vec<[f32; 4]>, Vec<u32>) {
     (v, ix)
 }
 
+/// How many points the hills beyond the edge have: around, and outwards.
+pub const RING: [usize; 2] = [288, 44];
+/// The place of one of them, and how far it is from the edge.
+pub fn ring(size: [f64; 2], wide: f64, i: usize, y: usize) -> ([f64; 2], f64) {
+    let half = size.map(|v| v / 2.0 - 6.0);
+    let a = i as f64 / RING[0] as f64 * std::f64::consts::TAU;
+    let (c, s) = (a.cos(), a.sin());
+    let edge = if half[0] == half[1] {
+        half[0] / c.abs().max(s.abs())
+    } else {
+        f64::min(half[0] / c.abs().max(1e-9), half[1] / s.abs().max(1e-9))
+    };
+    let g = edge + wide * (y as f64 / (RING[1] - 1) as f64).powf(2.1);
+    ([c * g, s * g], g - edge)
+}
 /// Hills beyond the edge of the terrain: position and normal.
 pub fn hills(t: &Stage) -> (Vec<[f32; 6]>, Vec<u32>) {
-    const N: usize = 288;
-    const R: usize = 44;
-    let snow = t.is_snow();
-    let half = t.size.map(|v| v / 2.0 - 6.0);
-    // The mountains of the invented snow stage are made here; real ones are in the map data.
-    let alps = snow && t.real().is_none();
-    let wide = if alps || t.real().is_some() { 11e3 } else { 5200.0 };
+    const N: usize = RING[0];
+    const R: usize = RING[1];
+    let data = t.data();
+    let wide = data.around.as_ref().map_or(11e3, |a| a.0);
     let mut p = vec![];
     let mut ix: Vec<u32> = vec![];
     for y in 0..R {
         for i in 0..N {
-            let a = i as f64 / N as f64 * std::f64::consts::TAU;
-            let (c, s) = (a.cos(), a.sin());
-            let edge = if half[0] == half[1] {
-                half[0] / c.abs().max(s.abs())
-            } else {
-                f64::min(half[0] / c.abs().max(1e-9), half[1] / s.abs().max(1e-9))
+            let ([x, z], _) = ring(t.size, wide, i, y);
+            let h = match &data.around {
+                Some((_, h)) => h[y * N + i] as f64,
+                None if y == 0 => t.natural(x, z) - 2.0,
+                None => t.natural(x, z) + (11.0 + 5.0 * noise::gradient(x * 0.021, z * 0.021) + 3.0 * noise::gradient(x * 0.06, z * 0.06)),
             };
-            let g = edge + wide * (y as f64 / (R - 1) as f64).powf(2.1);
-            let (x, z) = (c * g, s * g);
-            let out = g - edge;
-            let mut h = t.natural(x, z);
-            if alps {
-                let w = noise::ridged(x * 33e-5 + 2.3, z * 33e-5 + 7.7, 6);
-                h += smooth(0.0, 1800.0, out) * (w * 1500.0 - 330.0) + smooth(400.0, 5e3, out) * 240.0;
-                if y == 0 {
-                    h -= 3.0;
-                }
-            } else {
-                h += if y == 0 {
-                    -2.0
-                } else {
-                    11.0 + 5.0 * noise::gradient(x * 0.021, z * 0.021) + 3.0 * noise::gradient(x * 0.06, z * 0.06)
-                };
-                if t.real().is_none() {
-                    h += smooth(600.0, 4e3, out) * 46.0 * (0.6 + noise::gradient(x * 0.0011, z * 0.0011));
-                }
-            }
             p.push(Vec3::new(x as f32, h as f32, z as f32));
             if y > 0 {
                 let w = (i + 1) % N;

@@ -11,7 +11,7 @@ fn run(idx: usize) {
     let all: Value = serde_json::from_slice(&std::fs::read("tests/ref/drive.json").unwrap()).unwrap();
     let r = &all[idx];
     let num = |v: &Value| v.as_f64().unwrap();
-    let course = if r["course"] == "snow" { Course::Snow } else { Course::Forest };
+    let course = if r["course"] == "snow" { Course::of("snow") } else { Course::of("forest") };
     let stage = Stage::build(course, r["reverse"].as_bool().unwrap(), true);
     let q = &r["settings"];
     let settings = Settings {

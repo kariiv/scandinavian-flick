@@ -40,7 +40,7 @@ fn whole_on_the_road() {
 
 /// Off the road into whatever stands there, nose or tail first: harm to engine and radiator, summed over many places.
 fn crashes(id: &str, back: bool) -> [f64; 3] {
-    let st = Stage::build(Course::Forest, false, true);
+    let st = Stage::build(Course::of("forest"), false, true);
     let mut sum = [0.0; 3];
     for k in 0..24 {
         let mut v = fresh(id, &st);

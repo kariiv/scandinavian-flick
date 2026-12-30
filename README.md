@@ -171,7 +171,7 @@ The stages lie on roads known from rallies or typical of the country; start and 
 
 Credits:
 
-- Roads, land and buildings: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, Open Database License (ODbL). The files `assets/roads/*/land.road.br` are made from this data and fall under the same licence.
+- Roads, land and buildings: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, Open Database License (ODbL). The files `assets/roads/*/land.road.br` are made from this data and fall under the same licence, except those of the two invented roads, `forest` and `snow`.
 - Heights: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS, by Mapzen/Tilezen, from [several public sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
 
 ### Add a road
@@ -183,8 +183,8 @@ The game does not need this; the finished files are in `assets/roads`.
    - `map/all_NAME.json`: `[out:json];(way(S,W,N,E)[highway];way(S,W,N,E)[natural];way(S,W,N,E)[landuse];way(S,W,N,E)[building];);out tags geom(S,W,N,E);`
    - `map/rel_NAME.json`: `[out:json];relation(S,W,N,E)[~"^(natural|landuse)$"~"."];out tags geom;`
 3. Run `python3 -I tools/roads.py map assets/roads NAME`. It fetches the heights itself and writes `assets/roads/NAME/land.road`.
-4. Describe the road in `assets/roads/NAME/road.json`; copy that of a similar road (open it first, see below) and change it (`Road` in `src/stage/roads.rs` explains the values). To use it in a rally, add it to a file in `assets/rallies`.
-5. Run `cargo run --release --example homes -- NAME`. It chooses a building for each one on the map, in the style of the country, and writes `things.json`. The game only reads that file, so you can change it by hand; running the tool again overwrites it. For a country the tool does not know, add it to `examples/homes/farms.rs` or write the file by hand.
+4. Describe the road in `assets/roads/NAME/road.json`; copy that of a similar road (open it first, see below) and change it (`Road` in `src/stage/roads.rs` explains the values). To use it in a rally, add it to a file in `assets/rallies` (open that folder first, too).
+5. Run `cargo run --release --example homes -- NAME`. It chooses a building for each one on the map, in the style of the country, and writes `things.json`: the same buildings for both directions. The game only reads that file, so you can change it by hand; running the tool again overwrites it. For a country the tool does not know, add it to `examples/homes/farms.rs` or write the file by hand.
 6. Let the computer drive it for the times of the rivals, then check everything:
 
    ```sh
@@ -211,10 +211,19 @@ All that belongs to a car or road lies in one folder. The game finds the folders
 | --- | --- |
 | `road.json` | Name, country, weather to choose from, place and date for the sun, and how the road is built |
 | `times.json` | The rivals' times |
-| `land.road.br` | Line, heights, woods, lakes and the houses of the map. Forest and Snow have none: the program makes their land |
-| `things.json` | What stands beside the road and where, for each direction: houses, barns, wells, walls, bales. Forest and Snow have none |
+| `land.road.br` | Line, heights, woods, lakes and the houses of the map |
+| `things.json` | What stands beside the road and where, the same in both directions: houses, barns, wells, walls, bales. Empty for Forest and Snow |
 
-If a file is missing or damaged, that car or road is left out and the game says which file it was (in the terminal). Tables are read at the start; models and land only when they are needed. Any file may be plain or packed (`NAME.br`), but not both.
+| `assets/buildings/NAME` | |
+| --- | --- |
+| `home.json` | `half`: half its length and width in metres; `high`: its height; `body`: what can be hit |
+| `body.model` | Its shape in three levels of detail, `NAME_LOD0` to `NAME_LOD2` |
+
+`body` is `"block"` (closed), `"round"`, `"open"` (nothing to hit), `{"walls": true}` (walls one can fall into; `true` with one in front) or `{"light": 90}` (gives way; kg).
+A building lies along x, its front looks along z, and its floor is at 0. The model is a binary glTF file, plain or packed. Its materials bring their own pictures, or name one of those in `assets/surfaces` (`"extras": {"surface": "brick"}`). To use a new building, name it in the `things.json` of a road.
+Those that are there come from `cargo run --release --example homes -- buildings`, which overwrites them.
+
+If a file is missing or damaged, or a road names a building that is not there, that car or road is left out and the game says which file it was (in the terminal). Tables are read at the start; models and land only when they are needed. Any file may be plain or packed (`NAME.br`), but not both.
 
 In the project the tables are packed, as `car.json.br` and so on. To change one, open its folder, edit the `.json` files, try them in the game as they are, and pack the folder again:
 
@@ -223,7 +232,7 @@ cargo run --release --example bundle -- open assets/cars/tarn
 cargo run --release --example bundle -- pack assets/cars/tarn
 ```
 
-Without a folder both do it for all cars and roads. The rallies in `assets/rallies` stay plain. `low.model` is not read by the game, only by a test.
+Without a folder both do it for all cars, roads, buildings and rallies (`assets/rallies`). `low.model` is not read by the game, only by a test.
 
 A whole folder can also be one packed file, which works in place of the folder:
 
@@ -231,7 +240,7 @@ A whole folder can also be one packed file, which works in place of the folder:
 cargo run --release --example bundle -- cars strale strale.bundle
 ```
 
-Every bundle carries a checksum, and only the files named above can be in it. In multiplayer the host sends such bundles by itself.
+Every bundle carries a checksum, and only the files named above can be in it. That of a road also holds its buildings and their surfaces. In multiplayer the host sends such bundles by itself.
 
 ## Controls
 
@@ -368,5 +377,6 @@ without anything being wrong with the game.
 | `tests` | Tests and the recorded numbers they compare with |
 | `tools/strale.py`, `tools/shape.py`, `examples/car.rs` | Make the Strale's model with Blender |
 | `tools/roads.py`, `tools/times.py` | Make the real roads and the rivals' times |
-| `src/stage/homes.rs`, `src/stage/scatter/farms.rs`, `src/render/homes.rs` | Buildings of a country: their sizes and what can be hit; where they stand; their shapes and surfaces, made in code when a stage loads. For all real roads |
+| `examples/homes` | Chooses the buildings of a real road by country (`farms.rs`) and makes their shapes and surfaces (`shapes.rs`) |
+| `examples/made.rs` | Makes the land of the two invented roads |
 | The rest of `tools`, `reference`, `scandinavian-flick.html` | The original browser game and scripts that took data from it; needed for packing and its test, not to build or play |

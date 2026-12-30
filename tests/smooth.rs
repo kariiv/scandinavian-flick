@@ -12,7 +12,7 @@ const STEP: f64 = 1.0 / 120.0;
 /// Drives a straight climb and returns how unevenly the car moves in the picture, in
 /// millimetres (sideways, up, in depth), and the speed.
 fn shake(mode: Mode, rate: f64, blend: bool) -> ([f64; 3], f64) {
-    let st = Stage::build(Course::Forest, true, false);
+    let st = Stage::build(Course::of("forest"), true, false);
     let c = car("halden");
     let tyre = &TYRES["gravelMedium"];
     let mut v = Vehicle::new(c, &st, Settings { damage: 0.0, ..Settings::default() });
@@ -74,7 +74,7 @@ fn steady_picture() {
 /// Bent metal must be drawn between the last two steps, as the car is, or it trembles in a crash.
 #[test]
 fn steady_metal() {
-    let st = Stage::build(Course::Snow, false, true);
+    let st = Stage::build(Course::of("snow"), false, true);
     let mut v = Vehicle::new(car("halden"), &st, Settings { damage: 1.0, ..Settings::default() });
     v.fit_skin(&["lamp_pod"]);
     v.set_tyre(&TYRES["gravelMedium"]);

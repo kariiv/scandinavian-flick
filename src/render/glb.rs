@@ -25,7 +25,7 @@ pub struct Node {
     pub world: Mat4,
     pub mesh: Option<usize>,
 }
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Mat {
     pub name: String,
     pub color: [f32; 4],
@@ -36,12 +36,21 @@ pub struct Mat {
     pub blend: bool,
     pub base: Option<usize>,
     pub normal: Option<usize>,
+    /// Its pictures are in `assets/surfaces` under this name.
+    pub surface: Option<String>,
 }
 pub struct Model {
     pub nodes: Vec<Node>,
     pub meshes: Vec<Vec<Prim>>,
     pub mats: Vec<Mat>,
     pub images: Vec<Img>,
+}
+
+/// The names of all surfaces in a packed model.
+pub fn surfaces(b: &[u8]) -> Vec<String> {
+    let j = if b.starts_with(pack::MODEL) { pack::model(b).0 } else { pack::plain(b).0 };
+    let all = j["materials"].as_array().into_iter().flatten().filter_map(|m| m["extras"]["surface"].as_str().map(String::from));
+    all.collect::<std::collections::BTreeSet<_>>().into_iter().collect()
 }
 
 fn n(v: &Value) -> usize {
@@ -196,6 +205,7 @@ impl Model {
                     blend: m["alphaMode"] == "BLEND",
                     base: tex(&p["baseColorTexture"]),
                     normal: tex(&m["normalTexture"]),
+                    surface: m["extras"]["surface"].as_str().map(String::from),
                 }
             })
             .collect();
@@ -213,6 +223,13 @@ impl Model {
         Model { nodes, meshes, mats, images }
     }
 
+    /// Whether everything in it points at something that is there; for models from elsewhere.
+    pub fn check(&self) -> Result<(), String> {
+        let prim = |p: &Prim| p.mat < self.mats.len() && p.idx.iter().all(|i| (*i as usize) < p.verts.len()) && p.verts.iter().all(|v| v.pos.iter().chain(&v.nrm).chain(&v.uv).all(|x| x.abs() < 1e4));
+        let pictures = self.mats.iter().all(|m| [m.base, m.normal].iter().flatten().all(|i| *i < self.images.len()));
+        let nodes = !self.nodes.is_empty() && self.nodes.iter().all(|n| n.mesh.is_some_and(|m| m < self.meshes.len()));
+        if pictures && nodes && self.meshes.iter().flatten().all(prim) { Ok(()) } else { Err("a model is damaged".into()) }
+    }
     pub fn find(&self, name: &str) -> Option<usize> {
         self.nodes.iter().position(|x| x.name == name)
     }

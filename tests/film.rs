@@ -99,8 +99,8 @@ fn watch(course: Course, reverse: bool, tyre: &str) {
 #[test]
 fn cameras() {
     std::thread::scope(|s| {
-        s.spawn(|| watch(Course::Forest, false, "gravelMedium"));
-        s.spawn(|| watch(Course::Snow, false, "snowStud"));
-        s.spawn(|| watch(Course::Snow, true, "snowStud"));
+        s.spawn(|| watch(Course::of("forest"), false, "gravelMedium"));
+        s.spawn(|| watch(Course::of("snow"), false, "snowStud"));
+        s.spawn(|| watch(Course::of("snow"), true, "snowStud"));
     });
 }

@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn tracks() {
-        for course in [Course::Forest, Course::Snow] {
+        for course in [Course::of("forest"), Course::of("snow")] {
             let s = Stage::build(course, false, true);
             let mut t = Tread::default();
             along(&mut t, &s, 0, -2.6, 0.5);

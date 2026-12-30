@@ -66,7 +66,7 @@ mod tests {
     }
     #[test]
     fn long() {
-        let st = Stage::build(Course::Forest, false, true);
+        let st = Stage::build(Course::of("forest"), false, true);
         let v = Vehicle::new(crate::data::car("halden"), &st, Default::default());
         let mut t = Tape::default();
         for _ in 0..MOST + 10 {

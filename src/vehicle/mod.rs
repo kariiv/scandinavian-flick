@@ -2355,7 +2355,7 @@ mod tests {
     /// Three kilometres on each kind of ground, then through water, then a clean start.
     #[test]
     fn dirt() {
-        let st = Stage::build(crate::stage::Course::Snow, false, true);
+        let st = Stage::build(crate::stage::Course::of("snow"), false, true);
         let mut v = Vehicle::new(crate::data::car("halden"), &st, Default::default());
         let go = |v: &mut Vehicle, surf: u8, metres: f64| {
             v.speed = 25.0;

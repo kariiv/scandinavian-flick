@@ -72,7 +72,7 @@ fn all<T: Send + Sync, R: Send>(jobs: Vec<T>, f: impl Fn(&T) -> R + Sync) -> Vec
 fn crossings() {
     let jobs: Vec<_> = ROADS.iter().copied().flat_map(|r| [(r, false), (r, true)]).collect();
     let bad: Vec<String> = all(jobs, |(r, reverse)| {
-        let st = Stage::build(Course::Real(r), *reverse, true);
+        let st = Stage::build(Course(r), *reverse, true);
         let mut bad = vec![];
         assert!(!st.sides.is_empty(), "{} has no crossings", r.id);
         for q in &st.sides {
@@ -116,7 +116,7 @@ fn crossings() {
 fn stages() {
     let jobs: Vec<_> = ROADS.iter().copied().flat_map(|r| [(r, false), (r, true)]).collect();
     let bad: Vec<String> = all(jobs, |(r, reverse)| {
-        let st = Stage::build(Course::Real(r), *reverse, true);
+        let st = Stage::build(Course(r), *reverse, true);
         let mut bad = vec![];
         let long = PLACES[r.id].length - if *reverse { 110.0 } else { 0.0 };
         if st.length() as f64 != long {
@@ -275,7 +275,7 @@ fn times() {
     let rain = std::env::var("FLICK_RAIN").is_ok();
     let cars = std::env::var("FLICK_CARS").unwrap_or_default();
     let first = std::env::var("FLICK_TYRES").is_ok_and(|v| v == "first");
-    let want: Vec<&str> = PLACES.keys().map(|k| k.as_str()).filter(|k| if only.is_empty() { Course::named(k).is_some_and(|c| matches!(c, Course::Real(_))) } else { only.split(',').any(|o| o == *k) }).collect();
+    let want: Vec<&str> = PLACES.keys().map(|k| k.as_str()).filter(|k| if only.is_empty() { Course::named(k).is_some_and(|c| !c.0.made) } else { only.split(',').any(|o| o == *k) }).collect();
     let roads: Vec<_> = want.iter().flat_map(|r| [(*r, false), (*r, true)]).collect();
     let stages = all(roads.clone(), |(r, rev)| std::sync::Arc::new(Mutex::new(Some(Stage::build(Course::named(r).unwrap(), *rev, true)))));
     let mut jobs = vec![];
@@ -312,7 +312,8 @@ fn clear_of_all(s: &Stage, i: &flick::stage::Item, h: &flick::stage::homes::Home
         let (x, z) = (i.x + p * c + q * n, i.z - p * n + q * c);
         let g = s.ground(x, z);
         let edge = g.d.abs() - s.hw[g.s.max(0.0) as usize] as f64;
-        assert!(edge > 0.95, "{} at {:.0} m is {edge:.1} m from the road", i.name, g.s);
+        // The width of the road differs a little by direction, and buildings are chosen forwards.
+        assert!(edge > if s.reverse { 0.65 } else { 0.95 }, "{} at {:.0} m is {edge:.1} m from the road", i.name, g.s);
     }
     assert!(!s.people.iter().any(|m| {
         let (dx, dz) = (m.x - i.x, m.z - i.z);
@@ -327,7 +328,7 @@ fn estonia() {
     for id in ["prangli", "nouni", "postitee"] {
         let road = ROADS.iter().copied().find(|r| r.id == id).unwrap();
         for back in [false, true] {
-            let s = Stage::build(Course::Real(road), back, true);
+            let s = Stage::build(Course(road), back, true);
             let map = &road.data().homes;
             let all: Vec<_> = s.items.iter().filter_map(|i| homes::find(i.name).map(|h| (i, h))).collect();
             let count = |k: &str| all.iter().filter(|(i, _)| i.name.contains(k)).count();
@@ -351,7 +352,7 @@ fn finland() {
     for id in ["ouninpohja", "lankamaa"] {
         let road = ROADS.iter().copied().find(|r| r.id == id).unwrap();
         for back in [false, true] {
-            let s = Stage::build(Course::Real(road), back, true);
+            let s = Stage::build(Course(road), back, true);
             let map = &road.data().homes;
             let all: Vec<_> = s.items.iter().filter_map(|i| homes::find(i.name).map(|h| (i, h))).collect();
             let count = |k: &str| all.iter().filter(|(i, _)| i.name.contains(k)).count();
@@ -379,7 +380,7 @@ fn sweden() {
     for (id, ice) in [("vargasen", 1), ("ransby", 0)] {
         let road = ROADS.iter().copied().find(|r| r.id == id).unwrap();
         for back in [false, true] {
-            let s = Stage::build(Course::Real(road), back, true);
+            let s = Stage::build(Course(road), back, true);
             let d = road.data();
             let all: Vec<_> = s.items.iter().filter_map(|i| homes::find(i.name).map(|h| (i, h))).collect();
             let count = |k: &str| all.iter().filter(|(i, _)| i.name.contains(k)).count();
@@ -406,7 +407,7 @@ fn france() {
     for id in ["turini", "braus"] {
         let road = ROADS.iter().copied().find(|r| r.id == id).unwrap();
         for back in [false, true] {
-            let s = Stage::build(Course::Real(road), back, true);
+            let s = Stage::build(Course(road), back, true);
             let map = &road.data().homes;
             let all: Vec<_> = s.items.iter().filter_map(|i| homes::find(i.name).map(|h| (i, h))).collect();
             let count = |k: &str| all.iter().filter(|(i, _)| i.name.contains(k)).count();
@@ -428,7 +429,7 @@ fn walls() {
     use flick::stage::homes;
     let mut seen = vec![];
     for r in ROADS.iter().copied() {
-        let s = Stage::build(Course::Real(r), false, true);
+        let s = Stage::build(Course(r), false, true);
         for it in &s.items {
             let Some(h) = homes::find(it.name) else { continue };
             if h.body == homes::Body::Open {
@@ -477,7 +478,7 @@ fn joined() {
     use flick::stage::{surf, Bridge};
     all(["kintsli", "polgaste", "tabernas", "rambla"].iter().flat_map(|r| [(*r, false), (*r, true)]).collect(), |(id, reverse)| {
         let r = ROADS.iter().copied().find(|r| r.id == *id).unwrap();
-        let st = Stage::build(Course::Real(r), *reverse, true);
+        let st = Stage::build(Course(r), *reverse, true);
         assert!(st.joined);
         let way = st.start_s..st.finish_s;
         let paved = way.clone().filter(|i| st.surf_c[*i] == surf::ASPHALT).count() as f64 / way.len() as f64;
@@ -507,4 +508,18 @@ fn joined() {
             }
         }
     });
+}
+
+/// The same buildings stand at the same places whichever way one drives.
+#[test]
+fn both_ways() {
+    use flick::stage::homes;
+    for r in ROADS.iter().copied() {
+        let l = [false, true].map(|back| {
+            let s = Stage::build(Course(r), back, true);
+            let of = |i: &flick::stage::Item| homes::find(i.name).filter(|_| !i.name.starts_with("bridge")).map(|_| format!("{} {} {} {} {}", i.name, i.x, i.y, i.z, i.yaw));
+            s.items.iter().filter_map(of).collect::<Vec<_>>()
+        });
+        assert!(l[0].len() > 20 && l[0] == l[1], "{}", r.id);
+    }
 }

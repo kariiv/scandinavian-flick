@@ -1,5 +1,6 @@
-//! Stages on real roads. Their lines, heights, lakes, fields and buildings come from open map data;
-//! `tools/roads.py` makes the `land.road` of each folder in `assets/roads`, and `road.json` says the rest.
+//! The roads of all stages. For real ones lines, heights, lakes, fields and buildings come from open map data:
+//! `tools/roads.py` makes the `land.road` of each folder in `assets/roads`, `examples/made.rs` that of the
+//! invented ones, and `road.json` says the rest.
 use super::homes;
 use super::noise::*;
 use super::Kind;
@@ -8,7 +9,7 @@ use crate::asset::Asset;
 use serde::{Deserialize, Serialize};
 use std::sync::{LazyLock, OnceLock};
 
-/// What was added to a real road: map data knows nothing of it.
+/// What the map knows nothing of.
 #[derive(Deserialize)]
 pub struct Road {
     #[serde(skip)]
@@ -48,14 +49,64 @@ pub struct Road {
     /// How much sand, mud, clay, turf in the middle of the road and stones there are, 0 to 1.
     pub soil: [f64; 5],
     pub(super) seed: u32,
+    /// Its land does not exist: it ends at the edge of the map.
+    #[serde(default)]
+    pub made: bool,
+    /// Height of the water that lies everywhere below it.
+    #[serde(default)]
+    pub water: Option<f64>,
+    /// How straight the road is before and after a jump, and how far it is to the next.
+    #[serde(default = "jump_room")]
+    pub jump_room: [usize; 3],
+    /// Where the road goes through water, as a part of the way.
+    #[serde(default)]
+    pub ford: Option<f64>,
+    #[serde(default)]
+    pub village: Option<Village>,
+    /// Chalets at start and finish.
+    #[serde(default)]
+    pub chalets: Option<Chalets>,
+    /// Openings in the forest: part of the way from the start, metres from there along the road and to the
+    /// right, and radius.
+    #[serde(default)]
+    pub clearings: Vec<[f64; 4]>,
+    /// More pines, or less, for each metre of height.
+    #[serde(default)]
+    pub pine_up: f64,
+    /// Rails end without being bent away.
+    #[serde(default)]
+    pub blunt: bool,
+    /// Another draw for the puddles.
+    #[serde(default)]
+    pub pools: Option<u32>,
     #[serde(skip)]
     pub(crate) asset: Option<&'static Asset>,
     #[serde(skip)]
     data: OnceLock<Data>,
 }
+fn jump_room() -> [usize; 3] {
+    [80, 110, 240]
+}
+/// Houses on both sides of a paved part.
+#[derive(Deserialize)]
+pub struct Village {
+    /// As a part of the way.
+    pub at: f64,
+    /// The sign with its name.
+    pub sign: String,
+}
+#[derive(Deserialize)]
+pub struct Chalets {
+    /// The sign after the start.
+    pub sign: String,
+}
 /// Those in `assets/roads` that exist; the made-up ones are not among them.
-pub static ROADS: LazyLock<Vec<&'static Road>> = LazyLock::new(|| crate::rally::PLACES.values().filter_map(|p| p.road.as_ref()).collect());
+pub static ROADS: LazyLock<Vec<&'static Road>> = LazyLock::new(|| crate::rally::PLACES.values().map(|p| &p.road).filter(|r| !r.made).collect());
 impl Road {
+    /// Whether there is anything else in its ground.
+    pub fn mixed(&self) -> bool {
+        self.soil.iter().any(|v| *v > 0.0)
+    }
     /// Values of a road from somewhere else that would make no road, or take for ever.
     pub(crate) fn check(&self) -> Result<(), String> {
         let near = |v: f64, a: f64, b: f64| (a..=b).contains(&v);
@@ -63,6 +114,10 @@ impl Road {
         let good = near(self.hw, 1.0, 10.0) && near(self.grade, 0.0, 0.5) && self.smooth <= 200 && near(self.up, 0.0, 5.0) && near(self.down, 0.0, 5.0)
             && self.jumps.len() <= 100 && self.jumps.iter().all(|j| part(j.0) && near(j.1, 0.0, 6.0)) && self.crest.is_none_or(|c| near(c.1, 0.0, 6.0))
             && self.ice.len() <= 200 && self.ice.iter().all(|i| part(*i)) && self.soil.iter().all(|s| part(*s)) && near(self.pine, -5.0, 5.0) && near(self.birch, -5.0, 5.0)
+            && self.water.is_none_or(|w| near(w, -999.0, 9e3)) && self.jump_room.iter().all(|v| *v <= 2000) && self.ford.is_none_or(part)
+            && self.village.as_ref().is_none_or(|v| part(v.at)) && near(self.pine_up, -1.0, 1.0)
+            && self.village.iter().map(|v| &v.sign).chain(self.chalets.iter().map(|c| &c.sign)).all(|s| crate::data::PROPS.contains_key(s))
+            && self.clearings.len() <= 2000 && self.clearings.iter().flatten().all(|v| near(*v, -2000.0, 2000.0))
             && part(self.rocks) && self.sparse.is_none_or(|s| s.iter().all(|v| part(*v)));
         if good && (100..60_000).contains(&self.data().line.len()) { Ok(()) } else { Err("the road has odd values".into()) }
     }
@@ -141,31 +196,27 @@ pub struct Thing {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clear: Option<f64>,
 }
-/// All of them, for each direction: start and finish need room at other places.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Things {
-    pub fwd: Vec<Thing>,
-    pub rev: Vec<Thing>,
-}
-impl Things {
-    pub fn read(b: &[u8]) -> Result<Things, String> {
-        let t: Things = serde_json::from_slice(b).map_err(|e| e.to_string())?;
-        for l in [&t.fwd, &t.rev] {
-            if l.len() > 20_000 {
-                return Err("too much".into());
+impl Thing {
+    /// All of a road's, from its `things.json`: the same whichever way one drives.
+    pub fn read(b: &[u8], road: &Asset) -> Result<Vec<Thing>, String> {
+        let mut l: Vec<Thing> = serde_json::from_slice(b).map_err(|e| e.to_string())?;
+        if l.len() > 20_000 {
+            return Err("too much".into());
+        }
+        for t in &mut l {
+            // It may bring its own.
+            if road.lender != 0 && road.has(&homes::packed(&t.what, homes::FILES[0])) {
+                t.what = crate::asset::lent_name(&t.what, road.lender);
             }
-            for t in l {
-                if homes::find(&t.what).is_none() && !crate::data::PROPS.contains_key(&t.what) {
-                    return Err(format!("nothing is called {}", t.what));
-                }
-                let far = [t.x, t.z, t.yaw, t.y.unwrap_or(0.0)].iter().any(|v| v.abs() > 50_000.0);
-                if far || !(0.0..=100.0).contains(&t.clear.unwrap_or(0.0)) {
-                    return Err(format!("{} stands nowhere", t.what));
-                }
+            if homes::find(&t.what).is_none() && !crate::data::PROPS.contains_key(&t.what) {
+                return Err(format!("nothing is called {}", t.what));
+            }
+            let far = [t.x, t.z, t.yaw, t.y.unwrap_or(0.0)].iter().any(|v| v.abs() > 50_000.0);
+            if far || !(0.0..=100.0).contains(&t.clear.unwrap_or(0.0)) {
+                return Err(format!("{} stands nowhere", t.what));
             }
         }
-        Ok(t)
+        Ok(l)
     }
 }
 
@@ -213,7 +264,7 @@ pub struct Data {
     pub line: Vec<[f32; 2]>,
     /// Buildings on the map: what the tool `examples/homes` starts from.
     pub homes: Vec<Home>,
-    pub things: Things,
+    pub things: Vec<Thing>,
     pub sides: Vec<Side>,
     /// Empty where the whole stage is of one kind.
     pub pieces: Vec<Piece>,
@@ -225,6 +276,11 @@ pub struct Data {
     cx: usize,
     cz: usize,
     cover: Vec<u8>,
+    /// Exact heights and directions along the line, if they do not follow from it and the land.
+    pub heading: Vec<f64>,
+    pub profile: Vec<f64>,
+    /// Hills beyond the edge, as `render::land::ring` lays them out, and how far they go.
+    pub around: Option<(f64, Vec<f32>)>,
 }
 
 struct Reader<'a>(&'a [u8]);
@@ -240,22 +296,38 @@ impl Reader<'_> {
     fn n(&mut self) -> usize {
         u32::from_le_bytes(self.take()) as usize
     }
+    fn exact(&mut self, n: usize) -> Vec<f64> {
+        (0..n).map(|_| f64::from_le_bytes(self.take())).collect()
+    }
+    fn singles(&mut self, n: usize) -> Vec<f32> {
+        let (a, b) = self.0.split_at(n * 4);
+        self.0 = b;
+        crate::pack::unshuffle(a, 4, 1).chunks(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
+    }
     fn heights(&mut self, nx: usize, nz: usize, step: f64, unit: f32) -> Grid {
         Grid { nx, nz, step, h: (0..nx * nz).map(|_| i16::from_le_bytes(self.take()) as f32 / unit).collect() }
     }
 }
 
 impl Road {
+    /// The buildings beside it, each once, by name.
+    pub fn homes(&self) -> Vec<&'static homes::Home> {
+        let names: std::collections::BTreeSet<&str> = self.data().things.iter().map(|t| t.what.as_str()).collect();
+        names.into_iter().filter_map(homes::find).collect()
+    }
     pub fn data(&self) -> &Data {
         self.data.get_or_init(|| {
             let file = self.asset.expect(self.id).read("land.road").unwrap_or_else(|e| panic!("{}: {e}", self.id));
             let mut r = Reader(&file);
-            assert_eq!(&r.take::<8>(), b"ROAD1\0\0\0", "{} is no road file", self.id);
+            // The second kind has the heights of invented land as they are.
+            let kind = r.take::<8>();
+            assert!(["ROAD1\0\0\0", "ROAD2\0\0\0"].iter().any(|k| k.as_bytes() == kind), "{} is no road file", self.id);
+            let made = kind[4] == b'2';
             let size = [r.f(), r.f()];
             let [near, far, cell, base] = [r.f(), r.f(), r.f(), r.f()];
             let [n, ax, az, bx, bz, lakes, homes, sides] = std::array::from_fn(|_| r.n());
-            let line = (0..n).map(|_| [r.f() as f32, r.f() as f32]).collect();
-            let near = r.heights(ax, az, near, 20.0);
+            let line: Vec<[f32; 2]> = (0..n).map(|_| [r.f() as f32, r.f() as f32]).collect();
+            let near = if made { Grid { nx: ax, nz: az, step: near, h: r.singles(ax * az) } } else { r.heights(ax, az, near, 20.0) };
             let far = r.heights(bx, bz, far, 4.0);
             let lakes = (0..lakes).map(|_| r.f()).collect();
             let mut homes: Vec<Home> =
@@ -273,7 +345,7 @@ impl Road {
                 })
                 .collect();
             // Files made since the buildings of Estonia say more about each.
-            if !r.0.is_empty() {
+            if !r.0.is_empty() && !made {
                 for h in &mut homes {
                     h.kind = [Use::Any, Use::Greenhouse, Use::BusStop, Use::Ruin][r.take::<1>()[0] as usize];
                     h.long = Some(r.f());
@@ -287,9 +359,15 @@ impl Road {
                     Piece { s, hw, rank, paved: paved == 1, lines: lines == 1, bridge: bridge == 1 }
                 })
                 .collect();
+            let (mut profile, mut heading, mut around) = (vec![], vec![], None);
+            if made {
+                (profile, heading) = (r.exact(n), r.exact(n));
+                let [a, b] = crate::render::land::RING;
+                around = Some((r.f(), r.singles(a * b)));
+            }
             let file = self.asset.unwrap().read("things.json").unwrap_or_else(|e| panic!("{}: {e}", self.id));
-            let things = Things::read(&file).unwrap_or_else(|e| panic!("{}: things.json: {e}", self.id));
-            Data { size, base, line, homes, things, sides, pieces, near, far, lakes, cell, cx, cz, cover }
+            let things = Thing::read(&file, self.asset.unwrap()).unwrap_or_else(|e| panic!("{}: things.json: {e}", self.id));
+            Data { size, base, line, homes, things, sides, pieces, near, far, lakes, cell, cx, cz, cover, heading, profile, around }
         })
     }
 }
@@ -341,6 +419,9 @@ impl Data {
     }
     /// Height of the land before the road is cut into it.
     pub fn natural(&self, x: f64, z: f64, frozen: bool) -> f64 {
+        if self.around.is_some() {
+            return self.near.at(x, z);
+        }
         let (hx, hz) = (self.size[0] / 2.0, self.size[1] / 2.0);
         let (ex, ez) = (clamp(x, -hx, hx), clamp(z, -hz, hz));
         let out = hypot2(x - ex, z - ez);

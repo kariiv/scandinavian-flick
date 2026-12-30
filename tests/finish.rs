@@ -53,7 +53,7 @@ fn drive(course: Course, id: &str, tyre: &str) -> (bool, String) {
 
 #[test]
 fn whole_stages() {
-    let runs = ["halden", "vesper", "tarn", "strale"].map(|c| [(Course::Forest, c, "gravelMedium"), (Course::Snow, c, "snowStud")]);
+    let runs = ["halden", "vesper", "tarn", "strale"].map(|c| [(Course::of("forest"), c, "gravelMedium"), (Course::of("snow"), c, "snowStud")]);
     let runs = runs.concat();
     let mut bad = 0;
     for pair in runs.chunks(3) {

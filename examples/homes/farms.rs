@@ -2,7 +2,7 @@
 use flick::jsmath::*;
 use flick::stage::noise::Rng;
 use flick::stage::roads::{self, Thing};
-use flick::stage::scatter::Placer;
+use flick::stage::scatter::{plot, Placer};
 use flick::stage::{homes, FeatKind};
 use std::f64::consts::PI;
 
@@ -32,6 +32,7 @@ impl<'a> Maker<'a> {
     fn put(&mut self, what: &str, x: f64, z: f64, yaw: f64, y: Option<f64>, clear: Option<f64>) {
         let t = Thing { what: what.into(), x, z, yaw, y, clear };
         self.p.put(&t);
+        self.p.built.extend(plot(&t));
         self.out.push(t);
     }
     /// Puts up a building if there is room: `gap` metres to the edge of the road.

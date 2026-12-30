@@ -129,17 +129,17 @@ fn check(course: Course, reverse: bool) {
 
 #[test]
 fn forest() {
-    check(Course::Forest, false);
+    check(Course::of("forest"), false);
 }
 #[test]
 fn forest_reverse() {
-    check(Course::Forest, true);
+    check(Course::of("forest"), true);
 }
 #[test]
 fn snow() {
-    check(Course::Snow, false);
+    check(Course::of("snow"), false);
 }
 #[test]
 fn snow_reverse() {
-    check(Course::Snow, true);
+    check(Course::of("snow"), true);
 }

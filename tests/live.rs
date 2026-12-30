@@ -78,8 +78,8 @@ fn follow(course: Course, id: &str, tyre: &str) {
 #[test]
 fn led() {
     std::thread::scope(|s| {
-        s.spawn(|| follow(Course::Forest, "halden", "gravelMedium"));
-        s.spawn(|| follow(Course::Forest, "vesper", "gravelMedium"));
-        s.spawn(|| follow(Course::Snow, "tarn", "snowStud"));
+        s.spawn(|| follow(Course::of("forest"), "halden", "gravelMedium"));
+        s.spawn(|| follow(Course::of("forest"), "vesper", "gravelMedium"));
+        s.spawn(|| follow(Course::of("snow"), "tarn", "snowStud"));
     });
 }

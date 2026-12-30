@@ -83,6 +83,12 @@ fn lends() {
         let o = p.sheet.room.offer.plan.clone();
         assert_eq!((o.place().name.as_str(), flick::data::car(&o.car).name.as_str()), ("Col de Braus", "Strale 2000 K"));
         assert!(o.stage != "braus" && flick::rally::place("braus").name == "Another Braus");
+        // With the buildings of the host, though the guest has one of that name.
+        let high = |n: &str| flick::stage::homes::find(n).unwrap().high;
+        let lent = o.place().road.homes();
+        let wall = lent.iter().find(|h| h.name.starts_with("wall_mc_stone~")).unwrap();
+        assert!(high("wall_mc_stone") > 10.0 && wall.high < 5.0 && lent.iter().all(|h| h.name.contains('~')));
+        assert!(flick::render::homes::model(&lent).nodes.len() == lent.len() * 3);
         // It drives.
         let st = flick::stage::Stage::build(o.course(), o.reverse, true);
         let mut v = flick::vehicle::Vehicle::new(flick::data::car(&o.car), &st, Default::default());
@@ -95,7 +101,8 @@ fn lends() {
     }
     let dir = std::env::temp_dir().join(format!("flick-guest-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    for d in ["cars/halden", "roads/forest", "roads/braus"] {
+    let homes: Vec<String> = flick::rally::place("braus").road.homes().iter().map(|h| format!("buildings/{}", h.name)).collect();
+    for d in ["cars/halden", "roads/forest", "roads/braus", "surfaces"].into_iter().chain(homes.iter().map(|h| h.as_str())) {
         let to = dir.join("assets").join(d);
         std::fs::create_dir_all(&to).unwrap();
         for f in std::fs::read_dir(format!("assets/{d}")).unwrap().flatten() {
@@ -105,6 +112,11 @@ fn lends() {
     let road = String::from_utf8(flick::pack::read("assets/roads/braus/road.json").unwrap()).unwrap();
     std::fs::remove_file(dir.join("assets/roads/braus/road.json.br")).unwrap();
     std::fs::write(dir.join("assets/roads/braus/road.json"), road.replace("Col de Braus", "Another Braus")).unwrap();
+    // One of its buildings has the same name and is another.
+    let odd = dir.join("assets/buildings/wall_mc_stone/home.json");
+    let text = String::from_utf8(flick::pack::read(&odd).unwrap()).unwrap();
+    std::fs::remove_file(odd.with_file_name("home.json.br")).unwrap();
+    std::fs::write(&odd, text.replace("\"high\": ", "\"high\": 1")).unwrap();
     let host = Net::host(true, "Anna", Offer { plan: plan.clone(), ..Offer::default() }).unwrap();
     let code = host.lock().code.clone();
     let o = std::process::Command::new(std::env::current_exe().unwrap())

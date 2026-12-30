@@ -27,8 +27,8 @@ fn print(v: &Vehicle) -> Vec<u64> {
 fn drive(course: Course, id: &str, tyre: &str) {
     let stage = Stage::build(course, false, true);
     let c = car(id);
-    let light = if course == Course::Snow { "clear" } else { "evening" };
-    let plan = Plan { stage: if course == Course::Snow { "snow" } else { "forest" }.into(), light: light.into(), car: id.into(), tyre: tyre.into(), ..Plan::default() };
+    let light = if course == Course::of("snow") { "clear" } else { "evening" };
+    let plan = Plan { stage: if course == Course::of("snow") { "snow" } else { "forest" }.into(), light: light.into(), car: id.into(), tyre: tyre.into(), ..Plan::default() };
     let settings = Settings { damage: 1.0, ..Settings::default() };
     let start = Start { plan, settings, s: 60.0, wreck: None, fixed: vec![], tune: Default::default() };
     let mut v = start.car(&stage);
@@ -144,8 +144,8 @@ fn drive(course: Course, id: &str, tyre: &str) {
 #[test]
 fn same_again() {
     std::thread::scope(|s| {
-        s.spawn(|| drive(Course::Forest, "halden", "gravelMedium"));
-        s.spawn(|| drive(Course::Snow, "vesper", "snowStud"));
-        s.spawn(|| drive(Course::Snow, "tarn", "snowStud"));
+        s.spawn(|| drive(Course::of("forest"), "halden", "gravelMedium"));
+        s.spawn(|| drive(Course::of("snow"), "vesper", "snowStud"));
+        s.spawn(|| drive(Course::of("snow"), "tarn", "snowStud"));
     });
 }

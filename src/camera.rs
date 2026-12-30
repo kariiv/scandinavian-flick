@@ -629,7 +629,7 @@ mod tests {
         assert_eq!([at(false, false, false), at(true, false, true)], [None, None]);
         assert_eq!([at(true, false, false), at(false, false, true)], [Some(-2.0), Some(2.0)]);
         assert_eq!([at(false, true, false), at(true, true, false), at(false, true, true)], [Some(4.0), Some(-3.0), Some(3.0)]);
-        let st = Stage::build(Course::Forest, false, true);
+        let st = Stage::build(Course::of("forest"), false, true);
         let mut v = Vehicle::new(crate::data::car("halden"), &st, Default::default());
         for s in [60.0, 900.0, 2500.0] {
             v.reset(&st, s, 0.0);

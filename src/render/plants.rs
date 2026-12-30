@@ -116,7 +116,7 @@ impl Plants {
         let desert = t.dry();
         let mut rng = Rng::new((a.wrapping_mul(92821) ^ b.wrapping_mul(68917)) as u32);
         let (j, z) = (a as f64 * SIZE, b as f64 * SIZE);
-        let field = t.real().is_some_and(|m| m.cover(j + 8.0, z + 8.0) == Cover::Open);
+        let field = t.data().cover(j + 8.0, z + 8.0) == Cover::Open;
         let meadow = field
             || self.meadows.iter().any(|m| (m[0] - j - 8.0).powi(2) + (m[1] - z - 8.0).powi(2) < (m[2] + 2.0).powi(2));
         let g = &t.terrain;

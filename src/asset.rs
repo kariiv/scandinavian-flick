@@ -11,9 +11,8 @@ use std::path::{Path, PathBuf};
 /// What a car must have, and what more it may have.
 pub const CAR: [&str; 6] = ["car.json", "look.json", "engine.json", "damage.json", "body.model", "skin.bin"];
 pub const CAR_MORE: [&str; 1] = ["times.json"];
-/// The same for a road. `land.road` and `things.json` are needed unless the program makes the land by a formula.
-pub const ROAD: [&str; 2] = ["road.json", "times.json"];
-pub const ROAD_MORE: [&str; 2] = ["land.road", "things.json"];
+/// The same for a road.
+pub const ROAD: [&str; 4] = ["road.json", "times.json", "land.road", "things.json"];
 
 const MARK: &[u8; 4] = b"FLB1";
 /// No file of a bundle is larger than this, packed or not.
@@ -27,10 +26,12 @@ enum From {
 pub struct Asset {
     pub id: String,
     from: From,
+    /// Not 0 if it came with buildings of its own: their names get this number.
+    pub lender: u64,
 }
 impl Asset {
     pub fn folder(path: &Path) -> Asset {
-        Asset { id: path.file_name().unwrap_or_default().to_string_lossy().into(), from: From::Folder(path.into()) }
+        Asset { id: path.file_name().unwrap_or_default().to_string_lossy().into(), from: From::Folder(path.into()), lender: 0 }
     }
     fn raw(&self, name: &str) -> Option<Vec<u8>> {
         match &self.from {
@@ -63,28 +64,46 @@ impl Asset {
 }
 
 fn names(kind: &str) -> Vec<&'static str> {
-    if kind == "cars" { CAR.into_iter().chain(CAR_MORE).collect() } else { ROAD.into_iter().chain(ROAD_MORE).collect() }
+    if kind == "cars" { CAR.into_iter().chain(CAR_MORE).collect() } else { ROAD.to_vec() }
+}
+/// What more there may be in the bundle of a road: its buildings and what they are made of.
+fn extra(kind: &str, name: &str) -> bool {
+    let p: Vec<&str> = name.split('/').collect();
+    kind == "roads"
+        && match p[..] {
+            ["homes", id, f] => plain(id) && crate::stage::homes::FILES.contains(&f),
+            ["surfaces", f] => f.strip_suffix(".webp").is_some_and(plain),
+            _ => false,
+        }
+}
+/// The sum of files with their names.
+pub fn sum_of(files: impl IntoIterator<Item = (String, Vec<u8>)>) -> u64 {
+    let mut h = Sha256::new();
+    for (n, b) in files {
+        h.update(n);
+        h.update((b.len() as u64).to_le_bytes());
+        h.update(b);
+    }
+    u64::from_le_bytes(h.finalize()[..8].try_into().unwrap())
 }
 impl Asset {
+    /// The buildings in the bundle of a road.
+    pub fn homes(&self) -> Vec<String> {
+        let From::Bundle(b) = &self.from else { return vec![] };
+        b.keys().filter_map(|k| k.strip_prefix("homes/")?.strip_suffix("/home.json").map(String::from)).collect()
+    }
     /// Two with the same sum drive the same. The rivals' times do not matter for that.
     pub fn sum(&self, kind: &str) -> u64 {
-        let mut h = Sha256::new();
-        for n in names(kind).into_iter().filter(|n| *n != "times.json") {
-            if let Ok(b) = self.read(n) {
-                h.update(n);
-                h.update((b.len() as u64).to_le_bytes());
-                h.update(b);
-            }
-        }
-        u64::from_le_bytes(h.finalize()[..8].try_into().unwrap())
+        let files = names(kind).into_iter().filter(|n| *n != "times.json");
+        sum_of(files.filter_map(|n| Some((n.to_string(), self.read(n).ok()?))))
     }
-    /// The whole of it as one file, with everything as packed as it is here.
-    pub fn whole(&self, kind: &str) -> Vec<u8> {
+    /// The whole of it as one file, with everything as packed as it is here, and more files.
+    pub fn whole(&self, kind: &str, more: Vec<(String, Vec<u8>)>) -> Vec<u8> {
         let files = names(kind).into_iter().filter_map(|n| {
             let br = format!("{n}.br");
             self.raw(n).map(|b| (n.to_string(), b)).or_else(|| self.raw(&br).map(|b| (br, b)))
         });
-        bundle(kind, source(&self.id), &files.collect::<Vec<_>>())
+        bundle(kind, source(&self.id), &files.chain(more).collect::<Vec<_>>())
     }
 }
 
@@ -102,13 +121,16 @@ pub fn lent_name(id: &str, sum: u64) -> String {
 /// a broken file is found now and not on the stage. This takes a moment.
 pub fn borrow(b: &[u8], which: u8, id: &str, sum: u64) -> Result<(), String> {
     let (kind, mut a) = open(b)?;
-    if kind != KINDS[which as usize & 1] || a.id != id || a.sum(kind) != sum {
+    if kind != KINDS[which as usize & 1] || a.id != id {
         return Err("this is something else".into());
     }
     a.id = lent_name(id, sum);
+    if a.lender != 0 {
+        a.lender = sum;
+    }
     let a: &'static Asset = Box::leak(Box::new(a));
     // Models and land are read by code that stops at a mistake.
-    std::panic::catch_unwind(|| if which == 0 { crate::data::borrow(a) } else { crate::rally::borrow(a) }).map_err(|_| "it is damaged".to_string())?
+    std::panic::catch_unwind(|| if which == 0 { crate::data::borrow(a, sum) } else { crate::rally::borrow(a, sum) }).map_err(|_| "it is damaged".to_string())?
 }
 pub const KINDS: [&str; 2] = ["cars", "roads"];
 
@@ -193,21 +215,37 @@ pub fn open(b: &[u8]) -> Result<(&'static str, Asset), String> {
         return Err(broken());
     }
     let mut files = BTreeMap::new();
-    while let Some(name) = take(40)? {
+    while let Some(name) = take(80)? {
         let name = String::from_utf8(name.into()).map_err(|_| broken())?;
         let v = take(MOST)?.ok_or_else(broken)?;
-        if !known.contains(&name.strip_suffix(".br").unwrap_or(&name)) {
+        if !known.contains(&name.strip_suffix(".br").unwrap_or(&name)) && !extra(kind, &name) {
             return Err(format!("{name} does not belong in it"));
         }
         files.insert(name, v.to_vec());
     }
-    Ok((kind, Asset { id, from: From::Bundle(files) }))
+    let mut a = Asset { id, from: From::Bundle(files), lender: 0 };
+    if !a.homes().is_empty() {
+        a.lender = u64::from_le_bytes(sum[..8].try_into().unwrap());
+    }
+    Ok((kind, a))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{data::cars_in, rally::places_in};
+
+    /// The number a host would give for this.
+    fn sum(b: &[u8]) -> u64 {
+        let (kind, a) = open(b).unwrap();
+        if kind == "cars" {
+            return a.sum(kind);
+        }
+        let things: Vec<crate::stage::roads::Thing> = a.json("things.json").unwrap_or_default();
+        let names: std::collections::BTreeSet<&str> = things.iter().map(|t| t.what.as_str()).collect();
+        let homes: Vec<_> = names.into_iter().filter_map(crate::stage::homes::find).collect();
+        crate::rally::sum(&a, &homes)
+    }
 
     /// A road needs nothing but its files: the program knows neither its country nor what stands there.
     #[test]
@@ -223,22 +261,22 @@ mod tests {
         let road = String::from_utf8(crate::pack::read("assets/roads/polgaste/road.json").unwrap()).unwrap();
         put("road.json", road.replace("Estonia", "Atlantis"));
         let a = [r#"{"what":"house_es_two","x":0,"z":0,"yaw":1}"#, r#"{"what":"tractor","x":9,"z":0,"yaw":0,"clear":3}"#];
-        let good = put("things.json", format!(r#"{{"fwd":[{}],"rev":[{}]}}"#, a.join(","), a[0]));
+        let good = put("things.json", format!("[{}]", a.join(",")));
         let lend = |files: &[(String, Vec<u8>)]| {
             let b = bundle("roads", "polgaste", files);
-            let sum = open(&b).unwrap().1.sum("roads");
+            let sum = sum(&b);
             borrow(&b, 1, "polgaste", sum).map(|_| lent_name("polgaste", sum))
         };
         let id = lend(&good).unwrap();
         assert_eq!(crate::rally::place(&id).country, "Atlantis");
-        for (back, n) in [(false, 2), (true, 1)] {
+        for back in [false, true] {
             let st = Stage::build(Course::named(&id).unwrap(), back, true);
             let l: Vec<_> = st.items.iter().filter(|i| i.name == "house_es_two" || i.name == "tractor" && i.x == 9.0).collect();
-            assert!(l.len() == n && l.iter().all(|i| !i.solids.is_empty()));
+            assert!(l.len() == 2 && l.iter().all(|i| !i.solids.is_empty()));
         }
         // What nobody knows, or what stands nowhere, is refused.
         for bad in [a[0].replace("house_es_two", "castle"), a[0].replace(r#""x":0"#, r#""x":1e9"#)] {
-            assert!(lend(&put("things.json", format!(r#"{{"fwd":[{bad}],"rev":[]}}"#))).is_err());
+            assert!(lend(&put("things.json", format!("[{bad}]"))).is_err());
         }
     }
     /// Broken files in a bundle that is itself in order: refused, and everything else goes on.
@@ -250,7 +288,7 @@ mod tests {
             let files = files(&Path::new("assets").join(kind).join(id));
             let send = |files: &[(String, Vec<u8>)]| {
                 let b = bundle(kind, id, files);
-                let sum = open(&b).unwrap().1.sum(kind);
+                let sum = sum(&b);
                 (borrow(&b, which, id, sum), lent_name(id, sum))
             };
             let here = |name: &str| if which == 0 { crate::data::find(name).is_some() } else { crate::rally::find(name).is_some() };
@@ -307,7 +345,8 @@ mod tests {
     /// Everything in `assets` is complete, and no file is there both packed and not.
     #[test]
     fn nothing_left_out() {
-        for (dir, n) in [("assets/cars", crate::data::CARS.len()), ("assets/roads", crate::rally::PLACES.len())] {
+        let homes = crate::stage::homes::HOMES.len();
+        for (dir, n) in [("assets/cars", crate::data::CARS.len()), ("assets/roads", crate::rally::PLACES.len()), ("assets/buildings", homes)] {
             let all: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().filter(|f| f.path().is_dir()).collect();
             assert_eq!(all.len(), n, "{dir}");
             for f in all.iter().flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten()) {
@@ -316,7 +355,7 @@ mod tests {
                 assert!(f.path().extension().is_none_or(|e| e != "json"), "{} is still open", f.path().display());
             }
         }
-        let rallies = std::fs::read_dir("assets/rallies").unwrap().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "json"));
+        let rallies = std::fs::read_dir("assets/rallies").unwrap().flatten().filter(|f| f.file_name().to_string_lossy().ends_with(".json.br"));
         assert_eq!(rallies.count(), crate::rally::EVENTS.len());
     }
 
@@ -330,7 +369,7 @@ mod tests {
             let (k, a) = open(&b).unwrap();
             assert_eq!((k, a.id.as_str()), (kind, id));
             let same = Asset::folder(&from);
-            let names: Vec<&str> = if kind == "cars" { CAR.into_iter().chain(CAR_MORE).collect() } else { ROAD.into_iter().chain(ROAD_MORE).collect() };
+            let names: Vec<&str> = if kind == "cars" { CAR.into_iter().chain(CAR_MORE).collect() } else { ROAD.to_vec() };
             for n in names {
                 assert!(a.read(n).unwrap() == same.read(n).unwrap(), "{n}");
             }
@@ -344,7 +383,7 @@ mod tests {
             std::fs::write(tmp.join(kind).join(format!("{id}.bundle")), &b).unwrap();
         }
         assert_eq!(cars_in(&tmp.join("cars"))[0].car.name, "Strale 2000 K");
-        assert_eq!(places_in(&tmp.join("roads"))["braus"].road.as_ref().unwrap().data().line.len() > 1000, true);
+        assert_eq!(places_in(&tmp.join("roads"))["braus"].road.data().line.len() > 1000, true);
         std::fs::remove_dir_all(&tmp).unwrap();
         // Nothing gets out of its folder.
         for name in ["../x", "low.model", "car.json/.."] {

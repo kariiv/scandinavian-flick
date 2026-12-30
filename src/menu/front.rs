@@ -428,7 +428,7 @@ pub(super) fn chart(ui: &mut Ui, page: [f32; 2], p: &Plan, atlas: &map::Atlas) {
         ui.icon(&north, [0.0, 0.0, 56.0, 56.0], [x + 29.0 + px + 13.0, y + 38.5, 56.0, 56.0], INK);
     }
 
-    if p.course().is_real() {
+    if !p.course().0.made {
         let s = style(18.0, 500.0);
         ui.text("Map data © OpenStreetMap contributors (ODbL). Heights: Terrain Tiles, Mapzen.", 50.0, h - 40.0, 26.0, s, Left, SOFT);
     }

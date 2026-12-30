@@ -18,7 +18,7 @@ use table::Table;
 use wire::{Bad, Keys, Kind, Pose};
 
 /// Raise it when packets, stages or the way cars drive change: only equal games can play together.
-pub const PROTO: u8 = 13;
+pub const PROTO: u8 = 14;
 /// Players with the host.
 pub const MOST: usize = 8;
 /// Seconds from the last player being ready to the first start: a word from the co-driver and the countdown.
@@ -92,40 +92,38 @@ pub enum Phase {
     Loading,
     Race,
 }
-/// How a player's drive stands. Its names are short on the line: a room has to fit into one packet.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// How a player's drive stands. On the line it is a list without names: a room has to fit into one packet.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Drive {
     /// Of which round.
-    #[serde(rename = "r")]
     pub round: u32,
-    #[serde(rename = "d")]
     pub doing: Doing,
-    #[serde(rename = "s")]
     pub splits: Vec<f64>,
-    #[serde(rename = "t")]
     pub time: Option<f64>,
-    #[serde(rename = "p")]
     pub penalty: f64,
 }
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Player {
-    #[serde(rename = "i")]
     pub id: u32,
-    #[serde(rename = "n")]
     pub name: String,
-    #[serde(rename = "d")]
     pub drive: Drive,
     /// When it starts, by the clock of the host, and its place in the order.
-    #[serde(rename = "s")]
     pub start: Option<f64>,
-    #[serde(rename = "o")]
     pub no: u8,
     /// Milliseconds to the host and back.
-    #[serde(rename = "p")]
     pub ping: u16,
     /// Percent of the host's car or road that is here, as long as something is missing.
-    #[serde(rename = "g", default, skip_serializing_if = "Option::is_none")]
     pub got: Option<u8>,
+}
+impl Serialize for Drive {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        (self.round, self.doing, &self.splits, self.time, self.penalty).serialize(s)
+    }
+}
+impl Serialize for Player {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        (self.id, &self.name, &self.drive, self.start, self.no, self.ping, self.got).serialize(s)
+    }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Room {

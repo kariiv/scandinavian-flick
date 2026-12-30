@@ -61,7 +61,7 @@ fn drive(idx: usize, skin: bool) {
     let all: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     let r = &all[idx];
     let num = |v: &Value| v.as_f64().unwrap();
-    let course = if r["course"] == "snow" { Course::Snow } else { Course::Forest };
+    let course = if r["course"] == "snow" { Course::of("snow") } else { Course::of("forest") };
     let mut stage = Stage::build(course, r["reverse"].as_bool().unwrap(), true);
     // In the original nothing holds signs in the ground (`tests/signs.rs` is about that here).
     stage.solids.iter_mut().for_each(|s| s.hold = 0.0);

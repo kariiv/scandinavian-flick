@@ -129,7 +129,7 @@ fn turn(list: &[&str], now: &str, by: i32) -> String {
 }
 impl Plan {
     pub fn course(&self) -> Course {
-        Course::named(&self.stage).unwrap_or(Course::Forest)
+        Course::of(&self.stage)
     }
     pub fn kind(&self) -> Kind {
         self.course().kind()
@@ -208,8 +208,8 @@ impl Plan {
     }
     /// Times are compared among drives with the same key.
     pub fn key(&self) -> String {
-        // Real roads got mixed ground, which is slower: older times are kept, but not compared.
-        let soil = if Course::named(&self.stage).is_some_and(|c| c.is_real()) { "/soil" } else { "" };
+        // Most roads got mixed ground, which is slower: older times are kept, but not compared.
+        let soil = if self.course().0.mixed() { "/soil" } else { "" };
         let light = if self.lights().contains(&self.light.as_str()) { &self.light } else { "clear" };
         format!("{}/{}/{light}/{}{soil}", self.stage, if self.reverse { "reverse" } else { "forward" }, self.car)
     }
@@ -551,7 +551,7 @@ mod tests {
         std::fs::write(&file, text).unwrap();
         let mut ghost = Track::default();
         ghost.time = 4.0;
-        let st = crate::stage::Stage::build(Course::Forest, false, true);
+        let st = crate::stage::Stage::build(Course::of("forest"), false, true);
         ghost.add(1.0, &crate::vehicle::Vehicle::new(crate::data::car("vesper"), &st, Default::default()));
         Store { data: Saved::default(), path: Some(file.clone()) }.keep(a, &ghost);
         let s = Store::at(Some(file));

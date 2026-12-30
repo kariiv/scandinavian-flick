@@ -1,15 +1,15 @@
 //! Packs all of a car or road into one file, which the game takes in place of the folder:
 //! cargo run --release --example bundle -- cars strale strale.bundle
 //! cargo run --release --example bundle -- FILE.bundle        what is in it
-//! cargo run --release --example bundle -- open [FOLDER...]   unpacks the tables of cars and roads to change them
+//! cargo run --release --example bundle -- open [FOLDER...]   unpacks the tables to change them
 //! cargo run --release --example bundle -- pack [FOLDER...]   packs them again; without a folder all of them
 mod packing;
 use flick::asset;
 
-/// Does it with every file of these folders, or of all cars and roads.
+/// Does it with every file of these folders, or of all cars, roads, buildings and rallies.
 fn all(dirs: &[String], f: impl Fn(&std::path::Path)) {
     let list = |d: &str| std::fs::read_dir(d).unwrap_or_else(|e| panic!("{d}: {e}")).map(|f| f.unwrap().path()).collect::<Vec<_>>();
-    let every = || ["assets/cars", "assets/roads"].iter().flat_map(|d| list(d)).filter(|p| p.is_dir()).map(|p| p.to_str().unwrap().into()).collect();
+    let every = || ["assets/cars", "assets/roads", "assets/buildings"].iter().flat_map(|d| list(d)).filter(|p| p.is_dir()).chain(["assets/rallies".into()]).map(|p| p.to_str().unwrap().into()).collect();
     let dirs: Vec<String> = if dirs.is_empty() { every() } else { dirs.into() };
     dirs.iter().flat_map(|d| list(d)).for_each(|p| f(&p));
 }
@@ -39,14 +39,19 @@ fn main() {
         }),
         [kind @ ("cars" | "roads"), id, to] => {
             let from = asset::Asset::folder(&std::path::Path::new("assets").join(kind).join(id));
-            let (must, may): (&[&str], &[&str]) = if kind == "cars" { (&asset::CAR, &asset::CAR_MORE) } else { (&asset::ROAD, &asset::ROAD_MORE) };
+            let (must, may): (&[&str], &[&str]) = if kind == "cars" { (&asset::CAR, &asset::CAR_MORE) } else { (&asset::ROAD, &[]) };
             from.needs(must).unwrap();
             let pack = |n: &&str| {
                 let b = from.read(n).unwrap();
                 // Models are packed already.
                 if n.ends_with(".model") { (n.to_string(), b) } else { (format!("{n}.br"), packing::squeeze(&b)) }
             };
-            let files: Vec<_> = must.iter().chain(may).filter(|n| from.has(n)).map(pack).collect();
+            let mut files: Vec<_> = must.iter().chain(may).filter(|n| from.has(n)).map(pack).collect();
+            if kind == "roads" {
+                // Its buildings and what they are made of.
+                let homes = flick::rally::PLACES[id].road.homes();
+                files.extend(homes.iter().flat_map(|h| h.whole()).collect::<std::collections::BTreeMap<_, _>>());
+            }
             let b = asset::bundle(kind, id, &files);
             assert!(asset::open(&b).is_ok());
             std::fs::write(to, &b).unwrap();
@@ -55,7 +60,8 @@ fn main() {
         [file] => {
             let (kind, a) = asset::open(&std::fs::read(file).unwrap()).unwrap();
             println!("{kind} {}", a.id);
-            for n in asset::CAR.iter().chain(&asset::CAR_MORE).chain(&asset::ROAD).chain(&asset::ROAD_MORE).collect::<std::collections::BTreeSet<_>>() {
+            a.homes().iter().for_each(|h| println!("  building {h}"));
+            for n in asset::CAR.iter().chain(&asset::CAR_MORE).chain(&asset::ROAD).collect::<std::collections::BTreeSet<_>>() {
                 if a.has(n) {
                     println!("  {n}: {} bytes", a.read(n).unwrap().len());
                 }

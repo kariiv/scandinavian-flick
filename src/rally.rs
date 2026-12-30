@@ -7,7 +7,7 @@ use crate::race::Fault;
 use crate::service::{self, Job, Tune};
 use crate::store::Plan;
 use crate::vehicle::wreck::Wreck;
-use crate::stage::{roads::Road, Course, Kind};
+use crate::stage::{homes, roads, roads::Road, Course, Kind};
 use crate::sun::Spot;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -79,8 +79,8 @@ pub struct Place {
     pub length: f64,
     pub conditions: IndexMap<String, Light>,
     pub sun: Spot,
-    /// The road itself; the program makes the made-up ones.
-    pub road: Option<Road>,
+    /// The road itself.
+    pub road: Road,
     /// Finish and splits of a computer driver, by way (`fwd`, `rev`, `fwd-rain`, `rev-rain`), car and tyre.
     /// A car made after the road brings its own.
     #[serde(skip)]
@@ -97,7 +97,7 @@ impl Place {
     fn new(asset: &'static Asset) -> Result<(String, Place), String> {
         // A new road is driven to measure its times before it has any.
         let timing = std::env::var_os("FLICK_UNTIMED").is_some();
-        asset.needs(if timing { &["road.json"] } else { &crate::asset::ROAD })?;
+        asset.needs(if timing { &["road.json", "land.road", "things.json"] } else { &crate::asset::ROAD })?;
         let mut p: Place = asset.json("road.json")?;
         if asset.has("times.json") {
             p.times = asset.json("times.json")?;
@@ -110,22 +110,27 @@ impl Place {
         if !timing && ["fwd", "rev"].iter().any(|w| p.times.get(*w).is_none_or(|t| t.is_empty())) {
             return Err("times.json: no times for both ways".into());
         }
-        match &mut p.road {
-            Some(r) => {
-                asset.needs(&["land.road", "things.json"])?;
-                (r.id, r.name, r.asset) = (&asset.id, p.name.clone().leak(), Some(asset));
-            }
-            None if ["forest", "snow"].contains(&asset.id.as_str()) => {}
-            None => return Err("road.json: nothing about the road".into()),
+        if asset.lender != 0 {
+            homes::borrow(asset)?;
         }
+        // One that wants a building nobody has is left out.
+        roads::Thing::read(&asset.read("things.json")?, asset).map_err(|e| format!("things.json: {e}"))?;
+        let r = &mut p.road;
+        (r.id, r.name, r.asset) = (&asset.id, p.name.clone().leak(), Some(asset));
         Ok((asset.id.clone(), p))
     }
-    /// To compare with those of others, and to send. One whose land the program makes is the same for all.
+    /// To compare with those of others, and to send.
     pub fn sum(&self) -> u64 {
-        *self.sum.get_or_init(|| self.asset.filter(|_| self.road.is_some()).map_or(0, |a| a.sum("roads")))
+        *self.sum.get_or_init(|| {
+            self.asset.map_or(0, |a| sum(a, &self.road.homes()))
+        })
     }
     pub fn whole(&self) -> &[u8] {
-        self.whole.get_or_init(|| self.asset.map_or(vec![], |a| a.whole("roads")))
+        self.whole.get_or_init(|| {
+            // Surfaces that several share go in once.
+            let more: BTreeMap<_, _> = self.road.homes().iter().flat_map(|h| h.whole()).collect();
+            self.asset.map_or(vec![], |a| a.whole("roads", more.into_iter().collect()))
+        })
     }
 }
 /// The complete roads of a folder, in order.
@@ -139,15 +144,24 @@ pub static PLACES: LazyLock<IndexMap<String, Place>> = LazyLock::new(|| {
     assert!(!all.is_empty(), "no complete road in assets/roads");
     all
 });
+/// Of a road and the buildings beside it, which are in order of their names.
+pub(crate) fn sum(a: &Asset, homes: &[&'static homes::Home]) -> u64 {
+    let own = ("road".to_string(), a.sum("roads").to_le_bytes().to_vec());
+    let all = homes.iter().map(|h| (source(h.name).to_string(), h.sum().to_le_bytes().to_vec()));
+    crate::asset::sum_of(std::iter::once(own).chain(all))
+}
 static LENT: RwLock<Vec<(&'static str, &'static Place)>> = RwLock::new(vec![]);
 /// Takes a road from somebody else.
-pub(crate) fn borrow(a: &'static Asset) -> Result<(), String> {
+pub(crate) fn borrow(a: &'static Asset, want: u64) -> Result<(), String> {
     let (_, p) = Place::new(a)?;
+    if p.sum() != want {
+        return Err("this is something else".into());
+    }
     let p: &'static Place = Box::leak(Box::new(p));
-    let r = p.road.as_ref().ok_or("nothing about the road")?;
+    let r = &p.road;
     r.check()?;
     // If it can be built, it can be driven.
-    crate::stage::Stage::build(Course::Real(r), false, true);
+    crate::stage::Stage::build(Course(r), false, true);
     LENT.write().unwrap().push((&a.id, p));
     Ok(())
 }
@@ -191,10 +205,11 @@ table!(LEVELS, Vec<Level>, "levels.json");
 
 /// The rallies in `assets/rallies` whose roads are all there.
 pub static EVENTS: LazyLock<Vec<Event>> = LazyLock::new(|| {
-    let dir = std::fs::read_dir("assets/rallies").into_iter().flatten().flatten().map(|f| f.path());
-    let read = |p: &std::path::PathBuf| -> Result<Event, String> {
-        let mut e: Event = serde_json::from_slice(&std::fs::read(p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        e.id = p.file_stem().unwrap_or_default().to_string_lossy().into();
+    let dir = std::path::Path::new("assets/rallies");
+    let files = Asset::folder(dir);
+    let read = |id: &String| -> Result<Event, String> {
+        let mut e: Event = files.json(&format!("{id}.json"))?;
+        e.id = id.clone();
         match e.legs.iter().find(|l| !known(l)) {
             Some(l) => Err(format!("no road {} with {} weather", l.course, l.light)),
             None if e.legs.is_empty() => Err("no stages".into()),
@@ -202,10 +217,13 @@ pub static EVENTS: LazyLock<Vec<Event>> = LazyLock::new(|| {
         }
     };
     let mut all = vec![];
-    for p in dir.filter(|p| p.extension().is_some_and(|e| e == "json")) {
-        match read(&p) {
+    // Plain or packed; one that is there as both counts once.
+    let names = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.file_name().to_string_lossy().to_string());
+    let ids: std::collections::BTreeSet<String> = names.filter_map(|n| n.strip_suffix(".br").unwrap_or(&n).strip_suffix(".json").map(String::from)).collect();
+    for id in &ids {
+        match read(id) {
             Ok(e) => all.push(e),
-            Err(e) => eprintln!("{} is left out: {e}", p.display()),
+            Err(e) => eprintln!("assets/rallies/{id} is left out: {e}"),
         }
     }
     all.sort_by(|a, b| (a.order, &a.id).cmp(&(b.order, &b.id)));
@@ -339,7 +357,7 @@ impl Stop {
         kind(&self.leg.course)
     }
     pub fn course(&self) -> Course {
-        Course::named(&self.leg.course).unwrap_or(Course::Forest)
+        Course::of(&self.leg.course)
     }
     pub fn plan(&self, car: &str, tyre: &str) -> Plan {
         let l = &self.leg;

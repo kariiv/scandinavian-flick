@@ -313,7 +313,7 @@ impl Kit {
         *self.sum.get_or_init(|| self.asset.sum("cars"))
     }
     pub fn whole(&self) -> &[u8] {
-        self.whole.get_or_init(|| self.asset.whole("cars"))
+        self.whole.get_or_init(|| self.asset.whole("cars", vec![]))
     }
     pub fn body(&self) -> crate::render::glb::Model {
         crate::render::glb::Model::read(&self.read("body.model"))
@@ -334,7 +334,10 @@ pub static CARS: LazyLock<Vec<&'static Car>> = LazyLock::new(|| GARAGE.iter().ma
 
 static LENT: RwLock<Vec<&'static Kit>> = RwLock::new(vec![]);
 /// Takes a car from somebody else.
-pub(crate) fn borrow(a: &'static Asset) -> Result<(), String> {
+pub(crate) fn borrow(a: &'static Asset, sum: u64) -> Result<(), String> {
+    if a.sum("cars") != sum {
+        return Err("this is something else".into());
+    }
     let k: &'static Kit = Box::leak(Box::new(Kit::new(a)?));
     // Both are read before anything is locked: a mistake in them stops this thread.
     k.body();

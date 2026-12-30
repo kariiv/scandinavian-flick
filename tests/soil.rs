@@ -7,8 +7,8 @@ fn shares() {
         for r in ROADS.iter().copied() {
             sc.spawn(move || {
                 let t = std::time::Instant::now();
-                let st = Stage::build(Course::Real(r), false, false);
-                let back = Stage::build(Course::Real(r), true, false);
+                let st = Stage::build(Course(r), false, false);
+                let back = Stage::build(Course(r), true, false);
                 let _ = t;
                 let (mut on, mut land, mut n) = ([0.0f64; 5], [0.0f64; 5], 0.0);
                 let (mut low, mut high) = (9.0f64, 0.0f64);
@@ -48,7 +48,7 @@ fn shares() {
         }
     });
     // The invented stages stay as they were.
-    for c in [Course::Forest, Course::Snow] {
+    for c in [Course::of("forest"), Course::of("snow")] {
         let st = Stage::build(c, false, false);
         assert!(st.soil.map.is_empty());
         for i in (0..st.n).step_by(10) {

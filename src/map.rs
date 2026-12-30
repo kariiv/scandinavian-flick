@@ -177,7 +177,7 @@ impl Relief {
         let look = |x: f64, y: f64| {
             let (u, v) = (u0 + x * cell, v0 + y * cell);
             let (x, z) = if turn { (-v, u) } else { (u, v) };
-            if s.real().is_some() && (x.abs() > edge[0] || z.abs() > edge[1]) {
+            if !s.course.0.made && (x.abs() > edge[0] || z.abs() > edge[1]) {
                 // Real land goes on.
                 return Ground { h: s.natural(x, z), ..Ground::default() };
             }
@@ -714,11 +714,11 @@ mod tests {
     #[test]
     fn maps() {
         // The original says: 9.94 km, 278 m up, 273 m down, from -9 to 17 m.
-        let m = map(Course::Forest, false);
+        let m = map(Course::of("forest"), false);
         assert_eq!((m.length / 10.0).round(), 994.0);
         assert_eq!((m.up, m.down, m.lo.round(), m.hi.round(), m.turn), (278.0, 273.0, -9.0, 17.0, false));
         assert_eq!(m.scale([1920.0, 1080.0]).0, 1000.0);
-        let p = Want { course: Course::Forest, reverse: false, waiting: false, w: 480, h: 270 }.make();
+        let p = Want { course: Course::of("forest"), reverse: false, waiting: false, w: 480, h: 270 }.make();
         assert_eq!(p.px.len(), 480 * 270 * 4);
         assert!(p.px.chunks(4).any(|c| c[0] > 180 && c[1] < 60 && c[2] < 70), "a red road");
     }

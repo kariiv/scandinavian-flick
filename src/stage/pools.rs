@@ -37,7 +37,7 @@ impl Stage {
 /// The same pools lie on the road in both directions.
 pub(super) fn lay(st: &Stage) -> Pools {
     let mut depth = vec![[0u8; COLUMNS]; st.n];
-    let seed = if let super::Course::Real(r) = st.course { r.seed as u32 } else { super::FOREST_SEED } ^ 0x9001;
+    let seed = st.course.0.pools.unwrap_or(st.course.0.seed) ^ 0x9001;
     let mut r = Rng::new(seed);
     let at = |s: usize| if st.reverse { st.n - 1 - s } else { s };
     let tar = st.kind() == Kind::Tarmac;

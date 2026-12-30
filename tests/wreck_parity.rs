@@ -84,7 +84,7 @@ fn same(got: &[Vec<f64>; 5], want: &Value, near: f64, what: &str) {
 fn run(idx: usize) {
     let all: Value = serde_json::from_slice(&std::fs::read("tests/ref/wreck.json").unwrap()).unwrap();
     let r = &all[idx];
-    let course = if r["course"] == "snow" { Course::Snow } else { Course::Forest };
+    let course = if r["course"] == "snow" { Course::of("snow") } else { Course::of("forest") };
     let stage = Stage::build(course, r["reverse"].as_bool().unwrap(), true);
     let settings =
         Settings { abs: 1.0, tc: 0.0, stability: 0.0, steer_assist: 1.0, auto_gear: true, damage: 1.0 };

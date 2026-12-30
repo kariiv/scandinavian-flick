@@ -33,48 +33,23 @@ impl Kind {
     }
 }
 
+/// Which road it is: one of those in `assets/roads`, or another player's.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Course {
-    Forest,
-    Snow,
-    Real(&'static roads::Road),
-}
+pub struct Course(pub &'static roads::Road);
 
 impl Course {
     pub fn id(self) -> &'static str {
-        match self {
-            Course::Forest => "forest",
-            Course::Snow => "snow",
-            Course::Real(r) => r.id,
-        }
+        self.0.id
     }
     pub fn named(id: &str) -> Option<Course> {
-        match id {
-            "forest" => Some(Course::Forest),
-            "snow" => Some(Course::Snow),
-            _ => crate::rally::find(id)?.road.as_ref().map(Course::Real),
-        }
+        crate::rally::find(id).map(|p| Course(&p.road))
+    }
+    /// The same, or the first of all.
+    pub fn of(id: &str) -> Course {
+        Course(&crate::rally::place(id).road)
     }
     pub fn kind(self) -> Kind {
-        match self {
-            Course::Forest => Kind::Gravel,
-            Course::Snow => Kind::Snow,
-            Course::Real(r) => r.kind,
-        }
-    }
-    /// Whether the road exists.
-    pub fn is_real(self) -> bool {
-        matches!(self, Course::Real(_))
-    }
-    fn def(self) -> CourseDef {
-        match self {
-            Course::Forest => FOREST,
-            Course::Snow => SNOW,
-            Course::Real(r) => CourseDef {
-                name: r.name, size: r.data().size, gs: 2.5, hw: r.hw, water: -999.0, up: r.up, down: r.down,
-                grade: r.grade, smooth: r.smooth,
-            },
-        }
+        self.0.kind
     }
 }
 
@@ -124,82 +99,6 @@ pub const SURFACES: [Surface; 8] = [
     sf(0.96, 0.0, 0.0, 0.001, 0.05),
     sf(0.45, 0.8, 0.09, 0.008, 0.0),
 ];
-
-struct CourseDef {
-    name: &'static str,
-    size: [f64; 2],
-    gs: f64,
-    hw: f64,
-    water: f64,
-    up: f64,
-    down: f64,
-    grade: f64,
-    smooth: usize,
-}
-const FOREST: CourseDef = CourseDef {
-    name: "Kaarnajoki", size: [3400.0; 2], gs: 2.5, hw: 3.35, water: -10.5, up: 0.75, down: 0.62, grade: 0.11, smooth: 10,
-};
-const SNOW: CourseDef = CourseDef {
-    name: "Col de Sarvaz", size: [3400.0; 2], gs: 2.5, hw: 3.15, water: -999.0, up: 1.15, down: 1.05, grade: 0.125, smooth: 26,
-};
-const FOREST_SEED: u32 = 11;
-#[rustfmt::skip]
-const FOREST_GUIDE: [[f64; 2]; 31] = [
-    [-1310., 1020.], [-1000., 1100.], [-560., 1130.], [-190., 1010.], [60., 1080.], [330., 860.],
-    [120., 610.], [-210., 520.], [-520., 640.], [-820., 470.], [-1130., 380.], [-1190., 60.],
-    [-960., -190.], [-1050., -480.], [-740., -640.], [-470., -430.], [-140., -470.], [120., -250.],
-    [60., 60.], [330., 190.], [640., 60.], [860., 260.], [1130., 130.], [1190., -170.], [930., -330.],
-    [980., -640.], [700., -830.], [360., -700.], [130., -900.], [-260., -930.], [-600., -1090.],
-];
-#[rustfmt::skip]
-const SNOW_VERTS: [[f64; 3]; 55] = [
-    [-1010., 1395., 0.], [-840., 1400., 160.], [-690., 1345., 90.], [-560., 1380., 60.], [-420., 1300., 42.],
-    [-290., 1335., 55.], [-150., 1255., 60.], [0., 1290., 80.], [120., 1215., 36.], [235., 1240., 45.],
-    [395., 1165., 12.], [250., 1085., 70.], [130., 1110., 50.], [10., 1035., 34.], [-110., 1060., 55.],
-    [-290., 985., 11.5], [-150., 915., 60.], [-20., 945., 45.], [90., 870., 40.], [200., 885., 45.],
-    [360., 795., 12.], [220., 735., 60.], [110., 755., 40.], [0., 680., 32.], [-130., 690., 60.],
-    [-275., 610., 12.], [-120., 545., 80.], [20., 560., 60.], [150., 490., 45.], [270., 505., 40.],
-    [395., 430., 28.], [420., 300., 70.], [360., 190., 45.], [430., 80., 38.], [395., -40., 60.],
-    [290., -130., 45.], [240., -260., 90.], [310., -380., 32.], [250., -480., 40.], [130., -505., 50.],
-    [60., -600., 17.], [180., -690., 40.], [330., -700., 55.], [470., -790., 13.], [330., -870., 60.],
-    [190., -850., 45.], [70., -930., 34.], [-60., -920., 60.], [-190., -1010., 30.], [-170., -1120., 45.],
-    [-290., -1210., 40.], [-430., -1190., 90.], [-560., -1260., 70.], [-720., -1240., 120.], [-900., -1290., 0.],
-];
-
-/// Terrain height before the road is cut into it.
-fn natural(course: Course, s: f64, t: f64) -> f64 {
-    match course {
-        Course::Forest => {
-            21.0 * fractal(s * 0.0021 + 3.1, t * 0.0021 + 8.4, 2)
-                + 9.0 * gradient(s * 0.0062 + 40.0, t * 0.0062)
-                + 3.4 * gradient(s * 0.0155, t * 0.0155 + 9.0)
-                + 1.1 * fractal(s * 0.05, t * 0.05, 3)
-        }
-        Course::Snow => {
-            let e = s + 110.0 * gradient(s * 0.0013 + 4.0, t * 0.0013 + 2.2);
-            let i = t + 110.0 * gradient(s * 0.0013 + 41.0, t * 0.0013 + 17.0);
-            let q = t / 1010.0;
-            let n = 292.0 / (1.0 + q * q);
-            let r = s + 46.0 * gradient(s * 0.0058, t * 0.0058 + 3.3) - 455.0;
-            let o = smooth(0.0, 300.0, r)
-                * (1.0
-                    - smooth(
-                        0.5,
-                        1.25,
-                        (t + 60.0 * gradient(s * 0.004 + 8.0, t * 0.004) - 150.0 - r * 0.1).abs()
-                            / (215.0 + 0.45 * r.max(0.0)),
-                    ));
-            let a = ((e + 20.0).abs() - 380.0 - 0.75 * (t.abs() - 620.0).max(0.0)).max(0.0);
-            let l = 330.0 * ((a * a) / (a * a + 560.0 * 560.0)) * (1.15 - 0.4 * clamp01(t.abs() / 1700.0));
-            let h = ridged(e * 0.00155 + 9.0, i * 0.00155 + 2.0, 5) - 0.45;
-            n + l + h * (34.0 + l * 0.75)
-                + 7.0 * gradient(s * 0.009, t * 0.009)
-                + 1.9 * fractal(s * 0.03, t * 0.03, 3)
-                - o * (150.0 + l * 0.9 + 34.0 * gradient(s * 0.008, t * 0.008) + 60.0 * (h + 0.2))
-        }
-        Course::Real(r) => r.data().natural(s, t, r.kind == Kind::Snow),
-    }
-}
 
 /// Element of a sampled road array: stored narrow, computed wide.
 pub trait Sample: Copy {
@@ -421,43 +320,13 @@ pub struct Stage {
 }
 
 const CELL: f64 = 8.0;
+/// Metres between two points of the terrain.
+const GRID: f64 = 2.5;
 /// Beyond this distance from the road edge only the terrain grid counts.
 pub const VERGE: f64 = 5.2;
 
 fn cell_key(g: i64, p: i64) -> i32 {
     (g.wrapping_mul(73856093) as i32) ^ (p.wrapping_mul(19349663) as i32)
-}
-
-fn wander(s: &[[f64; 2]], seed: u32) -> Vec<[f64; 3]> {
-    let mut e = Rng::new(seed);
-    let mut i = vec![[s[0][0], s[0][1], 0.0]];
-    let mut n = 1.0;
-    for r in 0..s.len() - 1 {
-        let (o, a) = (s[r], s[r + 1]);
-        let l = hypot2(a[0] - o[0], a[1] - o[1]);
-        let h = -(a[1] - o[1]) / l;
-        let c = (a[0] - o[0]) / l;
-        let mut f = 70.0 + e.next() * 60.0;
-        if r == 0 {
-            f = 190.0;
-        }
-        while f < l - 62.0 {
-            let u = n * (8.0 + 34.0 * pow(e.next(), 1.25));
-            n = if e.next() < 0.8 { -n } else { n };
-            i.push([
-                o[0] + (a[0] - o[0]) * f / l + h * u,
-                o[1] + (a[1] - o[1]) * f / l + c * u,
-                24.0 + 190.0 * pow(e.next(), 1.5),
-            ]);
-            f += 70.0 + e.next() * 105.0;
-        }
-        if r < s.len() - 2 {
-            i.push([a[0], a[1], 17.0 + 80.0 * pow(e.next(), 1.35)]);
-        }
-    }
-    let last = s[s.len() - 1];
-    i.push([last[0], last[1], 0.0]);
-    i
 }
 
 /// The line of a real road: its points already lie a metre apart.
@@ -487,98 +356,32 @@ struct Path {
     h: Vec<f64>,
 }
 
-/// Rounds the corners of a polyline and resamples it every metre.
-fn trace(s: &[[f64; 3]]) -> Path {
-    use std::f64::consts::PI;
-    let mut e: Vec<f64> = Vec::new();
-    let (mut i, mut n) = (s[0][0], s[0][1]);
-    for u in 1..s.len() {
-        let [p, g, m] = s[u];
-        let d = hypot2(p - i, g - n);
-        let v = atan2(p - i, g - n);
-        let (mut x, mut b, mut y) = (0.0, 0.0, 0.0);
-        if u < s.len() - 1 {
-            let q = s[u + 1];
-            let len = hypot2(q[0] - p, q[1] - g);
-            let t = atan2(q[0] - p, q[1] - g);
-            b = atan2(sin(t - v), cos(t - v));
-            let tn = tan(f64::abs(b) / 2.0);
-            let k = f64::min(d - 2.0, len * 0.52);
-            x = f64::min(m * tn, k);
-            y = if tn > 1e-4 { x / tn } else { 1e4 };
-        }
-        let mut q = 0.0;
-        while q < d - x {
-            e.push(v);
-            q += 0.5;
-        }
-        let w = b.abs() * y;
-        q = 0.0;
-        while q < w {
-            e.push(v + b * q / w);
-            q += 0.5;
-        }
-        let t = v + b;
-        i = p + sin(t) * x;
-        n = g + cos(t) * x;
-    }
-    for u in 1..e.len() {
-        while e[u] - e[u - 1] > PI {
-            e[u] -= 2.0 * PI;
-        }
-    }
-    for u in 1..e.len() {
-        while e[u] - e[u - 1] < -PI {
-            e[u] += 2.0 * PI;
-        }
-    }
-    let mut r = e;
-    for _ in 0..3 {
-        r = box_blur(&r, 9);
-    }
-    let o = (r.len() - 1) / 2;
-    let mut out = Path { x: vec![], z: vec![], h: vec![] };
-    let (mut c, mut f) = (s[0][0], s[0][1]);
-    for u in 0..o {
-        out.x.push(c as f32);
-        out.z.push(f as f32);
-        out.h.push(r[2 * u]);
-        for p in 0..2 {
-            c += sin(r[2 * u + p]) * 0.5;
-            f += cos(r[2 * u + p]) * 0.5;
-        }
-    }
-    out
-}
-
 impl Stage {
     pub fn build(course: Course, reverse: bool, place: bool) -> Stage {
         let kind = course.kind();
         let snow = kind == Kind::Snow;
-        let def = &course.def();
-        let Path { mut x, mut z, mut h } = match course {
-            Course::Forest => trace(&wander(&FOREST_GUIDE, FOREST_SEED)),
-            Course::Snow => trace(&SNOW_VERTS),
-            Course::Real(r) => follow(&r.data().line),
-        };
+        let def = course.0;
+        let data = def.data();
+        let Path { mut x, mut z, mut h } = follow(&data.line);
+        if !data.heading.is_empty() {
+            h = data.heading.clone();
+        }
         let o = x.len();
         let at = |i: isize| i.clamp(0, o as isize - 1) as usize;
 
         // Road height: follow the land, then limit the gradient.
-        let mut c: Vec<f64> = (0..o).map(|g| natural(course, x[g] as f64, z[g] as f64)).collect();
+        let mut c: Vec<f64> = if data.profile.is_empty() { (0..o).map(|g| data.natural(x[g] as f64, z[g] as f64, snow)).collect() } else { data.profile.clone() };
         for _ in 0..3 {
             c = box_blur(&c, def.smooth);
         }
-        if def.water > -900.0 {
+        if let Some(w) = def.water {
             for v in &mut c {
-                *v = v.max(def.water + 1.5);
+                *v = v.max(w + 1.5);
             }
         }
-        if let Course::Real(r) = course {
-            for (i, v) in c.iter_mut().enumerate() {
-                if let Some((y, _)) = r.data().lake(x[i] as f64, z[i] as f64) {
-                    *v = v.max(y + 1.3);
-                }
+        for (i, v) in c.iter_mut().enumerate() {
+            if let Some((y, _)) = data.lake(x[i] as f64, z[i] as f64) {
+                *v = v.max(y + 1.3);
             }
         }
         {
@@ -605,8 +408,8 @@ impl Stage {
         let mut v = vec![match kind { Kind::Gravel => surf::GRAVEL, Kind::Snow => surf::SNOW, Kind::Tarmac => surf::ASPHALT }; o];
         // Stages that turn from road to road: each part has its own width and surface.
         let mut wide = vec![def.hw; o];
-        let mut lines = vec![matches!(course, Course::Real(r) if r.lines) as u8 as f32; o];
-        let pieces: &[roads::Piece] = if let Course::Real(r) = course { &r.data().pieces } else { &[] };
+        let mut lines = vec![def.lines as u8 as f32; o];
+        let pieces: &[roads::Piece] = &data.pieces;
         for (i, p) in pieces.iter().enumerate() {
             let part = p.s.min(o)..pieces.get(i + 1).map_or(o, |q| q.s.min(o));
             wide[part.clone()].fill(p.hw);
@@ -645,64 +448,49 @@ impl Stage {
                     * if q <= 0 { pow((q as f64 + r) / r, 1.7) } else { 1.0 - smooth(0.0, fall, q as f64) };
             }
         };
-        let slippery: &[f64] = match course {
-            Course::Forest => &[],
-            Course::Snow => &[0.1, 0.24, 0.38, 0.55, 0.66, 0.79, 0.91],
-            Course::Real(r) => &r.ice,
-        };
-        if let Course::Real(r) = course {
-            let (run, fall) = if snow { (40, 26.0) } else { (46, 30.0) };
-            if let Some((i, height)) = r.crest {
-                feats.push(Feat { i, kind: FeatKind::Jump });
-                ramp(&mut c, i, height, run, fall);
+        let (run, fall) = if snow { (40, 26.0) } else { (46, 30.0) };
+        if let Some((i, height)) = def.crest {
+            feats.push(Feat { i, kind: FeatKind::Jump });
+            ramp(&mut c, i, height, run, fall);
+        }
+        let [before, after, apart] = def.jump_room;
+        for (at, height) in &def.jumps {
+            let i = straight(&feats, *at, before, after, apart);
+            feats.push(Feat { i, kind: FeatKind::Jump });
+            ramp(&mut c, i, *height, run, fall);
+        }
+        for at in &def.ice {
+            let mut i = round(p as f64 + span * at);
+            if kind == Kind::Tarmac {
+                // Not on a climb or in a hairpin: a car on summer tyres could not get up there.
+                let hard = |i: usize| {
+                    let part = i - 45..(i + 45).min(o - 1);
+                    let climb = part.clone().map(|q| (c[q + 1] - c[q]).abs()).fold(0.0, f64::max);
+                    climb * 9.0 + part.map(|q| u[q] as f64).fold(0.0, f64::max) * 14.0
+                };
+                let near = (i as usize).saturating_sub(320).max(p + 60)..(i as usize + 320).min(g - 60);
+                let best = near.step_by(5).min_by(|a, b| hard(*a).total_cmp(&hard(*b)));
+                i = best.map_or(i, |b| b as f64);
             }
-            for (at, height) in &r.jumps {
-                let i = straight(&feats, *at, 80, 110, 240);
-                feats.push(Feat { i, kind: FeatKind::Jump });
-                ramp(&mut c, i, *height, run, fall);
+            let half = 22.0 + 14.0 * (value(at * 40.0, 3.0) + 1.0);
+            feats.push(Feat { i: i as usize, kind: FeatKind::Ice });
+            let mut q = -half;
+            while q <= half {
+                if let Some(s) = v.get_mut(round(i + q) as usize) {
+                    *s = 4;
+                }
+                q += 1.0;
             }
         }
-        if snow || !slippery.is_empty() {
-            for (at, height) in if course == Course::Snow { &[(0.18, 1.7), (0.45, 1.9), (0.86, 1.7)][..] } else { &[] } {
-                let i = straight(&feats, *at, 44, 62, 170);
-                feats.push(Feat { i, kind: FeatKind::Jump });
-                ramp(&mut c, i, *height, 40, 26.0);
-            }
-            for at in slippery {
-                let mut i = round(p as f64 + span * at);
-                if kind == Kind::Tarmac {
-                    // Not on a climb or in a hairpin: a car on summer tyres could not get up there.
-                    let hard = |i: usize| {
-                        let part = i - 45..(i + 45).min(o - 1);
-                        let climb = part.clone().map(|q| (c[q + 1] - c[q]).abs()).fold(0.0, f64::max);
-                        climb * 9.0 + part.map(|q| u[q] as f64).fold(0.0, f64::max) * 14.0
-                    };
-                    let near = (i as usize).saturating_sub(320).max(p + 60)..(i as usize + 320).min(g - 60);
-                    let best = near.step_by(5).min_by(|a, b| hard(*a).total_cmp(&hard(*b)));
-                    i = best.map_or(i, |b| b as f64);
-                }
-                let half = 22.0 + 14.0 * (value(at * 40.0, 3.0) + 1.0);
-                feats.push(Feat { i: i as usize, kind: FeatKind::Ice });
-                let mut q = -half;
-                while q <= half {
-                    if let Some(s) = v.get_mut(round(i + q) as usize) {
-                        *s = 4;
-                    }
-                    q += 1.0;
-                }
-            }
-        } else if course == Course::Forest {
-            for (at, height) in [(0.2, 1.75), (0.47, 1.45), (0.71, 2.0), (0.9, 1.5)] {
-                let i = straight(&feats, at, 90, 120, 170);
-                feats.push(Feat { i, kind: FeatKind::Jump });
-                ramp(&mut c, i, height, 46, 30.0);
-            }
-            let i = straight(&feats, 0.6, 40, 40, 170);
+        if let Some(at) = def.ford {
+            let i = straight(&feats, at, 40, 40, 170);
             feats.push(Feat { i, kind: FeatKind::Water });
             for q in -30isize..=30 {
                 c[(i as isize + q) as usize] -= 0.75 * (1.0 - smooth(6.0, 30.0, q.abs() as f64));
             }
-            let i = straight(&feats, 0.36, 60, 60, 260);
+        }
+        if let Some(village) = &def.village {
+            let i = straight(&feats, village.at, 60, 60, 260);
             feats.push(Feat { i, kind: FeatKind::Asphalt });
             for q in i - 95..=i + 95 {
                 if q < o {
@@ -751,7 +539,7 @@ impl Stage {
             })
             .collect();
 
-        let mut sides = if let Course::Real(r) = course { r.data().sides.clone() } else { vec![] };
+        let mut sides = data.sides.clone();
         if reverse {
             sides.iter_mut().for_each(|q| q.s = o - 1 - q.s);
             sides.reverse();
@@ -769,7 +557,7 @@ impl Stage {
             let low = k[at - half as usize..=at + half as usize].iter().fold(f32::INFINITY, |m, v| m.min(*v));
             bridges.push(Bridge { at, x: x[at] as f64, z: z[at] as f64, tx: tx[at] as f64, tz: tz[at] as f64, half, water: low as f64 - 2.3 });
         }
-        let terrain = cut_terrain(course, def, &main, &sides, &bridges);
+        let terrain = cut_terrain(def, &main, &sides, &bridges);
 
         // Surface details along the road.
         let mut rut = vec![1.0f32; o];
@@ -827,9 +615,9 @@ impl Stage {
             joined: !pieces.is_empty(),
             bridges,
             ice,
-            water: def.water,
-            size: def.size,
-            base: if let Course::Real(r) = course { r.data().base } else { 0.0 },
+            water: def.water.unwrap_or(-999.0),
+            size: data.size,
+            base: data.base,
             terrain,
             items: vec![],
             people: vec![],
@@ -844,8 +632,8 @@ impl Stage {
             inner: if snow { 1.7 } else { 2.1 },
             grid: HashMap::new(),
         };
-        if let Course::Real(r) = course {
-            st.soil = soil::lay(&st, r);
+        if def.mixed() {
+            st.soil = soil::lay(&st, def);
         }
         if kind != Kind::Snow {
             st.pools = pools::lay(&st);
@@ -863,7 +651,7 @@ impl Stage {
 
     /// Height of the land without the road, defined beyond the terrain too.
     pub fn natural(&self, x: f64, z: f64) -> f64 {
-        natural(self.course, x, z)
+        self.data().natural(x, z, self.is_snow())
     }
     pub fn is_snow(&self) -> bool {
         self.course.kind() == Kind::Snow
@@ -873,25 +661,22 @@ impl Stage {
     }
     /// Sand and dry bushes instead of moss and grass.
     pub fn dry(&self) -> bool {
-        matches!(self.course, Course::Real(r) if r.dry)
+        self.course.0.dry
     }
-    /// Map data of a real road.
-    pub fn real(&self) -> Option<&'static roads::Data> {
-        if let Course::Real(r) = self.course { Some(r.data()) } else { None }
+    /// Its land and what stands there.
+    pub fn data(&self) -> &'static roads::Data {
+        self.course.0.data()
     }
     /// Height of open water near a point; far below everything where there is none.
     pub fn water_at(&self, x: f64, z: f64) -> f64 {
-        match self.real() {
-            Some(_) if self.is_snow() => -999.0,
-            Some(d) => {
-                let here = |b: &&Bridge| {
-                    let (p, q) = b.stream(x, z);
-                    p.abs() < b.half && q.abs() < Bridge::REACH
-                };
-                self.bridges.iter().find(here).map(|b| b.water).or_else(|| d.lake(x, z).map(|l| l.0)).unwrap_or(-999.0)
-            }
-            None => self.water,
+        if self.water > -900.0 || self.is_snow() {
+            return self.water;
         }
+        let here = |b: &&Bridge| {
+            let (p, q) = b.stream(x, z);
+            p.abs() < b.half && q.abs() < Bridge::REACH
+        };
+        self.bridges.iter().find(here).map(|b| b.water).or_else(|| self.data().lake(x, z).map(|l| l.0)).unwrap_or(-999.0)
     }
 
     /// Height of the terrain grid, without the road.
@@ -1183,23 +968,20 @@ impl Stage {
     }
 }
 
-fn cut_terrain(course: Course, def: &CourseDef, main: &sides::Main, sides: &[roads::Side], bridges: &[Bridge]) -> Terrain {
+fn cut_terrain(def: &roads::Road, main: &sides::Main, sides: &[roads::Side], bridges: &[Bridge]) -> Terrain {
     let sides::Main { x, z, y, hw, .. } = *main;
-    let snow = course.kind() == Kind::Snow;
-    let gs = def.gs;
-    let [n, nz] = def.size.map(|v| round(v / gs) as usize + 1);
-    let [x0, z0] = def.size.map(|v| -v / 2.0);
+    let snow = def.kind == Kind::Snow;
+    let data = def.data();
+    let gs = GRID;
+    let [n, nz] = data.size.map(|v| round(v / gs) as usize + 1);
+    let [x0, z0] = data.size.map(|v| -v / 2.0);
 
     // Coarse samples of the land, upsampled four times with a cubic.
     let (p, pz) = ((n - 1).div_ceil(4) + 4, (nz - 1).div_ceil(4) + 4);
     let mut coarse = vec![0.0f32; p * pz];
     for j in 0..pz {
         for i in 0..p {
-            coarse[j * p + i] = natural(
-                course,
-                x0 + (i as f64 - 1.0) * gs * 4.0,
-                z0 + (j as f64 - 1.0) * gs * 4.0,
-            ) as f32;
+            coarse[j * p + i] = data.natural(x0 + (i as f64 - 1.0) * gs * 4.0, z0 + (j as f64 - 1.0) * gs * 4.0, snow) as f32;
         }
     }
     let w: [[f64; 4]; 4] = std::array::from_fn(|q| {

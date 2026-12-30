@@ -63,7 +63,7 @@ impl<'a> Placer<'a> {
         let season = if s.is_snow() { "winter" } else { "summer" };
         let of = |se: &str| (0..PEOPLE.len()).filter(|i| PEOPLE[*i].se == se).collect();
         let mut p = Placer {
-            rng: Rng::new(match s.course { Course::Forest => 33, Course::Snow => 77, Course::Real(r) => r.seed }),
+            rng: Rng::new(s.course.0.seed),
             clear: vec![],
             crowd: of(season),
             marshals: of("marshal"),
@@ -71,6 +71,8 @@ impl<'a> Placer<'a> {
             closed: false,
             s,
         };
+        // Nobody stands where a building will be.
+        p.built = p.s.data().things.iter().filter_map(plot).collect();
         p.crossings();
         p.start_and_finish();
         for f in p.s.feats.clone() {
@@ -79,8 +81,8 @@ impl<'a> Placer<'a> {
         p.bridges();
         p
     }
-    fn road(&self) -> Option<&'static roads::Road> {
-        if let Course::Real(r) = self.s.course { Some(r) } else { None }
+    fn road(&self) -> &'static roads::Road {
+        self.s.course.0
     }
     /// Whether something stands here already, or closer than `gap`.
     pub fn in_building(&self, x: f64, z: f64, gap: f64) -> bool {
@@ -100,7 +102,6 @@ impl<'a> Placer<'a> {
         }
         let Some(home) = home.filter(|h| h.body != homes::Body::Open) else { return };
         let [a, b] = home.half;
-        self.built.push(([x, z, yaw], home.half));
         let n = if t.clear.is_some() { 0.0 } else { (a / b).ceil().max(1.0) };
         for i in 0..n as usize {
             let u = ((i as f64 + 0.5) / n * 2.0 - 1.0) * a;
@@ -171,7 +172,7 @@ impl<'a> Placer<'a> {
         let id = self.s.items.len();
         let mut solids = vec![];
         if !o.ghost {
-            if let Some(def) = PROPS.get(name).or_else(|| homes::solid(name)) {
+            if let Some(def) = PROPS.get(name).or_else(|| homes::find(name)?.solid.as_ref()) {
                 let (c, n) = (cos(yaw), sin(yaw));
                 // A rail is one beam: nothing gets caught between its posts.
                 let beam: Vec<[f64; 3]> = if name == "guardrail" {
@@ -346,9 +347,12 @@ impl<'a> Placer<'a> {
         self.spectators(f - 70.0, f - 26.0, 1.0, 40, CROWD);
         self.spectators(f - 60.0, f - 26.0, -1.0, 26, CROWD);
         self.spectators(f + 6.0, f + 34.0, -1.0, 22, CROWD);
-        if self.s.course != Course::Snow {
-            return;
+        if let Some(l) = &self.road().chalets {
+            self.chalets(c, f, &l.sign);
         }
+    }
+
+    fn chalets(&mut self, c: f64, f: f64, sign: &str) {
         let g = self.side_or(c + 60.0, 22.0);
         for (p, d, name, cap) in [
             (c + 66.0, 21.0, "chalet", "chalet_snow"),
@@ -368,7 +372,7 @@ impl<'a> Placer<'a> {
             self.prop(name, x, z, yaw, Opt { y: Some(y), ..Opt::default() });
             self.prop(cap, x, z, yaw, Opt { y: Some(y), ghost: true, ..Opt::default() });
         }
-        self.along("sign_col", c + 120.0, self.hw(ci + 120) + 1.6, self.yaw(c + 120.0, true));
+        self.along(known(sign), c + 120.0, self.hw(c as usize + 120) + 1.6, self.yaw(c + 120.0, true));
     }
 
     fn lowest(&self, x: f64, z: f64, at: &[(f64, f64)]) -> f64 {
@@ -399,12 +403,12 @@ impl<'a> Placer<'a> {
                 let p = self.side_or(i, 7.0);
                 self.spectators(i - 6.0, i + 22.0, p, 26, CROWD);
             }
-            FeatKind::Asphalt => self.village(f.i),
+            FeatKind::Asphalt => self.village(f.i, self.road().village.as_ref().map_or("sign_50", |v| &v.sign)),
             FeatKind::Ice => {}
         }
     }
 
-    fn village(&mut self, i: usize) {
+    fn village(&mut self, i: usize, sign: &str) {
         let p = i as f64;
         let x = if self.rng.next() < 0.5 { -1.0 } else { 1.0 };
         self.clear_at(p, x * 32.0, 44.0);
@@ -446,7 +450,7 @@ impl<'a> Placer<'a> {
             }
         }
         self.along("sign_50", p - 91.0, self.hw(i - 95) + 2.0, self.yaw(p - 95.0, true));
-        self.along("sign_kaarnajoki", p - 125.0, self.hw(i - 125) + 2.4, self.yaw(p - 125.0, true));
+        self.along(known(sign), p - 125.0, self.hw(i - 125) + 2.4, self.yaw(p - 125.0, true));
         self.spectators(p - 10.0, p + 12.0, -x, 14, Crowd { tape: false, e0: 4.6, ..CROWD });
         let mut last: Option<[f64; 3]> = None;
         for q in (i - 150..=i + 150).step_by(38) {
@@ -553,15 +557,15 @@ impl<'a> Placer<'a> {
         self.s.sides = sides;
     }
 
-    /// The buildings that stand beside a real road.
+    /// The buildings that stand beside the road.
     fn homes(&mut self) {
-        let Some(d) = self.s.real() else { return };
+        let d = self.s.data();
         let (c, f) = (self.s.start_s, self.s.finish_s);
-        for t in if self.s.reverse { &d.things.rev } else { &d.things.fwd } {
+        for t in &d.things {
             self.put(t);
         }
         // Fences where fields reach the road, in places.
-        if !self.road().is_some_and(|r| r.fences) {
+        if !self.road().fences {
             return;
         }
         for side in [-1.0, 1.0] {
@@ -581,29 +585,10 @@ impl<'a> Placer<'a> {
 
     /// Openings in the forest that let the view out.
     fn clearings(&mut self) {
-        if self.s.real().is_some() {
-            return;
-        }
         let c = self.s.start_s as f64;
         let len = self.s.finish_s as f64 - c;
-        if self.s.is_snow() {
-            for (g, p) in [(0.3, 1.0), (0.335, -1.0), (0.47, 1.0), (0.505, -1.0), (0.6, 1.0)] {
-                for (x, d, r) in [(0.0, 30.0, 27.0), (34.0, 32.0, 26.0), (-34.0, 33.0, 26.0), (10.0, 58.0, 30.0)] {
-                    self.clear_at(c + len * g + x, p * d, r);
-                }
-            }
-            return;
-        }
-        let list = [
-            (0.07, 1.0), (0.145, -1.0), (0.265, 1.0), (0.415, -1.0), (0.52, 1.0), (0.565, -1.0),
-            (0.655, 1.0), (0.76, -1.0), (0.845, 1.0), (0.93, -1.0),
-        ];
-        for (f, (g, p)) in list.into_iter().enumerate() {
-            let q = f % 3;
-            for (x, d, r) in [(0.0, 33.0, 30.0), (38.0, 36.0, 29.0), (-34.0, 38.0, 28.5), (20.0, 62.0, 34.0)] {
-                let r = r - q as f64 * 1.5 + if q != 0 { 3.0 } else { 0.0 };
-                self.clear_at(c + len * g + x, p * d, r);
-            }
+        for [at, along, across, r] in &self.road().clearings {
+            self.clear_at(c + len * at + along, *across, *r);
         }
     }
 
@@ -626,7 +611,7 @@ impl<'a> Placer<'a> {
                     let d = side * (self.hw(i as usize) + 2.1 + if snow { 0.5 } else { 0.0 });
                     let (a, b) = self.at(i as f64, d);
                     // Another part of the road runs there.
-                    if self.s.real().is_some() && self.road_dist(a, b) < d.abs() - 1.6 {
+                    if self.road_dist(a, b) < d.abs() - 1.6 {
                         continue;
                     }
                     let yaw = self.towards(p.a.saturating_sub(14), a, b);
@@ -713,7 +698,7 @@ impl<'a> Placer<'a> {
                 if (drop[i][q] as f64) < 7.2 || (drop[i + 4][q] as f64) < 7.2 {
                     continue;
                 }
-                let rail = (i / 160) % 3 == 0 || self.road().is_some_and(|r| !r.parapets);
+                let rail = (i / 160) % 3 == 0 || !self.road().parapets;
                 let end = |s: &Self, i: usize| (s.at(i as f64, x * (s.hw(i) + 1.75)), s.s.y[i] as f64 + 0.3);
                 let (mut a, mut b) = (end(self, i), end(self, i + 4));
                 let len = hypot2(b.0 .0 - a.0 .0, b.0 .1 - a.0 .1);
@@ -735,8 +720,7 @@ impl<'a> Placer<'a> {
                     }
                 }
             }
-            // The stages of the original keep their blunt ends.
-            if self.s.real().is_some() {
+            if !self.road().blunt {
                 for r in runs {
                     self.rail_end(r[0], x, -1.0);
                     self.rail_end(r[1], x, 1.0);
@@ -791,7 +775,7 @@ impl<'a> Placer<'a> {
         const KINDS: [&str; 8] = [
             "boulder_a", "boulder_b", "boulder_c", "boulder_d", "boulder_d", "boulder_e", "boulder_e", "boulder_f",
         ];
-        let often = self.road().map_or(if snow { 0.06 } else { 0.11 }, |r| r.rocks);
+        let often = self.road().rocks;
         for g in (10..e - 10).step_by(7) {
             for p in [-1.0, 1.0] {
                 if self.rng.next() >= often {
@@ -816,7 +800,7 @@ impl<'a> Placer<'a> {
                 if rise > if snow { 3.1 } else { 2.4 } && self.rng.next() < 0.5 {
                     let name = if self.rng.next() < 0.6 { "rock_face_a" } else { "rock_face_b" };
                     let scale = clamp(rise / 3.2, 0.7, 1.7);
-                    if self.s.real().is_some() && (self.road_dist(x, z) < self.hw(g) + 1.5 * scale + 1.6 || self.s.on_side(x, z, 2.5)) {
+                    if self.road_dist(x, z) < self.hw(g) + 1.5 * scale + 1.6 || self.s.on_side(x, z, 2.5) {
                         continue;
                     }
                     let yaw = self.towards(g, x, z) + (self.rng.next() - 0.5) * 0.5;
@@ -836,9 +820,8 @@ impl<'a> Placer<'a> {
         let step = 4.1;
         let [cols, rows] = self.s.size.map(|v| ((v - 30.0) / step).floor() as usize);
         let (hx, hz) = (cols as f64 * step / 2.0, rows as f64 * step / 2.0);
-        let real = self.s.real();
-        let (pines, birches, young) = self.road().map_or((0.33, 0.13, true), |r| (r.pine, r.birch, r.young));
-        let sparse = self.road().and_then(|r| r.sparse);
+        let d = self.s.data();
+        let roads::Road { pine: pines, birch: birches, young, sparse, pine_up, .. } = *self.road();
         let bin = 40.0;
         let mut clear: HashMap<i32, Vec<[f64; 3]>> = HashMap::new();
         for g in &self.clear {
@@ -879,22 +862,19 @@ impl<'a> Placer<'a> {
                         continue;
                     }
                 }
-                let mut few = 1.0;
-                if let Some(d) = real {
-                    // Straight edges of the map data get a little uneven.
-                    let (a, b) = (5.0 * gradient(x * 0.07, z * 0.07), 5.0 * gradient(x * 0.07 + 40.0, z * 0.07));
-                    few = match d.cover(x + a, z + b) {
-                        roads::Cover::Forest => 1.0,
-                        roads::Cover::Open => 0.012,
-                        roads::Cover::Scrub => 0.22,
-                        roads::Cover::Lake => 0.0,
-                    };
-                    if let Some(s) = sparse.filter(|_| few > 0.0) {
-                        few = s[if close { 0 } else { 1 }];
-                    }
-                    if snow && d.lake(x, z).is_some_and(|l| l.1 > 0.0) {
-                        few = 0.0;
-                    }
+                // Straight edges of the map data get a little uneven.
+                let (a, b) = (5.0 * gradient(x * 0.07, z * 0.07), 5.0 * gradient(x * 0.07 + 40.0, z * 0.07));
+                let mut few = match d.cover(x + a, z + b) {
+                    roads::Cover::Forest => 1.0,
+                    roads::Cover::Open => 0.012,
+                    roads::Cover::Scrub => 0.22,
+                    roads::Cover::Lake => 0.0,
+                };
+                if let Some(s) = sparse.filter(|_| few > 0.0) {
+                    few = s[if close { 0 } else { 1 }];
+                }
+                if snow && d.lake(x, z).is_some_and(|l| l.1 > 0.0) {
+                    few = 0.0;
                 }
                 let thin = gradient(x * 0.011, z * 0.011);
                 let mix = gradient(x * 0.006 + 30.0, z * 0.006 + 9.0);
@@ -925,7 +905,7 @@ impl<'a> Placer<'a> {
                     let verge = close && edge < 9.0;
                     let r = rng.next();
                     let birch = clamp01(if verge { birches + 0.21 } else { birches } + 0.22 * mix);
-                    let pine = clamp01(pines + if real.is_some() { 0.0 } else { y * 0.018 } - 0.25 * mix);
+                    let pine = clamp01(pines + y * pine_up - 0.25 * mix);
                     let grown = if r < birch {
                         6 + rng.index(3)
                     } else if r < birch + pine {
@@ -965,6 +945,15 @@ impl<'a> Placer<'a> {
     }
 }
 
+/// The ground that a building takes: middle, direction, half its size.
+pub fn plot(t: &roads::Thing) -> Option<([f64; 3], [f64; 2])> {
+    let home = homes::find(&t.what).filter(|h| h.body != homes::Body::Open)?;
+    Some(([t.x, t.z, t.yaw], home.half))
+}
+/// The name of a prop, as it is in the table.
+fn known(name: &str) -> &'static str {
+    PROPS.get_key_value(name).map(|p| p.0.as_str()).unwrap_or_else(|| panic!("nothing is called {name}"))
+}
 fn inside(w: &[f64; 3], x: f64, z: f64) -> bool {
     let (a, b) = (w[0] - x, w[1] - z);
     a * a + b * b < w[2] * w[2]

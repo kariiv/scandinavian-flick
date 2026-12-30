@@ -1,8 +1,14 @@
-//! Buildings of a country: their sizes and what of them can be hit. `render::homes` gives them their looks.
+//! Buildings and what stands beside them. Each is a folder in `assets/buildings`: `home.json` says how large it is
+//! and what of it can be hit, `body.model` is its shape. Pictures of what they are made of are in `assets/surfaces`.
+use crate::asset::Asset;
 use crate::data::PropDef;
-use std::sync::LazyLock;
+use crate::render::glb::Model;
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+use std::sync::{LazyLock, OnceLock, RwLock};
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Body {
     /// Closed on all sides.
     Block,
@@ -15,108 +21,109 @@ pub enum Body {
     Open,
 }
 /// Lies along x; its front looks along z.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Home {
+    #[serde(skip)]
     pub name: &'static str,
     /// Half its length and half its width, without the roof's edges.
     pub half: [f64; 2],
     pub high: f64,
     pub body: Body,
-}
-const fn home(name: &'static str, a: f64, b: f64, high: f64, body: Body) -> Home {
-    Home { name, half: [a, b], high, body }
+    /// What of it can be hit: posts in a row, as with every other thing beside the road.
+    #[serde(skip)]
+    pub solid: Option<PropDef>,
+    /// Another player's road that it came with, or 0.
+    #[serde(skip)]
+    pub lender: u64,
+    /// Where its files are: in its own folder, or in the bundle of that road.
+    #[serde(skip)]
+    asset: Option<&'static Asset>,
+    #[serde(skip)]
+    sum: OnceLock<u64>,
 }
 use Body::*;
-pub static HOMES: [Home; 75] = [
-    home("house_ee_yellow", 5.2, 3.7, 6.6, Block),
-    home("house_ee_green", 5.8, 4.0, 6.9, Block),
-    home("house_ee_brown", 4.7, 3.6, 6.4, Block),
-    home("house_ee_grey", 5.0, 3.5, 6.2, Block),
-    home("house_ee_brick", 4.8, 4.5, 8.4, Block),
-    home("house_ee_log", 5.4, 3.3, 5.9, Block),
-    home("farmhouse_ee_reed", 9.6, 4.4, 7.6, Block),
-    home("farmhouse_ee_tin", 9.0, 4.0, 6.9, Block),
-    home("barn_ee_stone", 9.0, 4.8, 7.6, Block),
-    home("barn_ee_plank", 6.5, 4.0, 6.4, Block),
-    home("barn_ee_brick", 14.0, 5.6, 6.6, Block),
-    home("shed_ee_plank", 2.7, 1.9, 3.3, Block),
-    home("shed_ee_granary", 4.0, 2.6, 4.6, Block),
-    home("shed_ee_sauna", 3.1, 2.2, 3.9, Block),
-    home("greenhouse_ee", 3.4, 1.5, 2.2, Block),
-    home("ruin_stone_ee", 6.4, 4.1, 4.6, Walls(true)),
-    home("bus_stop_ee", 1.9, 0.9, 2.5, Walls(false)),
-    home("well_shed_ee", 0.7, 0.7, 2.3, Round),
-    home("well_pole_ee", 0.7, 0.7, 6.5, Round),
-    home("wood_pile_ee", 1.5, 0.35, 1.3, Block),
-    // Finland.
-    home("house_fi_red", 5.6, 3.7, 6.3, Block),
-    home("house_fi_yellow", 5.6, 3.9, 6.9, Block),
-    home("house_fi_white", 4.6, 3.9, 8.2, Block),
-    home("house_fi_pale", 4.6, 3.9, 8.2, Block),
-    home("house_fi_long", 9.0, 4.0, 6.9, Block),
-    home("house_fi_brick", 7.6, 4.2, 4.6, Block),
-    home("barn_fi_large", 10.5, 5.4, 9.0, Block),
-    home("barn_fi_hay", 3.6, 2.8, 4.4, Block),
-    home("shed_fi_red", 3.0, 2.2, 3.7, Block),
-    home("shed_fi_granary", 3.6, 2.5, 4.9, Block),
-    home("sauna_shed_fi", 3.4, 2.4, 3.9, Block),
-    home("jetty_fi", 0.75, 4.0, 0.9, Open),
-    home("boat_fi", 2.2, 0.7, 0.75, Light(90.0)),
-    home("mail_fi", 1.0, 0.2, 1.4, Light(24.0)),
-    home("milk_stand_fi", 0.95, 0.6, 1.5, Block),
-    home("flag_pole_fi", 0.1, 0.1, 9.0, Round),
-    // Sweden, in winter: snow lies on all of them.
-    home("house_se_red", 5.2, 3.7, 6.7, Block),
-    home("house_se_small", 4.2, 3.2, 5.7, Block),
-    home("house_se_yellow", 5.7, 4.0, 7.2, Block),
-    home("house_se_white", 4.7, 4.1, 7.6, Block),
-    home("house_se_farm", 7.4, 3.6, 8.6, Block),
-    home("house_se_low", 7.4, 4.2, 4.7, Block),
-    home("barn_se_large", 11.0, 5.4, 9.0, Block),
-    home("barn_se_grey", 5.4, 3.5, 5.8, Block),
-    home("shed_se_red", 3.0, 2.1, 3.7, Block),
-    home("shed_se_store", 2.5, 2.1, 4.8, Block),
-    home("shed_se_forest", 2.6, 1.7, 3.1, Block),
-    home("ark_se", 1.1, 0.8, 1.8, Light(160.0)),
-    home("tower_se_hunt", 0.8, 0.8, 5.0, Round),
-    home("mail_se", 1.0, 0.2, 1.4, Light(24.0)),
-    home("wood_pile_se", 1.5, 0.35, 1.3, Block),
-    home("snow_pile_se", 2.2, 1.5, 1.3, Block),
-    // The mountains behind Monte Carlo.
-    home("house_mc_stone", 5.0, 4.1, 7.8, Block),
-    home("house_mc_ochre", 5.3, 4.5, 8.6, Block),
-    home("house_mc_rose", 4.6, 4.3, 8.4, Block),
-    home("house_mc_tall", 4.0, 4.4, 11.4, Block),
-    home("house_mc_small", 4.1, 3.4, 5.2, Block),
-    home("house_mc_hotel", 9.0, 5.6, 13.2, Block),
-    home("house_mc_chapel", 2.7, 4.2, 6.4, Block),
-    home("barn_mc_stone", 4.2, 3.0, 4.9, Block),
-    home("shed_mc_stone", 2.3, 1.9, 3.2, Block),
-    home("bunker_mc", 3.4, 2.8, 2.6, Block),
-    home("fountain_mc", 1.2, 0.55, 1.5, Block),
-    home("wall_mc_stone", 1.5, 0.28, 1.0, Block),
-    home("km_stone_mc", 0.2, 0.2, 0.75, Light(90.0)),
-    // Sides of a bridge: over the water, and where it rests on the bank.
-    home("bridge_side", 1.0, 0.34, 1.1, Block),
-    home("bridge_end", 1.0, 0.34, 1.1, Block),
-    // Spain: white houses with flat roofs, and what is left of trees.
-    home("house_es_white", 5.0, 4.0, 3.7, Block),
-    home("house_es_two", 5.2, 4.2, 6.3, Block),
-    home("farmhouse_es", 8.5, 3.4, 4.9, Block),
-    home("ruin_stone_es", 5.5, 3.6, 3.6, Walls(true)),
-    home("shed_es", 2.4, 1.9, 2.6, Block),
-    home("trunk_es_a", 0.17, 0.17, 4.4, Round),
-    home("trunk_es_b", 0.2, 0.2, 3.2, Round),
-    home("trunk_es_low", 1.7, 0.2, 0.6, Light(160.0)),
-];
-pub fn find(name: &str) -> Option<&'static Home> {
-    HOMES.iter().find(|h| h.name == name)
+
+pub const FILES: [&str; 2] = ["home.json", "body.model"];
+/// The names that a building's files and its surfaces have in the bundle of a road.
+pub fn packed(id: &str, file: &str) -> String {
+    format!("homes/{id}/{file}")
+}
+pub fn packed_surface(name: &str, end: &str) -> String {
+    format!("surfaces/{name}{end}.webp")
 }
 
-/// What of a building can be hit: posts in a row, as with every other thing beside the road.
-pub fn solid(name: &str) -> Option<&'static PropDef> {
-    static ALL: LazyLock<Vec<PropDef>> = LazyLock::new(|| HOMES.iter().map(Home::posts).collect());
-    HOMES.iter().position(|h| h.name == name).map(|i| &ALL[i])
+pub static HOMES: LazyLock<IndexMap<&'static str, &'static Home>> = LazyLock::new(|| {
+    let all = crate::asset::all("assets/buildings".as_ref(), |a| Home::new(a, &a.id, 0));
+    all.into_iter().map(|h| (h.name, h)).collect()
+});
+static LENT: RwLock<Vec<&'static Home>> = RwLock::new(vec![]);
+
+pub fn find(name: &str) -> Option<&'static Home> {
+    HOMES.get(name).copied().or_else(|| LENT.read().unwrap().iter().copied().find(|h| h.name == name))
 }
+
+impl Home {
+    fn new(asset: &'static Asset, id: &str, lender: u64) -> Result<&'static Home, String> {
+        let file = |f: &str| if lender == 0 { f.to_string() } else { packed(id, f) };
+        asset.needs(&[&file(FILES[0]), &file(FILES[1])])?;
+        let mut h: Home = asset.json(&file(FILES[0]))?;
+        let near = |v: f64, a: f64, b: f64| (a..=b).contains(&v);
+        if !h.half.iter().all(|v| near(*v, 0.05, 60.0)) || !near(h.high, 0.1, 100.0) || matches!(h.body, Light(m) if !near(m, 1.0, 1e5)) {
+            return Err(format!("{id}: odd sizes"));
+        }
+        h.name = if lender == 0 { &asset.id } else { crate::asset::lent_name(id, lender).leak() };
+        (h.solid, h.lender, h.asset) = (Some(h.posts()), lender, Some(asset));
+        Ok(Box::leak(Box::new(h)))
+    }
+    fn file(&self, f: &str) -> String {
+        if self.lender == 0 { f.into() } else { packed(crate::asset::source(self.name), f) }
+    }
+    fn read(&self, f: &str) -> Vec<u8> {
+        self.asset.unwrap().read(&self.file(f)).unwrap_or_else(|e| panic!("{}: {e}", self.name))
+    }
+    pub fn model(&self) -> Model {
+        Model::read(&self.read(FILES[1]))
+    }
+    /// A picture of what it is made of; with `_n` its bumps.
+    pub fn surface(&self, name: &str, end: &str) -> Vec<u8> {
+        let file = format!("assets/surfaces/{name}{end}.webp");
+        let got = if self.lender == 0 { std::fs::read(&file).map_err(|e| e.to_string()) } else { self.asset.unwrap().read(&packed_surface(name, end)) };
+        got.unwrap_or_else(|e| panic!("{file}: {e}"))
+    }
+    /// Names of its surfaces.
+    pub fn surfaces(&self) -> Vec<String> {
+        crate::render::glb::surfaces(&self.read(FILES[1]))
+    }
+    /// Two with the same sum look and feel the same.
+    pub fn sum(&self) -> u64 {
+        *self.sum.get_or_init(|| {
+            crate::asset::sum_of(self.whole())
+        })
+    }
+    /// Its files and surfaces for the bundle of a road.
+    pub fn whole(&self) -> Vec<(String, Vec<u8>)> {
+        let id = crate::asset::source(self.name);
+        let own = FILES.iter().map(|f| (packed(id, f), self.read(f)));
+        let all = self.surfaces().into_iter().flat_map(|s| ["", "_n"].map(|end| (packed_surface(&s, end), self.surface(&s, end))));
+        own.chain(all).collect()
+    }
+}
+/// Takes in those that came with a road.
+pub(crate) fn borrow(asset: &'static Asset) -> Result<(), String> {
+    let mut all = vec![];
+    for id in asset.homes() {
+        let h = Home::new(asset, &id, asset.lender)?;
+        // Read here once, so that a mistake is found now.
+        crate::render::homes::model(&[h]).check()?;
+        all.push(h);
+    }
+    let mut lent = LENT.write().unwrap();
+    lent.retain(|l| all.iter().all(|h| h.name != l.name));
+    lent.extend(all);
+    Ok(())
+}
+
 impl Home {
     fn posts(&self) -> PropDef {
         let [a, b] = self.half;

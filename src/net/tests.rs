@@ -200,7 +200,18 @@ fn many_at_once() {
         w.s(i).me.name = "Ääääöööõõõüüü--".into();
     }
     w.run(1.0);
-    let b = serde_json::to_vec(&w.s(0).room()).unwrap().len();
+    let mut r = w.s(0).room();
+    for p in &mut r.players {
+        (p.name, p.start, p.no, p.ping, p.got) = ("Ä".repeat(16), Some(123456.789), 8, 9999, Some(100));
+        p.drive = Drive { splits: vec![1234.567; 3], time: Some(1234.567), penalty: 1234.567, ..p.drive.clone() };
+    }
+    let lent = |id: &str| asset::lent_name(id, u64::MAX);
+    r.offer.plan = Plan { car: lent("strale"), stage: lent("ouninpohja"), ..r.offer.plan };
+    (r.sums, r.t, r.echo) = ([u64::MAX; 2], 123456.789, Some((123456.789, 0.123)));
+    let b = serde_json::to_vec(&r).unwrap();
+    assert!(serde_json::from_slice::<Room>(&b).unwrap() == r);
+    let b = b.len();
+    println!("{b} bytes");
     // With what goes around it less than the 1500 bytes of a packet.
     assert!(b < 1400, "{b} bytes");
     assert_eq!(w.s(3).room().players[4].drive.round, 1000);

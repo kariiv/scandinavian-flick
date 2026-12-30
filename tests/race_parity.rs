@@ -30,7 +30,7 @@ fn show(e: &Event) -> Value {
 fn same_rulings() {
     let all: Vec<Value> = serde_json::from_slice(&std::fs::read("tests/ref/race.json").unwrap()).unwrap();
     for (n, o) in all.iter().enumerate() {
-        let course = if o["course"] == "snow" { Course::Snow } else { Course::Forest };
+        let course = if o["course"] == "snow" { Course::of("snow") } else { Course::of("forest") };
         let st = Stage::build(course, o["reverse"] == true, false);
         let mut r = Race::new(&st);
         let mut got = vec![];

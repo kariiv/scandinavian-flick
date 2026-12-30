@@ -470,18 +470,19 @@ impl World {
 
         // Undergrowth, stones and wood.
         let cover = |n: &str| if n.starts_with("leaf") { LEAF } else { COVER };
+        let mut bushes = s.dry().then(|| Model::load("assets/veg/dry.model"));
+        let mb = bushes.as_mut().map(|m| b.materials(m, |_| PROP, snow));
         let (mu, mr, mw) =
             (b.materials(&mut under, cover, snow), b.materials(&mut rocks, cover, snow), b.materials(&mut wood, cover, snow));
-        let mut bushes = super::homes::bushes(s.dry());
-        let mb = b.materials(&mut bushes, |_| PROP, snow);
         let plant_mesh = plants::KINDS
             .iter()
             .map(|n| {
                 b.node(&under, n, mu)
                     .or_else(|| b.node(&rocks, n, mr))
                     .or_else(|| b.node(&wood, n, mw))
-                    .or_else(|| b.node(&bushes, n, mb))
-                    .unwrap_or_else(|| panic!("plant model {n}"))
+                    .or_else(|| b.node(bushes.as_ref()?, n, mb?))
+                    // Those of a desert are only there.
+                    .unwrap_or_default()
             })
             .collect();
 
@@ -496,7 +497,8 @@ impl World {
                 (p["name"].as_str().unwrap().to_string(), m as f32)
             })
             .collect();
-        let mut homes = super::homes::model(|n| s.items.iter().any(|i| i.name == n));
+        let names: std::collections::BTreeSet<&str> = s.items.iter().map(|i| i.name).collect();
+        let mut homes = super::homes::model(&names.into_iter().filter_map(crate::stage::homes::find).collect::<Vec<_>>());
         let mh = b.materials(&mut homes, |_| PROP, snow);
         let range = |r: f32| {
             let r = r.max(0.35);

@@ -35,7 +35,7 @@ fn go(stage: &Stage, id: &str, tyre: &str, pull: bool) -> (f64, f64, f64) {
 
 #[test]
 fn every_line() {
-    let courses: Vec<Course> = [Course::Forest, Course::Snow].into_iter().chain(roads::ROADS.iter().copied().map(Course::Real)).collect();
+    let courses: Vec<Course> = [Course::of("forest"), Course::of("snow")].into_iter().chain(roads::ROADS.iter().copied().map(Course)).collect();
     let bad = std::sync::Mutex::new(vec![]);
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|sc| {
