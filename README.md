@@ -184,7 +184,8 @@ The game does not need this; the finished files are in `assets/roads`.
    - `map/rel_NAME.json`: `[out:json];relation(S,W,N,E)[~"^(natural|landuse)$"~"."];out tags geom;`
 3. Run `python3 -I tools/roads.py map assets/roads NAME`. It fetches the heights itself and writes `assets/roads/NAME/land.road`.
 4. Describe the road in `assets/roads/NAME/road.json`; copy that of a similar road (open it first, see below) and change it (`Road` in `src/stage/roads.rs` explains the values). To use it in a rally, add it to a file in `assets/rallies`.
-5. Let the computer drive it for the times of the rivals, then check everything:
+5. Run `cargo run --release --example homes -- NAME`. It chooses a building for each one on the map, in the style of the country, and writes `things.json`. The game only reads that file, so you can change it by hand; running the tool again overwrites it. For a country the tool does not know, add it to `examples/homes/farms.rs` or write the file by hand.
+6. Let the computer drive it for the times of the rivals, then check everything:
 
    ```sh
    FLICK_UNTIMED=1 FLICK_ROADS=NAME cargo test --release --test roads times -- --ignored --nocapture > times.txt
@@ -210,7 +211,8 @@ All that belongs to a car or road lies in one folder. The game finds the folders
 | --- | --- |
 | `road.json` | Name, country, weather to choose from, place and date for the sun, and how the road is built |
 | `times.json` | The rivals' times |
-| `land.road.br` | Line, heights, woods, lakes and houses. Forest and Snow have none: the program makes their land |
+| `land.road.br` | Line, heights, woods, lakes and the houses of the map. Forest and Snow have none: the program makes their land |
+| `things.json` | What stands beside the road and where, for each direction: houses, barns, wells, walls, bales. Forest and Snow have none |
 
 If a file is missing or damaged, that car or road is left out and the game says which file it was (in the terminal). Tables are read at the start; models and land only when they are needed. Any file may be plain or packed (`NAME.br`), but not both.
 
@@ -251,7 +253,7 @@ Every bundle carries a checksum, and only the files named above can be in it. In
 
 **From road to road:** Kintsli, Põlgaste and Las Ramblas turn off at real crossings, between gravel, narrow lanes, grey asphalt and black tarmac with painted lines. `turns` in `tools/roads.py` writes into the road file what each part is: width, surface, lines and bridges. Kintsli and Põlgaste each cross a bridge.
 
-**Desert:** Tabernas and Las Ramblas lie in the dry south-east of Spain: sand and stones, dry bushes, agaves and dead trunks. `desert` in a stage's `road.json` turns this on for a stage.
+**Desert:** Tabernas and Las Ramblas lie in the dry south-east of Spain: sand and stones, dry bushes, agaves and dead trunks. In a stage's `road.json`, `dry` gives the ground and bushes this look, and `sparse`, `rocks` and `young` say how many trees and stones there are.
 
 **Mixed ground:** on the real roads every spot is a mixture of kinds: sand on dry rises, mud in hollows and beside lakes, clay in the fields, grass in the middle of the road, stones where cars cut corners or side roads join, bare patches in worn snow. The same mixture sets the look, the grip, the dust, the dirt on the car and the sound. The two made-up stages keep the ground of the original. `src/stage/soil.rs` lays it out, and `cargo run --release --example ground nouni` prints what a road is made of.
 

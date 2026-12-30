@@ -558,9 +558,9 @@ impl Renderer {
             &d,
             &[(10, arr), (11, arr), (12, D2), (13, image(wgpu::TextureViewDimension::D2, false)), (14, UNI), (16, D2), (17, D2)],
         );
-        let (id, look) = if snow { ("snow", SNOW_LOOK) } else if s.desert() { ("forest", DESERT_LOOK) } else { ("forest", FOREST_LOOK) };
+        let (id, look) = if snow { ("snow", SNOW_LOOK) } else if s.dry() { ("forest", DESERT_LOOK) } else { ("forest", FOREST_LOOK) };
         // The desert is made of the same pictures in other places.
-        let from: &[usize] = if s.desert() { &DESERT_FROM } else { &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
+        let from: &[usize] = if s.dry() { &DESERT_FROM } else { &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
         let set = |k: &str, srgb: bool| {
             let layers: Vec<_> = std::thread::scope(|sc| {
                 let j: Vec<_> = (0..look.len())
@@ -684,7 +684,7 @@ impl Renderer {
             make_pipes: {
                 let (d, lay) = (d.clone(), lay.clone());
                 let (p, f) = ([&post_layout, &lens_layout, &haze_layout].map(Clone::clone), [&fx_layout, &fx_small].map(Clone::clone));
-                let (mixed, dry) = (!s.soil.map.is_empty(), s.desert());
+                let (mixed, dry) = (!s.soil.map.is_empty(), s.dry());
                 Box::new(move |samples| pipelines(&d, out, &l0, &ls, &lay, &lg, p.each_ref(), f.each_ref(), samples, mixed, dry))
             },
             two: [HDR, DEPTH].iter().all(|f| {

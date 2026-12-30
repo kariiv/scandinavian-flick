@@ -418,7 +418,7 @@ impl World {
     ) -> World {
         let snow = s.is_snow();
         let white = tex::upload(dev, q, &[vec![tex::Img { w: 1, h: 1, data: vec![255; 4] }]], false, false);
-        let mut b = Build { dev, q, lay, white, dry: s.desert(), dash, v: vec![], i: vec![], mats: vec![], skin: None };
+        let mut b = Build { dev, q, lay, white, dry: s.dry(), dash, v: vec![], i: vec![], mats: vec![], skin: None };
 
         let names = s.trees.names;
         let mut files: Vec<String> = vec![];
@@ -472,7 +472,7 @@ impl World {
         let cover = |n: &str| if n.starts_with("leaf") { LEAF } else { COVER };
         let (mu, mr, mw) =
             (b.materials(&mut under, cover, snow), b.materials(&mut rocks, cover, snow), b.materials(&mut wood, cover, snow));
-        let mut bushes = super::homes::bushes(s.desert());
+        let mut bushes = super::homes::bushes(s.dry());
         let mb = b.materials(&mut bushes, |_| PROP, snow);
         let plant_mesh = plants::KINDS
             .iter()

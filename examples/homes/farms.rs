@@ -1,13 +1,38 @@
-//! Farms and what belongs to them, country by country.
-use super::*;
+//! Which buildings stand where, country by country. Only this tool knows; the game reads what it wrote.
+use flick::jsmath::*;
+use flick::stage::noise::Rng;
+use flick::stage::roads::{self, Thing};
+use flick::stage::scatter::Placer;
+use flick::stage::{homes, FeatKind};
+use std::f64::consts::PI;
 
-impl Placer<'_> {
-    /// Whether something stands here already, or closer than `gap`.
-    pub(super) fn in_building(&self, x: f64, z: f64, gap: f64) -> bool {
-        self.built.iter().any(|([a, b, yaw], half)| {
-            let (dx, dz, c, n) = (x - a, z - b, cos(*yaw), sin(*yaw));
-            (dx * c - dz * n).abs() < half[0] + gap && (dx * n + dz * c).abs() < half[1] + gap
-        })
+pub struct Maker<'a> {
+    pub p: Placer<'a>,
+    /// How many of the clear circles were there before the buildings.
+    before: usize,
+    pub out: Vec<Thing>,
+}
+impl<'a> std::ops::Deref for Maker<'a> {
+    type Target = Placer<'a>;
+    fn deref(&self) -> &Placer<'a> {
+        &self.p
+    }
+}
+impl std::ops::DerefMut for Maker<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.p
+    }
+}
+
+impl<'a> Maker<'a> {
+    pub fn new(p: Placer<'a>) -> Maker<'a> {
+        Maker { before: p.clear.len(), p, out: vec![] }
+    }
+    /// Puts it there as the game will, and writes it down.
+    fn put(&mut self, what: &str, x: f64, z: f64, yaw: f64, y: Option<f64>, clear: Option<f64>) {
+        let t = Thing { what: what.into(), x, z, yaw, y, clear };
+        self.p.put(&t);
+        self.out.push(t);
     }
     /// Puts up a building if there is room: `gap` metres to the edge of the road.
     fn build(&mut self, home: &'static homes::Home, x: f64, z: f64, yaw: f64, gap: f64) -> bool {
@@ -58,12 +83,8 @@ impl Placer<'_> {
         }
         let small = b < 1.6;
         let y = if small { low + (high - low) * 0.4 } else { f64::min(high + 0.05, low + if home.name.contains("_mc") || home.name.contains("_es") { 2.9 } else { 1.3 }) };
-        self.prop(home.name, x, z, yaw, Opt { y: Some(y), ..Opt::default() });
-        let n = (a / b).ceil().max(1.0);
-        for i in 0..n as usize {
-            let (u, v) = at(((i as f64 + 0.5) / n * 2.0 - 1.0) * a, 0.0);
-            self.clear.push([u, v, hypot2(a / n, b) + if small { 0.6 } else { 1.6 }]);
-        }
+        self.built.pop();
+        self.put(home.name, x, z, yaw, Some(y), None);
         true
     }
     /// Which way a building's front looks: along its walls on the map, on the side of the road.
@@ -111,25 +132,8 @@ impl Placer<'_> {
         }
         self.build(homes::find("wall_mc_stone").unwrap(), x, z, self.towards(i, x, z), 1.2)
     }
-    /// Rails along the decks of bridges.
-    pub(super) fn bridges(&mut self) {
-        for b in self.s.bridges.clone() {
-            let n = b.half.round() as i32 + 1;
-            for (i, side) in (0..n).flat_map(|i| [(i, 1.0), (i, -1.0)]) {
-                let along = (2 * i - n + 1) as f64;
-                let g = self.station(b.at as f64 + along);
-                let out = self.hw(g) + 0.52;
-                let (x, z) = self.at(g as f64, side * out);
-                let name = if along.abs() > b.half - 2.6 { "bridge_end" } else { "bridge_side" };
-                let yaw = atan2(-self.s.tz[g] as f64 * side, self.s.tx[g] as f64 * side);
-                let y = self.s.y[g] as f64 - self.s.bank[g] as f64 * side * out;
-                self.prop(homes::find(name).unwrap().name, x, z, yaw, Opt { y: Some(y), ..Opt::default() });
-            }
-            self.clear.push([b.x, b.z, b.half + 3.0]);
-        }
-    }
     /// The few houses of the desert, and dead trees.
-    pub(super) fn spain(&mut self, d: &roads::Data) {
+    pub fn spain(&mut self, d: &roads::Data) {
         let (c, f) = (self.s.start_s, self.s.finish_s);
         self.before = self.clear.len();
         let mut rng = Rng::new(9900 + d.homes.len() as u32);
@@ -168,7 +172,7 @@ impl Placer<'_> {
         }
     }
     /// The farms of Estonia, where the map has buildings.
-    pub(super) fn estonia(&mut self, d: &roads::Data) {
+    pub fn estonia(&mut self, d: &roads::Data) {
         let (c, f) = (self.s.start_s, self.s.finish_s);
         let get = |n: &str| homes::find(n).unwrap();
         self.before = self.clear.len();
@@ -261,7 +265,7 @@ impl Placer<'_> {
     }
 
     /// Finland: farms where the map has buildings, saunas by the lakes, hay barns in the fields, mailboxes at the lanes.
-    pub(super) fn finland(&mut self, d: &roads::Data) {
+    pub fn finland(&mut self, d: &roads::Data) {
         let (c, f) = (self.s.start_s, self.s.finish_s);
         let get = |n: &str| homes::find(n).unwrap();
         self.before = self.clear.len();
@@ -360,7 +364,7 @@ impl Placer<'_> {
                 last[k] = g;
                 let (x, z) = out(0.0, 1.6);
                 let y = level + 0.35;
-                self.prop("jetty_fi", x, z, yaw, Opt { y: Some(y), ..Opt::default() });
+                self.put("jetty_fi", x, z, yaw, Some(y), None);
                 let (x, z) = out(if rng.next() < 0.5 { 4.0 } else { -4.0 }, -3.4);
                 self.build(get("boat_fi"), x, z, yaw + PI / 2.0 + (rng.next() - 0.5) * 0.7, 3.0);
             }
@@ -390,8 +394,7 @@ impl Placer<'_> {
                         let (x, z) = (x + (rng.next() - 0.5) * 34.0, z + (rng.next() - 0.5) * 34.0);
                         let yaw = rng.next() * 6.28;
                         if i < 12 && open(x, z) && self.road_dist(x, z) > hw + 7.0 && !self.in_building(x, z, 1.5) && !self.s.on_side(x, z, 1.5) {
-                            self.prop(name, x, z, yaw, Opt::default());
-                            self.clear.push([x, z, 1.4]);
+                            self.put(name, x, z, yaw, None, Some(1.4));
                         }
                     }
                 }
@@ -415,7 +418,7 @@ impl Placer<'_> {
     }
 
     /// Sweden in winter: red farms where the map has buildings; in the forest huts, hunting towers and shelters on the ice.
-    pub(super) fn sweden(&mut self, d: &roads::Data) {
+    pub fn sweden(&mut self, d: &roads::Data) {
         let (c, f) = (self.s.start_s, self.s.finish_s);
         let (from, to) = (c as f64 + 80.0, f as f64 - 80.0);
         let get = |n: &str| homes::find(n).unwrap();
@@ -510,7 +513,7 @@ impl Placer<'_> {
 
     /// The mountains of the Monte Carlo rally: villages of stone and plaster, hotels at the pass, a chapel,
     /// dry walls along the fields and a white stone for each kilometre.
-    pub(super) fn france(&mut self, d: &roads::Data) {
+    pub fn france(&mut self, d: &roads::Data) {
         let (c, f) = (self.s.start_s, self.s.finish_s);
         let (from, to) = (c as f64 + 80.0, f as f64 - 80.0);
         let get = |n: &str| homes::find(n).unwrap();

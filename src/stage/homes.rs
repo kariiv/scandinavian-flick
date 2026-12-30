@@ -2,14 +2,6 @@
 use crate::data::PropDef;
 use std::sync::LazyLock;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize)]
-pub enum Country {
-    Estonia,
-    Finland,
-    Sweden,
-    France,
-    Spain,
-}
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Body {
     /// Closed on all sides.

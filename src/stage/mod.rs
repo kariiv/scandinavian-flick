@@ -4,7 +4,7 @@ pub mod noise;
 pub mod notes;
 pub mod pools;
 pub mod roads;
-mod scatter;
+pub mod scatter;
 pub mod sides;
 pub mod soil;
 
@@ -871,8 +871,9 @@ impl Stage {
     pub fn kind(&self) -> Kind {
         self.course.kind()
     }
-    pub fn desert(&self) -> bool {
-        matches!(self.course, Course::Real(r) if r.desert)
+    /// Sand and dry bushes instead of moss and grass.
+    pub fn dry(&self) -> bool {
+        matches!(self.course, Course::Real(r) if r.dry)
     }
     /// Map data of a real road.
     pub fn real(&self) -> Option<&'static roads::Data> {

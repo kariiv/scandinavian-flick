@@ -1,11 +1,11 @@
 //! Stages on real roads. Their lines, heights, lakes, fields and buildings come from open map data;
 //! `tools/roads.py` makes the `land.road` of each folder in `assets/roads`, and `road.json` says the rest.
-use super::homes::Country;
+use super::homes;
 use super::noise::*;
 use super::Kind;
 use crate::jsmath::*;
 use crate::asset::Asset;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::{LazyLock, OnceLock};
 
 /// What was added to a real road: map data knows nothing of it.
@@ -31,14 +31,20 @@ pub struct Road {
     /// How many of the trees are pines and birches.
     pub pine: f64,
     pub birch: f64,
-    /// Alpine houses and stone parapets beside the road.
-    pub alps: bool,
-    /// Sand, stones and dry bushes instead of a forest.
-    pub desert: bool,
+    /// Whether young trees stand between the others.
+    pub young: bool,
+    /// Trees that stand alone, for land of which the map says little: how many near the road and far from it.
+    pub sparse: Option<[f64; 2]>,
+    /// How often a stone lies beside the road, 0 to 1.
+    pub rocks: f64,
+    /// Fences where fields reach the road.
+    pub fences: bool,
+    /// Stone parapets between the rails where the ground falls away.
+    pub parapets: bool,
+    /// The look of the ground and the bushes: sand and dry plants.
+    pub dry: bool,
     /// Black asphalt with painted lines all the way.
     pub lines: bool,
-    /// Whose buildings stand beside it.
-    pub buildings: Country,
     /// How much sand, mud, clay, turf in the middle of the road and stones there are, 0 to 1.
     pub soil: [f64; 5],
     pub(super) seed: u32,
@@ -56,7 +62,8 @@ impl Road {
         let part = |v: f64| near(v, 0.0, 1.0);
         let good = near(self.hw, 1.0, 10.0) && near(self.grade, 0.0, 0.5) && self.smooth <= 200 && near(self.up, 0.0, 5.0) && near(self.down, 0.0, 5.0)
             && self.jumps.len() <= 100 && self.jumps.iter().all(|j| part(j.0) && near(j.1, 0.0, 6.0)) && self.crest.is_none_or(|c| near(c.1, 0.0, 6.0))
-            && self.ice.len() <= 200 && self.ice.iter().all(|i| part(*i)) && self.soil.iter().all(|s| part(*s)) && near(self.pine, -5.0, 5.0) && near(self.birch, -5.0, 5.0);
+            && self.ice.len() <= 200 && self.ice.iter().all(|i| part(*i)) && self.soil.iter().all(|s| part(*s)) && near(self.pine, -5.0, 5.0) && near(self.birch, -5.0, 5.0)
+            && part(self.rocks) && self.sparse.is_none_or(|s| s.iter().all(|v| part(*v)));
         if good && (100..60_000).contains(&self.data().line.len()) { Ok(()) } else { Err("the road has odd values".into()) }
     }
 }
@@ -119,6 +126,49 @@ pub enum Use {
     Ruin,
 }
 
+/// Something that stands beside the road: a building (`homes`) or a prop.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Thing {
+    pub what: String,
+    pub x: f64,
+    pub z: f64,
+    pub yaw: f64,
+    /// Without a height it stands on the ground.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
+    /// How far around it no trees grow. A building knows this by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clear: Option<f64>,
+}
+/// All of them, for each direction: start and finish need room at other places.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Things {
+    pub fwd: Vec<Thing>,
+    pub rev: Vec<Thing>,
+}
+impl Things {
+    pub fn read(b: &[u8]) -> Result<Things, String> {
+        let t: Things = serde_json::from_slice(b).map_err(|e| e.to_string())?;
+        for l in [&t.fwd, &t.rev] {
+            if l.len() > 20_000 {
+                return Err("too much".into());
+            }
+            for t in l {
+                if homes::find(&t.what).is_none() && !crate::data::PROPS.contains_key(&t.what) {
+                    return Err(format!("nothing is called {}", t.what));
+                }
+                let far = [t.x, t.z, t.yaw, t.y.unwrap_or(0.0)].iter().any(|v| v.abs() > 50_000.0);
+                if far || !(0.0..=100.0).contains(&t.clear.unwrap_or(0.0)) {
+                    return Err(format!("{} stands nowhere", t.what));
+                }
+            }
+        }
+        Ok(t)
+    }
+}
+
 /// A public road that leaves the stage at a crossing.
 #[derive(Clone, Debug)]
 pub struct Side {
@@ -161,7 +211,9 @@ pub struct Data {
     /// Height above the sea of what is 0 in the game.
     pub base: f64,
     pub line: Vec<[f32; 2]>,
+    /// Buildings on the map: what the tool `examples/homes` starts from.
     pub homes: Vec<Home>,
+    pub things: Things,
     pub sides: Vec<Side>,
     /// Empty where the whole stage is of one kind.
     pub pieces: Vec<Piece>,
@@ -235,7 +287,9 @@ impl Road {
                     Piece { s, hw, rank, paved: paved == 1, lines: lines == 1, bridge: bridge == 1 }
                 })
                 .collect();
-            Data { size, base, line, homes, sides, pieces, near, far, lakes, cell, cx, cz, cover }
+            let file = self.asset.unwrap().read("things.json").unwrap_or_else(|e| panic!("{}: {e}", self.id));
+            let things = Things::read(&file).unwrap_or_else(|e| panic!("{}: things.json: {e}", self.id));
+            Data { size, base, line, homes, things, sides, pieces, near, far, lakes, cell, cx, cz, cover }
         })
     }
 }

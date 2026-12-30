@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 /// What a car must have, and what more it may have.
 pub const CAR: [&str; 6] = ["car.json", "look.json", "engine.json", "damage.json", "body.model", "skin.bin"];
 pub const CAR_MORE: [&str; 1] = ["times.json"];
-/// The same for a road. `land.road` is needed unless the program makes the land by a formula.
+/// The same for a road. `land.road` and `things.json` are needed unless the program makes the land by a formula.
 pub const ROAD: [&str; 2] = ["road.json", "times.json"];
-pub const ROAD_MORE: [&str; 1] = ["land.road"];
+pub const ROAD_MORE: [&str; 2] = ["land.road", "things.json"];
 
 const MARK: &[u8; 4] = b"FLB1";
 /// No file of a bundle is larger than this, packed or not.
@@ -209,11 +209,43 @@ mod tests {
     use super::*;
     use crate::{data::cars_in, rally::places_in};
 
+    /// A road needs nothing but its files: the program knows neither its country nor what stands there.
+    #[test]
+    fn new_country() {
+        use crate::stage::{Course, Stage};
+        let mut files = files(Path::new("assets/roads/polgaste"));
+        let mut put = |name: &str, text: String| {
+            files.retain(|f| f.0 != format!("{name}.br"));
+            files.retain(|f| f.0 != name);
+            files.push((name.into(), text.into_bytes()));
+            files.clone()
+        };
+        let road = String::from_utf8(crate::pack::read("assets/roads/polgaste/road.json").unwrap()).unwrap();
+        put("road.json", road.replace("Estonia", "Atlantis"));
+        let a = [r#"{"what":"house_es_two","x":0,"z":0,"yaw":1}"#, r#"{"what":"tractor","x":9,"z":0,"yaw":0,"clear":3}"#];
+        let good = put("things.json", format!(r#"{{"fwd":[{}],"rev":[{}]}}"#, a.join(","), a[0]));
+        let lend = |files: &[(String, Vec<u8>)]| {
+            let b = bundle("roads", "polgaste", files);
+            let sum = open(&b).unwrap().1.sum("roads");
+            borrow(&b, 1, "polgaste", sum).map(|_| lent_name("polgaste", sum))
+        };
+        let id = lend(&good).unwrap();
+        assert_eq!(crate::rally::place(&id).country, "Atlantis");
+        for (back, n) in [(false, 2), (true, 1)] {
+            let st = Stage::build(Course::named(&id).unwrap(), back, true);
+            let l: Vec<_> = st.items.iter().filter(|i| i.name == "house_es_two" || i.name == "tractor" && i.x == 9.0).collect();
+            assert!(l.len() == n && l.iter().all(|i| !i.solids.is_empty()));
+        }
+        // What nobody knows, or what stands nowhere, is refused.
+        for bad in [a[0].replace("house_es_two", "castle"), a[0].replace(r#""x":0"#, r#""x":1e9"#)] {
+            assert!(lend(&put("things.json", format!(r#"{{"fwd":[{bad}],"rev":[]}}"#))).is_err());
+        }
+    }
     /// Broken files in a bundle that is itself in order: refused, and everything else goes on.
     /// (What is lent stays for the other tests, too: those in `net` use other cars and roads.)
     #[test]
     fn broken_loans() {
-        for (which, id, names) in [(0, "tarn", &CAR[..]), (1, "nouni", &["road.json", "times.json", "land.road"][..])] {
+        for (which, id, names) in [(0, "tarn", &CAR[..]), (1, "nouni", &["road.json", "times.json", "land.road", "things.json"][..])] {
             let kind = KINDS[which as usize];
             let files = files(&Path::new("assets").join(kind).join(id));
             let send = |files: &[(String, Vec<u8>)]| {

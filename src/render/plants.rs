@@ -113,7 +113,7 @@ impl Plants {
 
     fn make(&self, t: &Stage, a: i32, b: i32) -> Square {
         let snow = t.is_snow();
-        let desert = t.desert();
+        let desert = t.dry();
         let mut rng = Rng::new((a.wrapping_mul(92821) ^ b.wrapping_mul(68917)) as u32);
         let (j, z) = (a as f64 * SIZE, b as f64 * SIZE);
         let field = t.real().is_some_and(|m| m.cover(j + 8.0, z + 8.0) == Cover::Open);

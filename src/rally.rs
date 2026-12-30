@@ -112,7 +112,7 @@ impl Place {
         }
         match &mut p.road {
             Some(r) => {
-                asset.needs(&["land.road"])?;
+                asset.needs(&["land.road", "things.json"])?;
                 (r.id, r.name, r.asset) = (&asset.id, p.name.clone().leak(), Some(asset));
             }
             None if ["forest", "snow"].contains(&asset.id.as_str()) => {}

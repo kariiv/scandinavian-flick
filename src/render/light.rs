@@ -244,7 +244,7 @@ pub enum Land {
 }
 impl Land {
     pub fn of(s: &crate::stage::Stage) -> Land {
-        if s.is_snow() { Land::Snow } else if s.desert() { Land::Sand } else { Land::Green }
+        if s.is_snow() { Land::Snow } else if s.dry() { Land::Sand } else { Land::Green }
     }
 }
 

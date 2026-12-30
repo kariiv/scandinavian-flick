@@ -485,7 +485,7 @@ fn joined() {
         println!("{id} {reverse}: {:.0}% paved, half width {lo:.1} to {hi:.1} m, {} bridges, {} dead trees", paved * 100.0, st.bridges.len(), st.items.iter().filter(|i| i.name.starts_with("trunk_es")).count());
         assert!(*id == "tabernas" || (0.1..0.7).contains(&paved) && hi - lo > 0.8);
         assert_eq!(st.bridges.len(), matches!(*id, "kintsli" | "polgaste") as usize);
-        assert_eq!(st.desert(), matches!(*id, "tabernas" | "rambla"));
+        assert_eq!(st.dry(), matches!(*id, "tabernas" | "rambla"));
         for b in &st.bridges {
             let deck = st.y[b.at] as f64;
             for i in b.at - b.half as usize..=b.at + b.half as usize {
