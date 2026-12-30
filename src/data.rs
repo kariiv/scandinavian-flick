@@ -2,7 +2,7 @@
 use crate::asset::Asset;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock, RwLock};
 
 #[derive(Deserialize)]
 pub struct PropDef {
@@ -291,6 +291,8 @@ pub struct Kit {
     /// The computer's times with it, by road (`braus-fwd`, `braus-rev-rain`) and tyre, where the road has none.
     pub times: HashMap<String, HashMap<String, [f64; 4]>>,
     asset: &'static Asset,
+    sum: OnceLock<u64>,
+    whole: OnceLock<Vec<u8>>,
 }
 impl Kit {
     fn new(asset: &'static Asset) -> Result<Kit, String> {
@@ -300,11 +302,18 @@ impl Kit {
         let style: Style = asset.json("look.json")?;
         style.paint.check()?;
         let times = if asset.has("times.json") { asset.json("times.json")? } else { HashMap::new() };
-        Ok(Kit { car, style, sound: asset.json("engine.json")?, structure: asset.json("damage.json")?, times, asset })
+        Ok(Kit { car, style, sound: asset.json("engine.json")?, structure: asset.json("damage.json")?, times, asset, sum: OnceLock::new(), whole: OnceLock::new() })
     }
     /// The large files, read when they are needed.
     pub fn read(&self, name: &str) -> Vec<u8> {
         self.asset.read(name).unwrap_or_else(|e| panic!("{}: {e}", self.car.id))
+    }
+    /// To compare with those of others, and to send.
+    pub fn sum(&self) -> u64 {
+        *self.sum.get_or_init(|| self.asset.sum("cars"))
+    }
+    pub fn whole(&self) -> &[u8] {
+        self.whole.get_or_init(|| self.asset.whole("cars"))
     }
     pub fn body(&self) -> crate::render::glb::Model {
         crate::render::glb::Model::read(&self.read("body.model"))
@@ -323,9 +332,23 @@ static GARAGE: LazyLock<Vec<Kit>> = LazyLock::new(|| {
 });
 pub static CARS: LazyLock<Vec<&'static Car>> = LazyLock::new(|| GARAGE.iter().map(|k| &k.car).collect());
 
+static LENT: RwLock<Vec<&'static Kit>> = RwLock::new(vec![]);
+/// Takes a car from somebody else.
+pub(crate) fn borrow(a: &'static Asset) -> Result<(), String> {
+    let k: &'static Kit = Box::leak(Box::new(Kit::new(a)?));
+    // Both are read before anything is locked: a mistake in them stops this thread.
+    k.body();
+    crate::vehicle::skin::SkinData::parse(&k.read("skin.bin"));
+    LENT.write().unwrap().push(k);
+    Ok(())
+}
+/// A car that is here, own or lent.
+pub fn find(id: &str) -> Option<&'static Kit> {
+    GARAGE.iter().find(|k| k.car.id == id).or_else(|| LENT.read().unwrap().iter().copied().find(|k| k.car.id == id))
+}
 /// Looks a car up by id, falling back to the first.
 pub fn kit(id: &str) -> &'static Kit {
-    GARAGE.iter().find(|k| k.car.id == id).unwrap_or(&GARAGE[0])
+    find(id).unwrap_or(&GARAGE[0])
 }
 pub fn car(id: &str) -> &'static Car {
     &kit(id).car

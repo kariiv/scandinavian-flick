@@ -101,7 +101,7 @@ pub fn model(b: &[u8]) -> (Value, Vec<u8>) {
     let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize;
     assert_eq!(&b[..4], MODEL, "no packed model");
     let end = 8 + word(b, 4);
-    let mut d = open(&b[8..end]).expect("packed model");
+    let mut d = open_most(&b[8..end], 256 << 20).expect("packed model");
     let len = word(&d, 0);
     let j: Value = serde_json::from_slice(&d[4..4 + len]).expect("model");
     let mut lists = d.split_off(4 + len);

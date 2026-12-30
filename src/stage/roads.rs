@@ -49,6 +49,17 @@ pub struct Road {
 }
 /// Those in `assets/roads` that exist; the made-up ones are not among them.
 pub static ROADS: LazyLock<Vec<&'static Road>> = LazyLock::new(|| crate::rally::PLACES.values().filter_map(|p| p.road.as_ref()).collect());
+impl Road {
+    /// Values of a road from somewhere else that would make no road, or take for ever.
+    pub(crate) fn check(&self) -> Result<(), String> {
+        let near = |v: f64, a: f64, b: f64| (a..=b).contains(&v);
+        let part = |v: f64| near(v, 0.0, 1.0);
+        let good = near(self.hw, 1.0, 10.0) && near(self.grade, 0.0, 0.5) && self.smooth <= 200 && near(self.up, 0.0, 5.0) && near(self.down, 0.0, 5.0)
+            && self.jumps.len() <= 100 && self.jumps.iter().all(|j| part(j.0) && near(j.1, 0.0, 6.0)) && self.crest.is_none_or(|c| near(c.1, 0.0, 6.0))
+            && self.ice.len() <= 200 && self.ice.iter().all(|i| part(*i)) && self.soil.iter().all(|s| part(*s)) && near(self.pine, -5.0, 5.0) && near(self.birch, -5.0, 5.0);
+        if good && (100..60_000).contains(&self.data().line.len()) { Ok(()) } else { Err("the road has odd values".into()) }
+    }
+}
 impl std::fmt::Debug for Road {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str(self.id)

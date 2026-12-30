@@ -1,7 +1,7 @@
 //! The rally: its stages, the rivals and their times, the tables and what is kept from stage to stage.
 //! The stages themselves are data: each folder in `assets/roads` is a road and each file in `assets/rallies`
 //! a rally on some of them; nothing here depends on their number or order.
-use crate::asset::Asset;
+use crate::asset::{source, Asset};
 use crate::data::{car, kit, CARS, TYRES};
 use crate::race::Fault;
 use crate::service::{self, Job, Tune};
@@ -12,7 +12,7 @@ use crate::sun::Spot;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock, RwLock};
 
 /// One stage of a rally as it is planned.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -85,6 +85,12 @@ pub struct Place {
     /// A car made after the road brings its own.
     #[serde(skip)]
     pub times: HashMap<String, HashMap<String, Times>>,
+    #[serde(skip)]
+    asset: Option<&'static Asset>,
+    #[serde(skip)]
+    sum: OnceLock<u64>,
+    #[serde(skip)]
+    whole: OnceLock<Vec<u8>>,
 }
 pub type Times = HashMap<String, [f64; 4]>;
 impl Place {
@@ -97,6 +103,7 @@ impl Place {
             p.times = asset.json("times.json")?;
         }
         p.sun.check()?;
+        p.asset = Some(asset);
         if p.conditions.is_empty() {
             return Err("road.json: no conditions".into());
         }
@@ -113,6 +120,13 @@ impl Place {
         }
         Ok((asset.id.clone(), p))
     }
+    /// To compare with those of others, and to send. One whose land the program makes is the same for all.
+    pub fn sum(&self) -> u64 {
+        *self.sum.get_or_init(|| self.asset.filter(|_| self.road.is_some()).map_or(0, |a| a.sum("roads")))
+    }
+    pub fn whole(&self) -> &[u8] {
+        self.whole.get_or_init(|| self.asset.map_or(vec![], |a| a.whole("roads")))
+    }
 }
 /// The complete roads of a folder, in order.
 pub fn places_in(dir: &std::path::Path) -> IndexMap<String, Place> {
@@ -125,9 +139,25 @@ pub static PLACES: LazyLock<IndexMap<String, Place>> = LazyLock::new(|| {
     assert!(!all.is_empty(), "no complete road in assets/roads");
     all
 });
+static LENT: RwLock<Vec<(&'static str, &'static Place)>> = RwLock::new(vec![]);
+/// Takes a road from somebody else.
+pub(crate) fn borrow(a: &'static Asset) -> Result<(), String> {
+    let (_, p) = Place::new(a)?;
+    let p: &'static Place = Box::leak(Box::new(p));
+    let r = p.road.as_ref().ok_or("nothing about the road")?;
+    r.check()?;
+    // If it can be built, it can be driven.
+    crate::stage::Stage::build(Course::Real(r), false, true);
+    LENT.write().unwrap().push((&a.id, p));
+    Ok(())
+}
+/// A road that is here, own or lent.
+pub fn find(id: &str) -> Option<&'static Place> {
+    PLACES.get(id).or_else(|| LENT.read().unwrap().iter().find(|p| p.0 == id).map(|p| p.1))
+}
 /// A road by its name, or the first.
 pub fn place(id: &str) -> &'static Place {
-    PLACES.get(id).unwrap_or(&PLACES[0])
+    find(id).unwrap_or(&PLACES[0])
 }
 /// A rally one can start.
 #[derive(Deserialize)]
@@ -324,15 +354,16 @@ pub fn times(l: &Leg, car: &str) -> Times {
     let way = if l.reverse { "rev" } else { "fwd" };
     let wet = format!("{way}-rain");
     let of = |course: &str, way: &str, car: &str| -> Option<&'static Times> {
-        let here = PLACES.get(course)?.times.get(way).and_then(|t| t.get(car));
-        here.or_else(|| kit(car).times.get(&format!("{course}-{way}")))
+        // The tables know what is lent by its usual name.
+        let here = find(course)?.times.get(way).and_then(|t| t.get(source(car)));
+        here.or_else(|| kit(car).times.get(&format!("{}-{way}", source(course))))
     };
-    let way = if l.light == "rain" && PLACES[&l.course].times.contains_key(&wet) { &wet } else { way };
+    let way = if l.light == "rain" && place(&l.course).times.contains_key(&wet) { &wet } else { way };
     if let Some(t) = of(&l.course, way, car) {
         return t.clone();
     }
     // Neither knows the other: as much slower or faster than another car as on the roads both have driven.
-    let (other, base) = PLACES[&l.course].times[way].iter().min_by_key(|t| t.0).unwrap();
+    let (other, base) = place(&l.course).times[way].iter().min_by_key(|t| t.0).unwrap();
     let mut by = vec![];
     for (course, p) in PLACES.iter() {
         for w in p.times.keys() {
@@ -346,16 +377,16 @@ pub fn times(l: &Leg, car: &str) -> Times {
 }
 /// Metres from start to finish.
 fn length(l: &Leg) -> f64 {
-    PLACES[&l.course].length - if l.reverse { 110.0 } else { 0.0 }
+    place(&l.course).length - if l.reverse { 110.0 } else { 0.0 }
 }
 pub fn stops(legs: &[Leg]) -> Vec<Stop> {
-    let name = |l: &Leg| format!("{}{}", PLACES[&l.course].name, if l.reverse { " reverse" } else { "" });
+    let name = |l: &Leg| format!("{}{}", place(&l.course).name, if l.reverse { " reverse" } else { "" });
     let names: Vec<String> = legs.iter().map(name).collect();
     let count = |n: &String, to: usize| names[..to].iter().filter(|x| *x == n).count();
     legs.iter()
         .enumerate()
         .map(|(i, leg)| {
-            let light = &PLACES[&leg.course].conditions[&leg.light];
+            let light = &place(&leg.course).conditions[&leg.light];
             let n = &names[i];
             let title = if count(n, names.len()) > 1 { format!("{n} {}", count(n, i) + 1) } else { n.clone() };
             Stop { leg: leg.clone(), label: format!("SS{}", i + 1), title, light: &light.name, temp: light.temp, length: length(leg) }
@@ -559,7 +590,7 @@ impl Rally {
     /// The rivals' drives on the present stage: always the same for the same seed.
     pub fn field(&self) -> Vec<Run> {
         let (leg, ground) = (&self.stop().leg, self.stop().kind());
-        let light = &PLACES[&leg.course].conditions[&leg.light];
+        let light = &place(&leg.course).conditions[&leg.light];
         let level = level(&self.level);
         let form = if self.weekend { form(self.seed) } else { HashMap::new() };
         let no = if self.weekend {

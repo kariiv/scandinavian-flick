@@ -126,6 +126,7 @@ impl Round {
                 start: Some(self.start[i]),
                 no: if (i == 0) == first { 1 } else { 2 },
                 ping: 0,
+                got: None,
             })
             .collect();
         Sheet {
@@ -139,6 +140,7 @@ impl Round {
             code: String::new(),
             time: self.t,
             age: 0.0,
+            got: None,
         }
     }
 }

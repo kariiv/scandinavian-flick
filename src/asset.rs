@@ -1,7 +1,8 @@
 //! Cars and roads are folders in `assets`: `assets/cars/ID` and `assets/roads/ID` hold all that belongs to one
 //! of them, and the game finds by itself which there are. One with something missing is left out, and the
-//! game says what is missing. Instead of a folder there can be one file, `ID.bundle`, with the same contents;
-//! it can also be handed over whole. A file `NAME.br` is the packed form of `NAME`.
+//! game says what is missing. What a host lends for a game together gets a name of its own (`tarn~SUM`): it is
+//! only added, never put in place of something, is in no list to choose from, and is gone when the program ends. Instead of a folder there can be one file,
+//! `ID.bundle`, with the same contents. A file `NAME.br` is the packed form of `NAME`.
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -60,6 +61,56 @@ impl Asset {
         if gone.is_empty() { Ok(()) } else { Err(format!("{} missing", gone.join(", "))) }
     }
 }
+
+fn names(kind: &str) -> Vec<&'static str> {
+    if kind == "cars" { CAR.into_iter().chain(CAR_MORE).collect() } else { ROAD.into_iter().chain(ROAD_MORE).collect() }
+}
+impl Asset {
+    /// Two with the same sum drive the same. The rivals' times do not matter for that.
+    pub fn sum(&self, kind: &str) -> u64 {
+        let mut h = Sha256::new();
+        for n in names(kind).into_iter().filter(|n| *n != "times.json") {
+            if let Ok(b) = self.read(n) {
+                h.update(n);
+                h.update((b.len() as u64).to_le_bytes());
+                h.update(b);
+            }
+        }
+        u64::from_le_bytes(h.finalize()[..8].try_into().unwrap())
+    }
+    /// The whole of it as one file, with everything as packed as it is here.
+    pub fn whole(&self, kind: &str) -> Vec<u8> {
+        let files = names(kind).into_iter().filter_map(|n| {
+            let br = format!("{n}.br");
+            self.raw(n).map(|b| (n.to_string(), b)).or_else(|| self.raw(&br).map(|b| (br, b)))
+        });
+        bundle(kind, source(&self.id), &files.collect::<Vec<_>>())
+    }
+}
+
+/// The name that something lent has where it comes from; others keep theirs.
+pub fn source(id: &str) -> &str {
+    id.split('~').next().unwrap()
+}
+pub fn lent(id: &str) -> bool {
+    id.contains('~')
+}
+pub fn lent_name(id: &str, sum: u64) -> String {
+    format!("{id}~{sum:016x}")
+}
+/// Takes in what a host lends: `which` is 0 for a car and 1 for a road. It is read as a whole here, so that
+/// a broken file is found now and not on the stage. This takes a moment.
+pub fn borrow(b: &[u8], which: u8, id: &str, sum: u64) -> Result<(), String> {
+    let (kind, mut a) = open(b)?;
+    if kind != KINDS[which as usize & 1] || a.id != id || a.sum(kind) != sum {
+        return Err("this is something else".into());
+    }
+    a.id = lent_name(id, sum);
+    let a: &'static Asset = Box::leak(Box::new(a));
+    // Models and land are read by code that stops at a mistake.
+    std::panic::catch_unwind(|| if which == 0 { crate::data::borrow(a) } else { crate::rally::borrow(a) }).map_err(|_| "it is damaged".to_string())?
+}
+pub const KINDS: [&str; 2] = ["cars", "roads"];
 
 /// Whether it can be the name of a folder everywhere.
 fn plain(id: &str) -> bool {
@@ -136,11 +187,8 @@ pub fn open(b: &[u8]) -> Result<(&'static str, Asset), String> {
     };
     let mut word = |most| take(most).and_then(|w| w.ok_or_else(broken)).and_then(|w| String::from_utf8(w.into()).map_err(|_| broken()));
     let (kind, id) = (word(8)?, word(32)?);
-    let (kind, known): (_, Vec<&str>) = match kind.as_str() {
-        "cars" => ("cars", CAR.into_iter().chain(CAR_MORE).collect()),
-        "roads" => ("roads", ROAD.into_iter().chain(ROAD_MORE).collect()),
-        _ => return Err(broken()),
-    };
+    let kind = KINDS.into_iter().find(|k| *k == kind).ok_or_else(broken)?;
+    let known = names(kind);
     if !plain(&id) {
         return Err(broken());
     }
@@ -160,6 +208,32 @@ pub fn open(b: &[u8]) -> Result<(&'static str, Asset), String> {
 mod tests {
     use super::*;
     use crate::{data::cars_in, rally::places_in};
+
+    /// Broken files in a bundle that is itself in order: refused, and everything else goes on.
+    /// (What is lent stays for the other tests, too: those in `net` use other cars and roads.)
+    #[test]
+    fn broken_loans() {
+        for (which, id, names) in [(0, "tarn", &CAR[..]), (1, "nouni", &["road.json", "times.json", "land.road"][..])] {
+            let kind = KINDS[which as usize];
+            let files = files(&Path::new("assets").join(kind).join(id));
+            let send = |files: &[(String, Vec<u8>)]| {
+                let b = bundle(kind, id, files);
+                let sum = open(&b).unwrap().1.sum(kind);
+                (borrow(&b, which, id, sum), lent_name(id, sum))
+            };
+            let here = |name: &str| if which == 0 { crate::data::find(name).is_some() } else { crate::rally::find(name).is_some() };
+            for n in names {
+                let mut bad = files.clone();
+                let f = bad.iter_mut().find(|f| f.0.strip_suffix(".br").unwrap_or(&f.0) == *n).unwrap();
+                f.1.truncate(f.1.len() / 2);
+                let (r, name) = send(&bad);
+                assert!(r.is_err() && !here(&name), "{id}/{n}");
+            }
+            let (r, name) = send(&files);
+            assert!(r.is_ok() && here(&name), "{r:?}");
+        }
+        crate::vehicle::skin::SkinData::get("halden");
+    }
 
     fn copy(from: &Path, to: &Path, without: &str) {
         std::fs::create_dir_all(to).unwrap();

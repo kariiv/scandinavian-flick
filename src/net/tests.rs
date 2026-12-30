@@ -305,7 +305,7 @@ fn local_network() {
     // Whatever comes in, nothing breaks.
     for n in 0..200usize {
         let junk: Vec<u8> = (0..n).map(|i| (i * 31 + n * 17) as u8).collect();
-        for k in [wire::Kind::Me, wire::Kind::Room, wire::Kind::Pose, wire::Kind::Poses, wire::Kind::Knock] {
+        for k in [wire::Kind::Me, wire::Kind::Room, wire::Kind::Pose, wire::Kind::Poses, wire::Kind::Knock, wire::Kind::Want, wire::Kind::Piece] {
             let p = h.keys.seal(77, n as u32 + 1, k, &junk);
             h.hear(b, &p, 1.0);
             g.hear(a, &p, 1.0);
@@ -333,4 +333,91 @@ fn late_packet_after_goodbye() {
         w.s(0).hear(at, b, now);
     }
     assert!(w.s(0).peers.is_empty());
+}
+
+/// A guest without the host's car and road gets both, one after the other, even when much is lost on the way.
+#[test]
+fn missing_things() {
+    for (loss, most, car, road) in [(0.0, 10.0, "strale", "braus"), (0.05, 90.0, "vesper", "turini")] {
+        let mut plan = Plan { car: car.into(), ..Plan::default() };
+        plan.go_to(road);
+        let mut w = World::party(&[Router::Kind; 3], loss);
+        w.s(0).offer(Offer { plan: plan.clone(), ..offer(60) });
+        w.s(1).bare = true;
+        w.run(30.0);
+        // Who has everything waits for nobody.
+        assert_eq!((w.s(2).link, w.s(2).room().lacks), (Link::On, None));
+        let began = w.now;
+        let mut came = vec![];
+        while w.s(1).link != Link::On || w.s(1).room().lacks.is_some() {
+            w.run(0.1);
+            if let Some((k, b)) = w.s(1).parcel() {
+                assert!(asset::borrow(&b, k.which, &k.id, k.sum ^ 1).is_err());
+                asset::borrow(&b, k.which, &k.id, k.sum).unwrap();
+                came.push(k.id);
+            }
+            assert!(w.now - began < most, "{loss}: {:?} %", w.s(1).got());
+        }
+        println!("{:.0} % lost: {:.1} s after the others", loss * 100.0, w.now - began);
+        let p = w.s(1).room().offer.plan;
+        assert!(asset::lent(&p.car) && asset::lent(&p.stage), "{p:?}");
+        assert_eq!((data::car(&p.car).name.as_str(), p.place().name.as_str()), (data::car(car).name.as_str(), rally::place(road).name.as_str()));
+        assert_eq!((data::car(car).id.as_str(), rally::PLACES.contains_key(&p.stage)), (car, false));
+        assert_eq!(came, [car, road]);
+        w.run(1.0);
+        assert!(w.s(0).room().players.iter().all(|p| p.got.is_none()));
+    }
+}
+/// The pieces alone, over a bad line; and what is no piece.
+#[test]
+fn pieces() {
+    use fetch::{piece, read, Fetch, Want, PIECE};
+    let all: Vec<u8> = (0..700_001u32).map(|i| (i * 7 + i / 251) as u8).collect();
+    // Lost on the way, and pieces a second that the line can take; more wait in a row of 60.
+    for (loss, rate) in [(0.0, f64::MAX), (0.02, f64::MAX), (0.2, f64::MAX), (0.0, 120.0)] {
+        let mut free = 0.0f64;
+        let (mut f, mut now, mut dice) = (Fetch::new(Want { which: 0, id: "x".into(), sum: 5 }), 0.0, 1u64);
+        let mut roll = || {
+            dice = dice.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (dice >> 33) as f64 / (1u64 << 31) as f64
+        };
+        let mut way: Vec<(f64, Vec<u8>)> = vec![];
+        let mut sent = 0;
+        let got = loop {
+            for b in f.ask(now, 512) {
+                let (which, sum, l) = read(&b).unwrap();
+                for i in l {
+                    sent += 1;
+                    free = free.max(now);
+                    if roll() >= loss && (free - now) * rate < 60.0 {
+                        free += 1.0 / rate;
+                        way.push((free + 0.04 + roll() * 0.02, piece(which, sum, &all, i).unwrap()));
+                    }
+                }
+            }
+            let (due, later) = way.into_iter().partition(|m| m.0 <= now);
+            way = later;
+            for (_, b) in &due as &Vec<(f64, Vec<u8>)> {
+                f.hear(b, now);
+                f.hear(b, now);
+                f.hear(&b[..b.len() - 1], now);
+            }
+            if let Some(b) = f.take() {
+                break b;
+            }
+            now += 0.003;
+            assert!(now < if rate < 1e3 { 9.0 } else { 60.0 }, "{loss} {rate}");
+        };
+        assert!(got == all && f.take().is_none());
+        println!("{:.0} % lost: {now:.1} s, {sent} pieces for {}", loss * 100.0, all.len().div_ceil(PIECE));
+        assert!((sent as f64) < all.len().div_ceil(PIECE) as f64 * (1.3 + loss * 2.0), "{sent}");
+    }
+    assert_eq!((piece(0, 5, &all, 65535), read(&[1; 8])), (None, None));
+    let mut f = Fetch::new(Want { which: 0, id: "x".into(), sum: 5 });
+    // Too large, empty, of something else.
+    let head = |sum: u64, size: u32, i: u16| [&[0u8][..], &sum.to_le_bytes(), &size.to_le_bytes(), &i.to_le_bytes(), &[0; PIECE]].concat();
+    for b in [head(5, u32::MAX, 0), head(5, 0, 0), head(6, 5000, 0), head(5, 5000, 9), vec![0; 15]] {
+        f.hear(&b, 0.0);
+        assert!(f.take().is_none() && f.part() == 0.0);
+    }
 }

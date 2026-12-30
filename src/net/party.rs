@@ -6,6 +6,7 @@ use super::*;
 use crate::render::body::Ghost;
 use crate::stage::Stage;
 use std::collections::BTreeMap;
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 /// Colours of the players, in the order of the list.
 pub const COLOURS: [u32; MOST] = [0xffc400, 0x35b5ff, 0xff6a5e, 0x4fd483, 0xc58cff, 0xff9a3c, 0x5fe0d6, 0xff8ad1];
@@ -25,10 +26,12 @@ pub struct Sheet {
     pub time: f64,
     /// Seconds since we began.
     pub age: f64,
+    /// Percent of what we get from the host.
+    pub got: Option<u8>,
 }
 impl Sheet {
     pub fn over(&self) -> bool {
-        matches!(self.link, Link::Lost | Link::Left | Link::Full | Link::Version)
+        matches!(self.link, Link::Lost | Link::Left | Link::Full | Link::Version | Link::Odd)
     }
     pub fn me(&self) -> Option<&Player> {
         self.room.players.iter().find(|p| p.id == self.id)
@@ -67,6 +70,13 @@ impl Sheet {
     }
     /// What there is to tell while they come together.
     pub fn status(&self) -> String {
+        if let (Link::On, Some((which, _))) = (self.link, &self.room.lacks) {
+            let what = if *which == 0 { "car" } else { "road" };
+            return match self.got {
+                Some(p) if p >= 100 => format!("The host's {what} is here. Checking it…"),
+                p => format!("You do not have the host's {what}. Getting it: {} %", p.unwrap_or(0)),
+            };
+        }
         let s = match self.link {
             Link::Offline if self.age > 12.0 => "No answer from the Internet yet. Is this computer connected?",
             Link::Offline => "Connecting to the Internet…",
@@ -88,6 +98,7 @@ impl Sheet {
             Link::Left => "The host has left the game",
             Link::Full => "This game is full",
             Link::Version => "The host has another version of the game",
+            Link::Odd => "The host's car or road cannot be used here",
         };
         s.into()
     }
@@ -105,6 +116,8 @@ pub struct Party {
     pub said: bool,
     /// Station of each car, to find it again quickly.
     at: BTreeMap<u32, f64>,
+    /// Something from the host is being opened.
+    check: Option<Receiver<Result<(), String>>>,
 }
 /// Another player on the stage, for the display.
 #[derive(Clone, Debug)]
@@ -136,23 +149,39 @@ fn sheet(net: &Net) -> Sheet {
         code: s.code.clone(),
         time: s.time(now),
         age: now,
+        got: s.got(),
     }
 }
 impl Party {
     pub fn new(net: Net) -> Party {
-        Party { sheet: sheet(&net), net, others: Others::default(), round: 0, racing: false, said: false, at: BTreeMap::new() }
+        Party { sheet: sheet(&net), net, others: Others::default(), round: 0, racing: false, said: false, at: BTreeMap::new(), check: None }
     }
     pub fn tick(&mut self) {
         let now = self.net.now();
         for (id, p) in self.net.lock().poses() {
             self.others.add(id, p, now);
         }
+        // Another thread opens it: it takes longer than a picture may.
+        if let Some((w, b)) = self.net.lock().parcel() {
+            let (tx, rx) = channel();
+            std::thread::spawn(move || tx.send(crate::asset::borrow(&b, w.which, &w.id, w.sum)));
+            self.check = Some(rx);
+        }
+        match self.check.as_ref().map(|c| c.try_recv()) {
+            None | Some(Err(TryRecvError::Empty)) => {}
+            Some(Ok(Ok(()))) => self.check = None,
+            Some(e) => {
+                eprintln!("not usable: {e:?}");
+                self.check = None;
+                self.net.lock().refuse();
+            }
+        }
         self.sheet = sheet(&self.net);
     }
     /// Whether to go to the stage now.
     pub fn called(&mut self) -> bool {
         let (r, me) = (&self.sheet.room, self.sheet.me());
-        let go = r.phase != Phase::Lobby && r.round > self.round && me.is_some_and(|m| m.no > 0) && !self.sheet.over();
+        let go = r.lacks.is_none() && r.phase != Phase::Lobby && r.round > self.round && me.is_some_and(|m| m.no > 0) && !self.sheet.over();
         if go {
             self.round = r.round;
             self.racing = true;

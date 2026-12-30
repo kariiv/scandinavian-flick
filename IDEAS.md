@@ -91,6 +91,6 @@ Done, but for what comes last in this list.
 
 ## Multiplayer
 
-- The host sends a car or road that a guest lacks, as one bundle (`src/asset.rs` makes and checks them already).
+- Keep a car or road that a host has sent, if the player wants to.
 - Solid cars that can touch, as a choice of the host.
 - Choice of a car from a class.

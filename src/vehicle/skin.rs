@@ -182,7 +182,7 @@ impl SkinData {
         all.insert(id.to_string(), d);
         d
     }
-    fn parse(b: &[u8]) -> SkinData {
+    pub(crate) fn parse(b: &[u8]) -> SkinData {
         assert_eq!(&b[..4], b"SKN1");
         let len = u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize;
         let j: serde_json::Value = serde_json::from_slice(&b[8..8 + len]).unwrap();

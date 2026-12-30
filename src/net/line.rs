@@ -17,6 +17,9 @@ pub struct Found {
     pub code: String,
     pub name: String,
     pub stage: String,
+    /// What the stage is called; it may not be here.
+    #[serde(default)]
+    pub title: String,
     pub players: u8,
     pub proto: u8,
 }
@@ -178,8 +181,8 @@ impl Finder {
         for _ in 0..100 {
             let Some((n, from)) = next(s, &mut b) else { break };
             let Some(f) = b[..n].strip_prefix(TELL).and_then(|b| serde_json::from_slice::<Found>(b).ok()) else { continue };
-            let f = Found { code: wire::tidy(&f.code), name: tidy_name(&f.name), ..f };
-            if f.code.len() != wire::CODE || !crate::rally::PLACES.contains_key(&f.stage) {
+            let f = Found { code: wire::tidy(&f.code), name: tidy_name(&f.name), title: f.title.chars().filter(|c| !c.is_control()).take(24).collect(), ..f };
+            if f.code.len() != wire::CODE {
                 continue;
             }
             // The same game may answer from two addresses.

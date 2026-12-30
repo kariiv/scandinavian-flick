@@ -134,6 +134,7 @@ Up to eight players, each on their own computer, or two at one computer. The oth
 
 - **Start times:** 2 minutes between two cars, as at the rally weekend. The host can choose less, or all together. From the second stage on the slowest starts first.
 - **The clock does not stop.** With the menu open the car brakes, and the time goes on.
+- **A car or road that somebody lacks** comes from the host: the guest gets it in the lobby, sees how far it is, and can then drive. The same happens when a guest has another version of it. It stays in memory until the game is closed; nothing is written into `assets`, and best times and replays with it are not saved. If the host starts too early, the others wait up to a minute and a half for it.
 - **All need the same version of the game.** When a stage, the way cars drive or the messages change, raise `PROTO` in `src/net/mod.rs`.
 
 **Watching the others:** when you have finished or given up, the page with the times has **Watch** beside everybody who is still driving. C changes the camera, Q / E the player, Esc goes back to the times. Dents are not shown on a car you watch.
@@ -228,7 +229,7 @@ A whole folder can also be one packed file, which works in place of the folder:
 cargo run --release --example bundle -- cars strale strale.bundle
 ```
 
-Every bundle carries a checksum, and only the files named above can be in it. The game does not send bundles in multiplayer yet.
+Every bundle carries a checksum, and only the files named above can be in it. In multiplayer the host sends such bundles by itself.
 
 ## Controls
 

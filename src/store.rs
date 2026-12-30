@@ -191,7 +191,7 @@ impl Plan {
     }
     /// Repairs a choice that does not exist, as after editing the file by hand.
     pub fn check(&mut self) {
-        if !rally::PLACES.contains_key(&self.stage) {
+        if rally::find(&self.stage).is_none() {
             *self = Plan::default();
         }
         if !self.lights().contains(&self.light.as_str()) {
@@ -199,7 +199,7 @@ impl Plan {
             self.light = self.lights()[0].into();
         }
         self.clock = self.clock.filter(|c| *c < 1440);
-        if !CARS.iter().any(|c| c.id == self.car) {
+        if crate::data::find(&self.car).is_none() {
             self.car = CARS[0].id.clone();
         }
         if !tyres(self.kind()).contains(&self.tyre.as_str()) {
@@ -299,7 +299,8 @@ impl Saved {
         if let Some((_, l)) = self.watched.as_ref().filter(|w| w.1.car == car) {
             return Look { car: car.into(), livery: livery(car, &l.livery).id.clone(), number: l.number };
         }
-        let id = self.livery.get(car).map_or("", |s| s.as_str());
+        // Somebody else's car of this name is painted like ours.
+        let id = self.livery.get(crate::asset::source(car)).map_or("", |s| s.as_str());
         Look { car: car.into(), livery: livery(car, id).id.clone(), number: self.number.0 }
     }
     /// The stage to drive now, with its car and tyres.

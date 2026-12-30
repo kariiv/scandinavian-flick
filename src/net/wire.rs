@@ -40,8 +40,11 @@ pub enum Kind {
     Full,
     /// Opens the way through a router.
     Knock,
+    /// A guest lacks the host's car or road and asks for pieces of it.
+    Want,
+    Piece,
 }
-const KINDS: [Kind; 7] = [Kind::Me, Kind::Room, Kind::Pose, Kind::Poses, Kind::Bye, Kind::Full, Kind::Knock];
+const KINDS: [Kind; 9] = [Kind::Me, Kind::Room, Kind::Pose, Kind::Poses, Kind::Bye, Kind::Full, Kind::Knock, Kind::Want, Kind::Piece];
 
 pub struct Packet {
     pub from: u32,

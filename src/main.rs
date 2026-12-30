@@ -1752,7 +1752,7 @@ impl App {
             if doing == Doing::Loading { p.tell(doing, &[None; 4], 0.0) } else { p.tell(doing, &g.times, g.race.penalty) }
         }
         p.tick();
-        let known = p.sheet.host || !p.sheet.room.players.is_empty();
+        let known = p.sheet.host || !p.sheet.room.players.is_empty() && p.sheet.room.lacks.is_none();
         let offer = known.then(|| p.sheet.room.offer.clone());
         let new = d.online.as_ref().map(|o| o.rules) != offer.as_ref().map(|o| o.rules);
         d.online = offer;
@@ -2035,6 +2035,10 @@ impl App {
     fn perform(&mut self, d: Option<Do>) {
         match d {
             Some(Do::Save) => self.snap = true,
+            Some(Do::Keep) if flick::asset::lent(&self.game.plan.car) || flick::asset::lent(&self.game.plan.stage) => {
+                // It could not be watched later.
+                self.tell("This drive used the host's car or road and cannot be saved");
+            }
             Some(Do::Keep) => {
                 let clip = Clip::of(&self.game.tape, &self.store.data.look_of(&self.game.car.id));
                 let done = clip.zip(self.store.replays()).map(|(c, dir)| c.save(&dir));
@@ -2103,7 +2107,9 @@ impl App {
         let g = &mut self.game;
         let mut record = Record { before: g.best.map(|b| b[3]), new: false, aided: g.aided };
         if let Some(t) = g.valid() {
-            if g.best.is_none_or(|b| t[3] < b[3]) {
+            // A time with a car or on a road of somebody else stays with the others' times.
+            let own = !flick::asset::lent(&g.plan.car) && !flick::asset::lent(&g.plan.stage);
+            if own && g.best.is_none_or(|b| t[3] < b[3]) {
                 record.new = true;
                 g.track.time = t[3];
                 self.store.data.best.insert(g.plan.key(), t);

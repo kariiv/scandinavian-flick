@@ -3,7 +3,6 @@ use super::front::{self, head, hints, line};
 use super::*;
 use crate::net::wire::CODE;
 use crate::net::{Doing, Phase, Rules};
-use crate::rally;
 use crate::store::Plan;
 
 /// "ABCD-EFGH", with room for what is missing.
@@ -78,7 +77,7 @@ impl Menu {
                     let n = f.players;
                     l.push(Row {
                         id: ["game0", "game1", "game2", "game3", "game4"][i.min(4)],
-                        name: format!("{}: {}", f.name, rally::PLACES[&f.stage].name).into(),
+                        name: format!("{}: {}", f.name, if f.title.is_empty() { &f.stage } else { &f.title }).into(),
                         value: None,
                         about: if f.proto != crate::net::PROTO {
                             "This is another version of the game.".into()
@@ -100,7 +99,13 @@ impl Menu {
                 }
                 let mut l = shared(&d.plan, &Rules::of(&d.settings), d.gap.0);
                 l.push(match s.room.phase {
-                    Phase::Lobby => info("start", "Start the stage", if s.room.players.len() == 1 { "Nobody else is here yet." } else { "Everybody goes to the start." }),
+                    Phase::Lobby => info("start", "Start the stage", if s.room.players.len() == 1 {
+                        "Nobody else is here yet."
+                    } else if s.room.players.iter().any(|p| p.got.is_some()) {
+                        "Somebody is still getting the car or road. The start waits up to a minute and a half."
+                    } else {
+                        "Everybody goes to the start."
+                    }),
                     _ => info("start", "Start anew", "Some are still on the road. They finish on their own."),
                 });
                 l.push(row("part", "Leave the game"));
@@ -220,7 +225,7 @@ impl Menu {
         self.spots.clear();
         self.tabs.clear();
         let Some(s) = self.sheet.clone() else { return };
-        let known = s.host || !s.room.players.is_empty();
+        let known = s.host || !s.room.players.is_empty() && s.room.lacks.is_none();
         let p = if known { &s.room.offer.plan } else { &d.plan };
         let h = page[1];
         if known {
@@ -255,6 +260,7 @@ impl Menu {
             ui.text(&q.name, x + 70.0, y, 50.0, style(25.0, 700.0), Left, INK);
             let on = q.drive.doing.on_stage();
             let what = match q.drive.doing {
+                _ if q.got.is_some() => format!("Getting files, {} %", q.got.unwrap_or(0)),
                 _ if on => "On the stage".into(),
                 Doing::Finished if q.drive.time.is_some() => format!("Last time {}", clock(q.drive.time.unwrap())),
                 Doing::Out => "Gave up".into(),
@@ -462,7 +468,7 @@ mod tests {
         m.key(Key::Prev, &mut d);
         m.key(Key::Prev, &mut d);
         assert_eq!(m.typed, "ABCDEFG8");
-        m.found = vec![crate::net::line::Found { code: "ABCDEFGH".into(), name: "Host".into(), stage: "forest".into(), players: 2, proto: crate::net::PROTO }];
+        m.found = vec![crate::net::line::Found { code: "ABCDEFGH".into(), name: "Host".into(), stage: "forest".into(), title: String::new(), players: 2, proto: crate::net::PROTO }];
         m.key(Key::Down, &mut d);
         assert_eq!((m.writes(&d), m.key(Key::Ok, &mut d)), (false, Some(Act::Join(0))));
         // It is gone while it was chosen.
@@ -539,7 +545,7 @@ mod tests {
             id: 1,
             code: "ABCDEFGH".into(),
             time: 0.0,
-            age: 0.0,
+            got: None, age: 0.0,
         };
         let mut m = Menu { sheet: Some(sheet.clone()), ..Menu::new(Page::Lobby) };
         let n = m.rows(&d).len();

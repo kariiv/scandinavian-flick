@@ -2,19 +2,23 @@
 //! who passes on what the others need. Everything is said again and again as it stands now, so nothing has to arrive.
 //! There is no server and no relay; how players find each other over the Internet is in `table`.
 use crate::store::{Plan, Settings};
+use crate::{asset, data, rally};
+use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 
+pub mod fetch;
 pub mod line;
 pub mod others;
 pub mod party;
 pub mod table;
 pub mod wire;
+use fetch::{Fetch, Want};
 use table::Table;
 use wire::{Bad, Keys, Kind, Pose};
 
 /// Raise it when packets, stages or the way cars drive change: only equal games can play together.
-pub const PROTO: u8 = 11;
+pub const PROTO: u8 = 12;
 /// Players with the host.
 pub const MOST: usize = 8;
 /// Seconds from the last player being ready to the first start: a word from the co-driver and the countdown.
@@ -119,18 +123,31 @@ pub struct Player {
     /// Milliseconds to the host and back.
     #[serde(rename = "p")]
     pub ping: u16,
+    /// Percent of the host's car or road that is here, as long as something is missing.
+    #[serde(rename = "g", default, skip_serializing_if = "Option::is_none")]
+    pub got: Option<u8>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Room {
+    #[serde(rename = "o")]
     pub offer: Offer,
+    /// Sums of the car and the road.
+    #[serde(rename = "g")]
+    sums: [u64; 2],
+    #[serde(rename = "r")]
     pub round: u32,
+    #[serde(rename = "h")]
     pub phase: Phase,
     /// The host comes first.
+    #[serde(rename = "p")]
     pub players: Vec<Player>,
     /// The clock of the host.
     t: f64,
     /// The latest time heard from this guest, and how long ago.
     echo: Option<(f64, f64)>,
+    /// What of it is not here yet: 0 the car or 1 the road, and its name.
+    #[serde(skip)]
+    pub lacks: Option<(u8, String)>,
 }
 /// From a guest to the host.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -139,6 +156,7 @@ struct Me {
     drive: Drive,
     t: f64,
     ping: u16,
+    got: Option<u8>,
 }
 /// Left in the table.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -164,6 +182,8 @@ pub enum Link {
     Left,
     Full,
     Version,
+    /// The host's car or road cannot be used here.
+    Odd,
 }
 
 struct Peer {
@@ -178,6 +198,8 @@ struct Peer {
     echo: Option<(f64, f64)>,
     start: Option<f64>,
     no: u8,
+    /// Pieces it waits for.
+    wants: VecDeque<(u8, u16)>,
 }
 /// Somebody who may be behind these addresses.
 struct Try {
@@ -225,6 +247,11 @@ pub struct Session {
     poses: Vec<(u32, Pose)>,
     pass: f64,
     out: Vec<(SocketAddr, Vec<u8>)>,
+    /// What we get from the host.
+    fetch: Option<Fetch>,
+    /// For tests: what is here does not count.
+    #[cfg(test)]
+    bare: bool,
 }
 
 fn private(a: &SocketAddr) -> bool {
@@ -232,6 +259,10 @@ fn private(a: &SocketAddr) -> bool {
         IpAddr::V4(a) => a.is_private() || a.is_loopback() || a.is_link_local(),
         IpAddr::V6(a) => a.is_loopback() || a.segments()[0] & 0xffc0 == 0xfe80,
     }
+}
+/// What the host's car and road are, for guests to compare.
+fn sums(p: &Plan) -> [u64; 2] {
+    [data::kit(&p.car).sum(), p.place().sum()]
 }
 /// To the millisecond.
 fn short(t: f64) -> f64 {
@@ -245,6 +276,7 @@ pub fn tidy_name(n: &str) -> String {
 impl Session {
     pub fn host(code: String, lan: bool, name: &str, offer: Offer, now: f64) -> Session {
         let mut s = Session::new(code, true, lan, name, now);
+        s.room.sums = sums(&offer.plan);
         s.room.offer = offer;
         s.link = if lan { Link::On } else { Link::Offline };
         s
@@ -286,6 +318,9 @@ impl Session {
             poses: vec![],
             pass: 0.0,
             out: vec![],
+            fetch: None,
+            #[cfg(test)]
+            bare: false,
         }
     }
     /// Doors to the public table, once their addresses are known.
@@ -318,7 +353,7 @@ impl Session {
     }
     fn players(&self) -> Vec<Player> {
         let own = self.room.players.first().cloned().unwrap_or_default();
-        let first = Player { id: self.id, name: self.me.name.clone(), drive: self.me.drive.clone(), ping: 0, ..own };
+        let first = Player { id: self.id, name: self.me.name.clone(), drive: self.me.drive.clone(), ping: 0, got: None, ..own };
         let rest = self.peers.iter().map(|p| Player {
             id: p.id,
             name: p.me.name.clone(),
@@ -326,6 +361,7 @@ impl Session {
             start: p.start,
             no: p.no,
             ping: p.me.ping,
+            got: p.me.got,
         });
         std::iter::once(first).chain(rest).collect()
     }
@@ -337,6 +373,7 @@ impl Session {
 
     pub fn offer(&mut self, o: Offer) {
         if self.host && self.room.phase == Phase::Lobby && self.room.offer != o {
+            self.room.sums = sums(&o.plan);
             self.room.offer = o;
             self.say = 0.0;
         }
@@ -410,6 +447,7 @@ impl Session {
                 code: self.code.clone(),
                 name: self.me.name.clone(),
                 stage: p.stage.clone(),
+                title: p.place().name.clone(),
                 players: 1 + self.peers.len() as u8,
                 proto: PROTO,
             };
@@ -431,10 +469,12 @@ impl Session {
             return;
         }
         if let Some(q) = self.peers.iter_mut().find(|q| q.id == p.from) {
-            if p.seq <= q.seq {
+            if p.seq > q.seq {
+                (q.seq, q.heard, q.at) = (p.seq, now, from);
+            } else if !matches!(p.kind, Kind::Want | Kind::Piece) {
+                // What stands now has come already. Only for files the order does not matter.
                 return;
             }
-            (q.seq, q.heard, q.at) = (p.seq, now, from);
         }
         if self.host { self.from_guest(p, from, now) } else { self.from_host(p, from, now) }
     }
@@ -456,7 +496,7 @@ impl Session {
                     self.tries.retain(|t| t.id != p.from);
                     self.say = 0.0;
                     let me = Me::default();
-                    self.peers.push(Peer { id: p.from, at: from, seq: p.seq, heard: now, me, pose: vec![], echo: None, start: None, no: 0 });
+                    self.peers.push(Peer { id: p.from, at: from, seq: p.seq, heard: now, me, pose: vec![], echo: None, start: None, no: 0, wants: VecDeque::new() });
                     self.peers.len() - 1
                 });
                 let q = &mut self.peers[i];
@@ -471,6 +511,17 @@ impl Session {
                         q.pose.push(b);
                     }
                     self.poses.push((p.from, b));
+                }
+            }
+            Kind::Want => {
+                let Some((which, sum, l)) = fetch::read(&p.body) else { return };
+                if self.room.sums.get(which as usize) != Some(&sum) {
+                    return;
+                }
+                if let Some(q) = self.peers.iter_mut().find(|q| q.id == p.from) {
+                    // Of what it wanted before the stage was changed it needs nothing more.
+                    let room = 600usize.saturating_sub(q.wants.len());
+                    q.wants.extend(l.into_iter().map(|i| (which, i)).take(room));
                 }
             }
             Kind::Bye => {
@@ -497,15 +548,15 @@ impl Session {
                         return;
                     }
                     let me = Me::default();
-                    self.peers.push(Peer { id: p.from, at: from, seq: p.seq, heard: now, me, pose: vec![], echo: None, start: None, no: 0 });
+                    self.peers.push(Peer { id: p.from, at: from, seq: p.seq, heard: now, me, pose: vec![], echo: None, start: None, no: 0, wants: VecDeque::new() });
                     self.tries.clear();
                     self.table = None;
                 }
                 r.players.truncate(MOST);
-                let plan = r.offer.plan.clone();
-                r.offer.plan.check();
-                if plan != r.offer.plan {
+                if !matches!(self.link, Link::Odd | Link::Version) && self.settle(&mut r).is_none() {
                     self.link = Link::Version;
+                }
+                if matches!(self.link, Link::Odd | Link::Version) {
                     return;
                 }
                 for p in &mut r.players {
@@ -531,6 +582,11 @@ impl Session {
                 }
                 self.poses.truncate(400);
             }
+            Kind::Piece if known => {
+                if let Some(f) = &mut self.fetch {
+                    f.hear(&p.body, now);
+                }
+            }
             Kind::Bye if known => self.link = Link::Left,
             Kind::Full if self.peers.is_empty() => self.link = Link::Full,
             Kind::Knock if self.peers.is_empty() => {
@@ -544,8 +600,73 @@ impl Session {
             _ => {}
         }
     }
+    /// Finds the host's car and road here. What is missing is asked for. Nothing if this cannot be driven at all.
+    fn settle(&mut self, r: &mut Room) -> Option<()> {
+        let p = &mut r.offer.plan;
+        let mut lack = None;
+        for (which, id) in [&mut p.car, &mut p.stage].into_iter().enumerate() {
+            // Names from outside say nothing of what we have been lent before.
+            if asset::lent(id) {
+                return None;
+            }
+            let (which, sum) = (which as u8, r.sums[which]);
+            match self.here(which, id, sum) {
+                Some(name) => *id = name,
+                // Without a sum there is nothing to be had.
+                None if sum == 0 => return None,
+                None => lack = lack.or(Some(Want { which, id: id.clone(), sum })),
+            }
+        }
+        r.lacks = lack.clone().map(|w| (w.which, w.id));
+        match lack {
+            Some(w) => {
+                if self.fetch.as_ref().is_none_or(|f| f.want != w) {
+                    self.fetch = Some(Fetch::new(w));
+                }
+            }
+            None => {
+                self.fetch = None;
+                let plan = r.offer.plan.clone();
+                r.offer.plan.check();
+                if plan != r.offer.plan {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
+    /// Our name for a car or road of the host, if it is here.
+    fn here(&self, which: u8, id: &str, sum: u64) -> Option<String> {
+        let sum_of = |id: &str| if which == 0 { data::find(id).map(|k| k.sum()) } else { rally::find(id).map(|p| p.sum()) };
+        #[cfg(test)]
+        let own = !self.bare;
+        #[cfg(not(test))]
+        let own = true;
+        if own && sum_of(id) == Some(sum) {
+            return Some(id.into());
+        }
+        let name = asset::lent_name(id, sum);
+        sum_of(&name).map(|_| name)
+    }
+    /// A bundle that is complete; it still has to be opened (`asset::borrow`).
+    pub fn parcel(&mut self) -> Option<(Want, Vec<u8>)> {
+        let f = self.fetch.as_mut()?;
+        f.take().map(|b| (f.want.clone(), b))
+    }
+    /// Percent of what we get from the host.
+    pub fn got(&self) -> Option<u8> {
+        self.fetch.as_ref().map(|f| (f.part() * 100.0) as u8)
+    }
+    /// It could not be opened.
+    pub fn refuse(&mut self) {
+        if !self.host {
+            self.link = Link::Odd;
+        }
+    }
+
     fn greet(&mut self, to: SocketAddr, now: f64) {
         self.me.t = short(now);
+        self.me.got = self.got();
         let b = serde_json::to_vec(&self.me).unwrap();
         self.send(to, Kind::Me, &b);
     }
@@ -554,7 +675,7 @@ impl Session {
 
     /// What has to be sent now.
     pub fn tick(&mut self, now: f64) -> Vec<(SocketAddr, Vec<u8>)> {
-        let over = matches!(self.link, Link::Lost | Link::Left | Link::Full | Link::Version);
+        let over = matches!(self.link, Link::Lost | Link::Left | Link::Full | Link::Version | Link::Odd);
         if !over {
             self.meet(now);
             self.knock(now);
@@ -578,6 +699,22 @@ impl Session {
                 }
             } else if let (Link::On, Some(h)) = (self.link, self.peers.first()) {
                 self.greet(h.at, now);
+            }
+        }
+        // While somebody drives, the cars go first.
+        let calm = self.room.phase == Phase::Lobby;
+        if let (Some(f), Link::On, Some(h)) = (&mut self.fetch, self.link, self.peers.first().map(|h| h.at)) {
+            let l = f.ask(now, if calm { 512 } else { 24 });
+            l.iter().for_each(|b| self.send(h, Kind::Want, b));
+        }
+        for i in 0..if self.host { self.peers.len() } else { 0 } {
+            for _ in 0..if calm { 24 } else { 2 } {
+                let Some((which, n)) = self.peers[i].wants.pop_front() else { break };
+                let p = &self.room.offer.plan;
+                let all = if which == 0 { data::kit(&p.car).whole() } else { p.place().whole() };
+                if let Some(b) = fetch::piece(which, self.room.sums[which as usize], all, n) {
+                    self.send(self.peers[i].at, Kind::Piece, &b);
+                }
             }
         }
         // Where each of the guests is, for the others.

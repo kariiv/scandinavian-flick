@@ -52,7 +52,7 @@ impl Course {
         match id {
             "forest" => Some(Course::Forest),
             "snow" => Some(Course::Snow),
-            _ => roads::ROADS.iter().find(|r| r.id == id).map(|r| Course::Real(r)),
+            _ => crate::rally::find(id)?.road.as_ref().map(Course::Real),
         }
     }
     pub fn kind(self) -> Kind {
