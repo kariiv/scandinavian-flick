@@ -13,10 +13,24 @@ pub struct Trip {
 }
 
 const LEVELS: u32 = 3;
+/// The graphics card writes the brightness back as it was: every step of the 256 stays the same.
+const TURN: &str = "
+@group(0) @binding(0) var t: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 4. - 1., f32(i >> 1u) * 4. - 1., 0., 1.); }
+@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let c = textureLoad(t, vec2i(p.xy), 0);
+  return vec4f(select(pow((c.rgb + .055) / 1.055, vec3f(2.4)), c.rgb / 12.92, c.rgb <= vec3f(.04045)), c.a);
+}";
 
 pub struct Dash {
     ui: Ui,
+    dev: wgpu::Device,
+    q: wgpu::Queue,
     levels: Vec<wgpu::TextureView>,
+    /// Brings what is drawn into the format that the car wants: older graphics systems can neither read one
+    /// texture in two formats nor copy between them.
+    pipe: wgpu::RenderPipeline,
+    turns: Vec<(wgpu::BindGroup, wgpu::TextureView)>,
     pub view: wgpu::TextureView,
     size: [u32; 2],
     tripmeter: bool,
@@ -29,33 +43,50 @@ impl Dash {
     /// None for a car without one.
     pub fn new(gpu: &Gpu, car: &str) -> Option<Dash> {
         let &crate::data::Panel { size, tripmeter } = crate::data::style(car).dash.as_ref()?;
-        let t = gpu.dev.create_texture(&wgpu::TextureDescriptor {
-            label: Some("dashboard"),
-            size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
-            mip_level_count: LEVELS,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
-            texture_binding_view_dimension: None,
-        });
-        let levels = (0..LEVELS)
-            .map(|i| {
-                t.create_view(&wgpu::TextureViewDescriptor {
-                    base_mip_level: i,
-                    mip_level_count: Some(1),
-                    ..Default::default()
-                })
+        let make = |format, usage| {
+            gpu.dev.create_texture(&wgpu::TextureDescriptor {
+                label: Some("dashboard"),
+                size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                mip_level_count: LEVELS,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
             })
-            .collect();
-        let view = t.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
-            usage: Some(wgpu::TextureUsages::TEXTURE_BINDING),
-            ..Default::default()
+        };
+        use wgpu::TextureUsages as U;
+        let drawn = make(wgpu::TextureFormat::Rgba8Unorm, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING);
+        let shows = make(wgpu::TextureFormat::Rgba8UnormSrgb, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING);
+        let one = |t: &wgpu::Texture, i| t.create_view(&wgpu::TextureViewDescriptor { base_mip_level: i, mip_level_count: Some(1), ..Default::default() });
+        let levels: Vec<_> = (0..LEVELS).map(|i| one(&drawn, i)).collect();
+        let m = gpu.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("dashboard"), source: wgpu::ShaderSource::Wgsl(TURN.into()) });
+        let pipe = gpu.dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("dashboard"),
+            layout: None,
+            vertex: wgpu::VertexState { module: &m, entry_point: None, compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &m,
+                entry_point: None,
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::TextureFormat::Rgba8UnormSrgb.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
         });
+        let turns = levels.iter().zip(0..).map(|(v, i)| {
+            let entries = &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(v) }];
+            let layout = &pipe.get_bind_group_layout(0);
+            (gpu.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("dashboard"), layout, entries }), one(&shows, i))
+        });
+        let turns = turns.collect();
+        let view = shows.create_view(&Default::default());
         let ui = Ui::new(gpu, wgpu::TextureFormat::Rgba8Unorm);
-        Some(Dash { ui, levels, view, size, tripmeter, wait: 9.0, shown: String::new() })
+        Some(Dash { ui, dev: gpu.dev.clone(), q: gpu.q.clone(), levels, pipe, turns, view, size, tripmeter, wait: 9.0, shown: String::new() })
     }
 
     /// Nothing was drawn on it yet.
@@ -147,5 +178,22 @@ impl Dash {
             }
             ui.draw_on(to, Color(if self.tripmeter { 0x060a08 } else { 0x04070b }, 1.0));
         }
+        let mut e = self.dev.create_command_encoder(&Default::default());
+        for (bind, to) in &self.turns {
+            let mut rp = e.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("dashboard"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: to,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            rp.set_pipeline(&self.pipe);
+            rp.set_bind_group(0, bind, &[]);
+            rp.draw(0..3, 0..1);
+        }
+        self.q.submit([e.finish()]);
     }
 }

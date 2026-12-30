@@ -34,6 +34,7 @@ use flick::render::{Detail, Dressed, Paint, Trip, Gpu, Half, Lens, Renderer, Sho
 use flick::store::{self, Plan, Store};
 use flick::stage::Stage;
 use flick::vehicle::pose::Trail;
+use flick::journal::note;
 use flick::vehicle::wreck::Wreck;
 use flick::vehicle::{Input, Vehicle};
 use std::collections::HashSet;
@@ -141,7 +142,8 @@ Without options the game opens with its menu. Those about the stage, car and cam
   --auto                   with --bench: automatic resolution
   --split over|beside      with --bench: two drives, one above the other or side by side
   --detail A,B,C           with --bench or --shot: shadow edges 0 to 1, edge smoothing 0 to 1,
-                           textures at a slant 0 to 3
+                           textures at a slant 0 to 3; may go on with shade in corners, sunbeams,
+                           scenery, each 0 or 1
 Keys: arrows or WASD drive, space handbrake, Q/E gears, C camera, V B N look left, back and right, L lamps,
       hold R to get back on the road (+10 s), H display, M sound, Tab computer driver,
       F photo, F11 full screen, P or Esc pause. Gamepads and steering wheels: see Controls.";
@@ -277,8 +279,9 @@ fn options() -> Result<Options, String> {
             "--split" => o.split = Some(v()? == "beside"),
             "--detail" => {
                 let n: Vec<u8> = v()?.split(',').filter_map(|n| n.parse().ok()).collect();
-                let &[shadows @ 0..=1, smooth @ 0..=1, slant @ 0..=3] = &n[..] else { return Err("--detail 1,1,2".into()) };
-                o.detail = Detail { shadows, smooth, slant };
+                let &[shadows @ 0..=1, smooth @ 0..=1, slant @ 0..=3, ref more @ ..] = &n[..] else { return Err("--detail 1,1,2".into()) };
+                let on = |i: usize| more.get(i) != Some(&0);
+                o.detail = Detail { shadows, smooth, slant, shade: on(0), beams: on(1), scenery: on(2) };
             }
             "--size" => {
                 let v = v()?;
@@ -1026,7 +1029,7 @@ fn picture(o: &Options, path: &str) {
     let view = o.view.map_or(0, |v| v as u8);
     let prefs = store::Settings { subtitles: true, camera: view, ..Default::default() };
     g.auto = true;
-    let gpu = Gpu::new(&wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env()), None);
+    let gpu = Gpu::new(&flick::render::instance(), None);
     let f = wgpu::TextureFormat::Rgba8Unorm;
     let look = Look { car: o.plan.car.clone(), livery: o.livery.clone(), number: o.number };
     let mut r = Renderer::new(&gpu, f, &g.stage, &look, &o.plan.daylight());
@@ -1331,7 +1334,7 @@ struct Screen {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     gpu: Gpu,
-    r: Renderer,
+    r: Drawn,
     ui: Ui,
 }
 
@@ -1340,15 +1343,34 @@ impl Screen {
     fn page(&mut self) -> (Option<wgpu::SurfaceTexture>, std::time::Duration) {
         use wgpu::CurrentSurfaceTexture as T;
         let asked = Instant::now();
+        // A slow card would otherwise gather pictures that are long out of date.
+        if self.gpu.plain {
+            flick::render::settle(&self.gpu.dev);
+        }
         let tex = match self.surface.get_current_texture() {
             T::Success(t) | T::Suboptimal(t) => Some(t),
             T::Outdated | T::Lost => {
+                flick::render::settle(&self.gpu.dev);
                 self.surface.configure(&self.gpu.dev, &self.config);
                 None
             }
             _ => None,
         };
         (tex, asked.elapsed())
+    }
+}
+
+/// The renderer. It is only gone while the next one is made: two at once need twice the memory.
+struct Drawn(Option<Renderer>);
+impl std::ops::Deref for Drawn {
+    type Target = Renderer;
+    fn deref(&self) -> &Renderer {
+        self.0.as_ref().expect("a stage")
+    }
+}
+impl std::ops::DerefMut for Drawn {
+    fn deref_mut(&mut self) -> &mut Renderer {
+        self.0.as_mut().expect("a stage")
     }
 }
 
@@ -1382,6 +1404,10 @@ enum Grip {
 }
 
 struct App {
+    /// The first picture was shown.
+    shown: bool,
+    /// Pictures since the last line in the log; seconds of them, of the game's own work and of waiting; such lines.
+    pace: (u32, [f64; 3], u32),
     game: Game,
     store: Store,
     state: State,
@@ -1633,7 +1659,11 @@ impl App {
             self.game = Game::new(&plan, None, false);
             self.sound();
             if let Some(s) = &mut self.screen {
-                s.r = Renderer::new(&s.gpu, s.config.format, &self.game.stage, &look, &self.game.plan.daylight());
+                note(&format!("loads {}", plan.course().0.id));
+                s.r.0 = None;
+                flick::render::settle(&s.gpu.dev);
+                s.r.0 = Some(Renderer::new(&s.gpu, s.config.format, &self.game.stage, &look, &self.game.plan.daylight()));
+                note("loaded");
             }
         }
         if self.store.data.duo {
@@ -2139,10 +2169,14 @@ impl App {
         let whole = (now - self.last).as_secs_f64();
         let dt = whole.min(0.1);
         self.last = now;
+        if self.screen.as_ref().is_some_and(|s| s.gpu.plain) && self.store.data.settings.ease() {
+            self.store.save();
+        }
         let set = &self.store.data.settings;
         let asked = (set.render_scale, set.auto_scale, detail(set));
         if self.asked != asked {
-            (self.auto, self.asked) = (scale::Auto::default(), asked);
+            let weak = self.screen.as_ref().is_some_and(|s| s.gpu.plain);
+            (self.auto, self.asked) = (if weak && set.auto_scale { scale::Auto::small() } else { scale::Auto::default() }, asked);
         }
         if let State::Loading(n) = &mut self.state {
             *n += 1;
@@ -2356,7 +2390,7 @@ impl App {
             gain = p.gain();
         }
         self.view = view;
-        let (tex, waited) = sc.page();
+        let (tex, mut waited) = sc.page();
         let Some(tex) = tex else {
             self.auto.pause();
             pose.swap(car);
@@ -2396,6 +2430,7 @@ impl App {
             }
         }
         shot.ghosts = ghosts;
+        let play = now.elapsed().saturating_sub(waited);
         sc.r.draw(&g.stage, &shot, &to, w, h);
         match &mut watch {
             Some(reel) => pose.swap(&mut reel.player.v),
@@ -2441,7 +2476,24 @@ impl App {
             let t = &tex.texture;
             image::save_buffer(n, &pixels(&sc.gpu, t), w, h, image::ColorType::Rgba8).unwrap();
         }
+        let done = Instant::now();
         sc.gpu.q.present(tex);
+        waited += done.elapsed();
+        if !std::mem::replace(&mut self.shown, true) {
+            note("first picture is shown");
+        }
+        // How fast it goes, for whoever reads the log of another computer.
+        let (n, sum, lines) = &mut self.pace;
+        *n += 1;
+        for (s, x) in sum.iter_mut().zip([now.elapsed(), play, waited].map(|t| t.as_secs_f64())) {
+            *s += x;
+        }
+        if *lines < 4 || *lines < 16 && sum[0] >= 10.0 {
+            let part = set.render_scale as f64 * self.auto.k;
+            let [all, play, wait] = sum.map(|s| s * 1e3 / *n as f64);
+            note(&format!("{all:.0} ms a picture ({n}): {play:.0} the game, {:.0} giving orders to draw, {wait:.0} waiting; scale {part:.0} % of {}x{}", (all - play - wait).max(0.0), sc.config.width, sc.config.height));
+            (*n, *sum, *lines) = (0, [0.0; 3], *lines + 1);
+        }
         if set.auto_scale {
             // Waiting for the graphics card or the screen is no work.
             let work = now.elapsed().saturating_sub(waited).as_secs_f64();
@@ -2805,20 +2857,27 @@ impl ApplicationHandler for App {
             a = a.with_inner_size(winit::dpi::LogicalSize::new(720, 405)).with_position(winit::dpi::LogicalPosition::new(x, y));
         }
         let window = Arc::new(el.create_window(a).expect("window"));
-        let inst = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
+        let inst = flick::render::instance();
+        note("window is open");
+        for a in pollster::block_on(inst.enumerate_adapters(wgpu::Backends::all())) {
+            let i = a.get_info();
+            note(&format!("there is {} through {:?} ({:?})", i.name, i.backend, i.device_type));
+        }
         let surface = inst.create_surface(window.clone()).expect("surface");
         let gpu = Gpu::new(&inst, Some(&surface));
         let size = window.inner_size();
         let mut config =
             surface.get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1)).expect("surface format");
         config.format = config.format.remove_srgb_suffix();
-        if !self.script.is_empty() {
+        if !self.script.is_empty() && surface.get_capabilities(&gpu.adapter).usages.contains(wgpu::TextureUsages::COPY_SRC) {
             config.usage |= wgpu::TextureUsages::COPY_SRC;
         }
         surface.configure(&gpu.dev, &config);
+        note(&format!("shows {}x{} {:?}", config.width, config.height, config.format));
         let r = Renderer::new(&gpu, config.format, &self.game.stage, &self.store.data.look(), &self.game.plan.daylight());
         let ui = Ui::new(&gpu, config.format);
-        self.screen = Some(Screen { window, surface, config, gpu, r, ui });
+        note("first stage is loaded");
+        self.screen = Some(Screen { window, surface, config, gpu, r: Drawn(Some(r)), ui });
         self.last = Instant::now();
     }
 
@@ -2838,6 +2897,7 @@ impl ApplicationHandler for App {
             WindowEvent::Resized(s) => {
                 if let Some(sc) = self.screen.as_mut().filter(|_| s.width > 0 && s.height > 0) {
                     (sc.config.width, sc.config.height) = (s.width, s.height);
+                    flick::render::settle(&sc.gpu.dev);
                     sc.surface.configure(&sc.gpu.dev, &sc.config);
                 }
             }
@@ -2908,7 +2968,7 @@ impl ApplicationHandler for App {
 }
 
 fn detail(s: &store::Settings) -> Detail {
-    Detail { shadows: s.shadows, smooth: s.smooth, slant: s.slant }
+    Detail { shadows: s.shadows, smooth: s.smooth, slant: s.slant, shade: s.shade, beams: s.beams, scenery: s.scenery }
 }
 
 /// The assets folder lies where the game was started, beside the program, or in the project it was built from.
@@ -2941,6 +3001,13 @@ fn main() {
     if let Some(p) = &o.shot {
         return picture(&o, p);
     }
+    // Where a player finds it: beside the program on Windows, otherwise beside what the game keeps.
+    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.to_path_buf()));
+    let kept = Store::folder();
+    let dirs: Vec<_> = if cfg!(windows) { beside.into_iter().chain(kept).collect() } else { kept.into_iter().collect() };
+    if o.bench.is_none() {
+        flick::journal::open(&dirs);
+    }
     let el = EventLoop::new().expect("event loop");
     el.set_control_flow(ControlFlow::Poll);
     let mut store = if o.bench.is_some() { Store::at(None) } else { Store::open() };
@@ -2948,6 +3015,7 @@ fn main() {
         (store.data.settings.render_scale, store.data.settings.auto_scale) = (o.scale, o.auto);
         let s = &mut store.data.settings;
         (s.shadows, s.smooth, s.slant) = (o.detail.shadows, o.detail.smooth, o.detail.slant);
+        (s.shade, s.beams, s.scenery, s.eased) = (o.detail.shade, o.detail.beams, o.detail.scenery, true);
     }
     if o.straight {
         store.data.plan = o.plan.clone();
@@ -2958,6 +3026,8 @@ fn main() {
     let game = Game::new(&store.data.plan, o.at, o.at.is_some() || o.bench.is_some());
     let files = if o.mute { None } else { Files::load("assets/audio").map_err(|e| eprintln!("no sound: {e}")).ok() };
     let mut app = App {
+        shown: false,
+        pace: (0, [0.0; 3], 0),
         game,
         store,
         state: State::Drive,

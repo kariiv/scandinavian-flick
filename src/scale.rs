@@ -25,14 +25,21 @@ pub struct Auto {
     /// Seconds since going larger, and the scale before that.
     since: u32,
     back: Option<f64>,
+    /// Very slow pictures in a row, and whether they count.
+    long: u32,
+    weak: bool,
 }
 impl Default for Auto {
     fn default() -> Auto {
         let (slow, quick, n, rest) = (0, 0, 0, 0);
-        Auto { k: 1.0, sum: [0.0; 2], n, slow, quick, skip: 1, wait: 4, tried: None, rest, since: 9, back: None }
+        Auto { k: 1.0, sum: [0.0; 2], n, slow, quick, skip: 1, wait: 4, tried: None, rest, since: 9, back: None, long: 0, weak: false }
     }
 }
 impl Auto {
+    /// For a weak graphics card: starts small and goes larger if there is time for it.
+    pub fn small() -> Auto {
+        Auto { k: LEAST, weak: true, ..Auto::default() }
+    }
     fn to(&mut self, k: f64) -> bool {
         (self.k, self.skip) = (k, 1);
         true
@@ -40,8 +47,9 @@ impl Auto {
     /// One more picture: milliseconds since the last one and of work on the processor.
     /// True when the scale has changed.
     pub fn add(&mut self, ms: f64, work: f64) -> bool {
-        // A stop, not a slow picture.
-        if ms > 250.0 {
+        // A stop, not a slow picture; unless a weak card makes them all like that.
+        self.long = if ms > 250.0 { self.long + 1 } else { 0 };
+        if ms > 250.0 && !(self.weak && self.long >= 4) {
             self.pause();
             return false;
         }
@@ -149,6 +157,13 @@ mod tests {
     }
 
     /// Slow because of the processor, or stopped: fewer pixels would not help.
+    #[test]
+    fn helps_the_very_slow() {
+        let mut a = Auto { k: 1.0, ..Auto::small() };
+        assert!(!a.add(3000.0, 5.0) && a.k == 1.0, "one stop");
+        assert!((0..40).any(|_| a.add(600.0, 20.0)) && a.k < 1.0);
+    }
+
     #[test]
     fn leaves_alone() {
         let mut a = Auto::default();

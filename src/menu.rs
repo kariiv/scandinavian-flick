@@ -174,8 +174,11 @@ fn settings(tab: usize, s: &Settings) -> Vec<Row> {
             r("render", "Render scale", part(s.render_scale), "Below 100 is faster and softer. Above 100 is sharper and slower."),
             r("auto", "Automatic resolution", on(s.auto_scale), "Goes below the render scale for a while when the game runs under 60 pictures a second."),
             r("shadows", "Shadow edges", ["Sharp", "Soft"][s.shadows.min(1) as usize].into(), "Sharp is a little faster."),
-            r("smooth", "Edge smoothing", ["2×", "4×"][s.smooth.min(1) as usize].into(), "More makes leaves, wires and outlines smoother. Less is faster."),
+            r("smooth", "Edge smoothing", ["2×", "4×"][s.smooth.min(1) as usize].into(), "More makes leaves and wires smoother. Less is faster. Never used with OpenGL."),
             r("slant", "Textures at a slant", ["Off", "4×", "8×", "16×"][s.slant.min(3) as usize].into(), "Keeps the road ahead sharp. Less is faster."),
+            r("shade", "Shade in corners", on(s.shade), "Darker where things meet, as under bushes. Off is faster."),
+            r("beams", "Sunbeams", on(s.beams), "Light on dust and mist in the air. Off is faster."),
+            r("scenery", "Scenery", if s.scenery { "Full" } else { "Light" }.into(), "Light: simpler far away, small plants only near the car. Much faster."),
             r("dirt", "Dirt on the car", if s.dirt { "Show" } else { "Hide" }.into(), "Dust, mud and snow on the body and windscreen. Only for looks."),
         ],
         _ => vec![
@@ -214,6 +217,9 @@ fn adjust(id: &str, by: i32, s: &mut Settings) {
         "shadows" => s.shadows = turn(s.shadows, 2),
         "smooth" => s.smooth = turn(s.smooth, 2),
         "slant" => s.slant = turn(s.slant, 4),
+        "shade" => s.shade ^= true,
+        "beams" => s.beams ^= true,
+        "scenery" => s.scenery ^= true,
         "dirt" => s.dirt ^= true,
         "master" => s.vol_master = vol(s.vol_master),
         "engine" => s.vol_engine = vol(s.vol_engine),
@@ -521,6 +527,7 @@ impl Menu {
                     3 => {
                         (s.render_scale, s.auto_scale, s.dirt) = (new.render_scale, new.auto_scale, new.dirt);
                         (s.shadows, s.smooth, s.slant) = (new.shadows, new.smooth, new.slant);
+                        (s.shade, s.beams, s.scenery, s.eased) = (new.shade, new.beams, new.scenery, new.eased);
                     }
                     _ => {
                         *s = Settings {

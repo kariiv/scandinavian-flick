@@ -58,6 +58,14 @@ pub fn mips(i: Img, srgb: bool) -> Vec<Img> {
     out
 }
 
+/// Without the largest size of a large picture, on OpenGL: such computers are weak and draw small.
+pub fn thrifty(dev: &wgpu::Device, mut chain: Vec<Img>) -> Vec<Img> {
+    if chain.len() > 1 && chain[0].w * chain[0].h >= 1 << 20 && dev.adapter_info().backend == wgpu::Backend::Gl {
+        chain.remove(0);
+    }
+    chain
+}
+
 /// Uploads one texture; several layers make an array.
 pub fn upload(
     dev: &wgpu::Device,
@@ -82,6 +90,10 @@ pub fn upload(
     for (l, chain) in layers.iter().enumerate() {
         for (m, i) in chain.iter().enumerate() {
             write(q, &t, m as u32, l as u32, i.w, i.h, 4, &i.data);
+        }
+        // Hands it over now: otherwise a copy of everything waits in memory for the first picture.
+        if chain[0].data.len() >= 1 << 20 {
+            q.submit([]);
         }
     }
     t.create_view(&wgpu::TextureViewDescriptor {

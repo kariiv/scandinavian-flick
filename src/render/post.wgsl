@@ -6,7 +6,9 @@ struct Look { a: vec4f, e: vec4f, s: vec4f, c: vec4f } // extra gain, bloom, vig
 @group(0) @binding(3) var tBloom: texture_2d<f32>;
 @group(0) @binding(4) var tLut: texture_3d<f32>;
 @group(0) @binding(5) var tExp: texture_2d<f32>;    // one pixel: exposure, brightness, how much of the sun is seen
-@group(0) @binding(6) var tDepth: texture_depth_multisampled_2d;
+@group(0) @binding(6) var tDepth: texture_multisampled_2d<f32>;
+@group(0) @binding(9) var sNear: sampler;
+fn deep(p: vec2i) -> f32 { return textureLoad(tDepth, p, 0).r; }
 
 struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> O { let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); var o: O; o.p = vec4f(q * 2. - 1., 0., 1.); o.uv = vec2f(q.x, 1. - q.y); return o; }
@@ -35,7 +37,7 @@ fn k(c: vec3f) -> vec4f { let w = 1. / (1. + lum(c)); return vec4f(c * w, w); }
   var sun = 0.; let size = vec2f(textureDimensions(tDepth));
   if (K.s.z > .5) { for (var k = 0; k < 16; k++) {
     let a = f32(k) * 2.4; let u = K.s.xy + vec2f(cos(a) / K.s.w, sin(a)) * sqrt((f32(k) + .5) / 16.) * .018;
-    if (all(u > vec2f(0.)) && all(u < vec2f(1.)) && textureLoad(tDepth, vec2i(u * size), 0) <= 0.) { sun += .0625; }
+    if (all(u > vec2f(0.)) && all(u < vec2f(1.)) && deep(vec2i(u * size)) <= 0.) { sun += .0625; }
   } }
   return vec4f(exp2(mix(log2(p), log2(g), 1. - exp(-K.e.y * select(2.2, 3.6, g < p)))), m, mix(old.b, sun, select(1. - exp(-K.e.y * 25.), 1., snap)), 1.);
 }

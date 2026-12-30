@@ -84,6 +84,8 @@ pub struct Sight {
     pub planes: [Vec4; 5],
     /// How much larger things look than with a normal lens, inverted.
     pub zoom: f32,
+    /// How far undergrowth is seen.
+    pub low: f32,
 }
 impl Sight {
     pub fn sees(&self, lo: Vec3, hi: Vec3) -> bool {
@@ -218,7 +220,7 @@ fn chains(m: &mut Model) -> Vec<Chain> {
 }
 
 fn send(dev: &wgpu::Device, q: &wgpu::Queue, chains: Vec<Chain>) -> Vec<wgpu::TextureView> {
-    chains.into_iter().map(|(c, srgb)| tex::upload(dev, q, &[c], srgb, false)).collect()
+    chains.into_iter().map(|(c, srgb)| tex::upload(dev, q, &[tex::thrifty(dev, c)], srgb, false)).collect()
 }
 
 /// A car read from disk and painted, its pictures on the graphics card. Can be made in the background.
@@ -275,7 +277,7 @@ impl Paint {
         let view = i.map(|i| {
             let mut i = model.images.swap_remove(i);
             look.paint(&mut i);
-            tex::upload(dev, q, &[tex::mips(i, true)], true, false)
+            tex::upload(dev, q, &[tex::thrifty(dev, tex::mips(i, true))], true, false)
         });
         Paint { look: look.clone(), view }
     }
@@ -1055,7 +1057,7 @@ impl World {
 
         // Undergrowth.
         let mut grow: Vec<Vec<Inst>> = vec![vec![]; self.plant_mesh.len()];
-        self.plants.around(s, cx as f64, cz as f64, 68.0, if fill { 400 } else { 3 }, |at, k, l| {
+        self.plants.around(s, cx as f64, cz as f64, eye.low as f64, if fill { 400 } else { 3 }, |at, k, l| {
             let lie = k < plants::STIFF && tread.knows(at);
             grow[k].extend(l.iter().map(|m| {
                 let [x, z, up] = if lie { tread.bent(m[0][3], m[2][3]) } else { [0.0; 3] };
@@ -1088,7 +1090,7 @@ fn flat(b: &Build, j: &serde_json::Value, dir: &str, trans: f32, q: [f32; 2]) ->
     let f = |v: &serde_json::Value| v.as_f64().unwrap() as f32;
     let load = |k: &str, srgb: bool| {
         let i = tex::load(format!("{dir}/{}", j[k].as_str().unwrap()));
-        tex::upload(b.dev, b.q, &[tex::mips(i, srgb)], srgb, false)
+        tex::upload(b.dev, b.q, &[tex::thrifty(b.dev, tex::mips(i, srgb))], srgb, false)
     };
     let (c, n) = (load("color", true), load("normal", false));
     let u: [[f32; 4]; 2] =

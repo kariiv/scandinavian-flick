@@ -44,6 +44,11 @@ pub struct Settings {
     pub shadows: u8,
     pub smooth: u8,
     pub slant: u8,
+    pub shade: bool,
+    pub beams: bool,
+    pub scenery: bool,
+    /// A weak graphics card has had its say in these. After that they are the player's.
+    pub eased: bool,
     /// Dust, mud and snow on the car. Only for the eye.
     pub dirt: bool,
     pub vol_master: u8,
@@ -77,6 +82,10 @@ impl Default for Settings {
             shadows: 1,
             smooth: 1,
             slant: 2,
+            shade: true,
+            beams: true,
+            scenery: true,
+            eased: false,
             dirt: true,
             vol_master: 80,
             vol_engine: 85,
@@ -84,6 +93,17 @@ impl Default for Settings {
             vol_voice: 90,
             vol_music: 50,
         }
+    }
+}
+
+impl Settings {
+    /// For a weak graphics card, once: without what costs the most. True if something was changed.
+    pub fn ease(&mut self) -> bool {
+        if self.eased {
+            return false;
+        }
+        (self.shade, self.beams, self.scenery, self.eased) = (false, false, false, true);
+        true
     }
 }
 
@@ -349,7 +369,10 @@ pub struct Store {
 impl Store {
     /// The usual place, or the file named by FLICK_SAVE.
     pub fn open() -> Store {
-        let path = std::env::var_os("FLICK_SAVE").map(PathBuf::from).or_else(|| {
+        Store::at(Store::file())
+    }
+    fn file() -> Option<PathBuf> {
+        std::env::var_os("FLICK_SAVE").map(PathBuf::from).or_else(|| {
             let dir = if cfg!(windows) {
                 PathBuf::from(std::env::var_os("APPDATA")?)
             } else if cfg!(target_os = "macos") {
@@ -358,8 +381,12 @@ impl Store {
                 home()?.join(".local/share")
             };
             Some(dir.join("Scandinavian Flick").join("save.json"))
-        });
-        Store::at(path)
+        })
+    }
+    /// Where the game keeps its things.
+    pub fn folder() -> Option<PathBuf> {
+        let d = Store::file()?.parent()?.to_path_buf();
+        std::fs::create_dir_all(&d).ok().map(|_| d)
     }
     pub fn at(path: Option<PathBuf>) -> Store {
         let mut data = Saved::default();
@@ -476,6 +503,14 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn eases_a_weak_card_once() {
+        let mut s = Settings::default();
+        assert!(s.ease() && !s.shade && !s.beams && !s.scenery);
+        s.beams = true;
+        assert!(!s.ease() && s.beams, "the player's choice stays");
+    }
+
     #[test]
     fn kept() {
         let dir = std::env::temp_dir().join(format!("flick-store-{}", std::process::id()));

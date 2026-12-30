@@ -9,10 +9,11 @@ struct Mat { color: vec4f, p: vec4f, q: vec4f } // as in scene.wgsl; kind 6 is p
 
 struct Car { a: vec4f, crack: array<vec4f, 3>, soil: vec4f, dirt: vec4f, size: vec4f, wipe: array<vec4f, 2>, sweep: vec4f, shell: vec4f, lamp: array<vec4f, 9>, head: vec4f, seat: vec4f, axle: vec4f, joint: array<vec4f, 24>, rest: array<vec4f, 2>, glass: vec4f } // a: bent, snow, wheel radius, height of the screen
 struct Node { off: vec4f, turn: vec4f, wear: vec4f }         // wear: strain, scrape, torn off, earth
-struct Part { off: vec4f, turn: vec4f, look: vec4f }         // off.w: seen, over 1 crazed; look.x: plastic
 @group(2) @binding(0) var<uniform> C: Car;
-@group(2) @binding(1) var<storage, read> nodes: array<Node>;
-@group(2) @binding(2) var<storage, read> parts: array<Part>;
+// A picture and not a buffer: older graphics systems cannot read large buffers here. 256 in a row, three pixels each.
+@group(2) @binding(1) var nodes: texture_2d<f32>;
+// Some old drivers read zeros from it: then dents are missing. Where parts are comes with each draw.
+fn node(i: u32) -> Node { let p = vec2i(i32(i & 255u) * 3, i32(i >> 8u)); return Node(textureLoad(nodes, p, 0), textureLoad(nodes, p + vec2i(1, 0), 0), textureLoad(nodes, p + vec2i(2, 0), 0)); }
 @group(2) @binding(3) var tWear: texture_2d<f32>;
 
 const LAMP = 2u; const TYRE = 16u; const RIM = 18u; const SCREEN = 20u; const INNER = 22u; const STRUCT = 23u;
@@ -22,6 +23,7 @@ struct In {
   @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,
   @location(4) r0: vec4f, @location(5) r1: vec4f, @location(6) r2: vec4f, @location(7) ex: vec4f, // z: flat, w: tread gone
   @location(8) node: vec4u, @location(9) weight: vec4f, @location(10) kind: vec4u,
+  @location(11) off: vec4f, @location(12) turn: vec4f, // how far the part has moved; off.w: over 1 crazed
 }
 struct Out {
   @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) @interpolate(perspective, centroid) n: vec3f, @location(2) uv: vec2f, @location(3) @interpolate(perspective, centroid) col: vec4f,
@@ -74,11 +76,11 @@ fn stand(i: In) -> Out {
     else if (j == ARM_L || j == ARM_R) { let a = C.axle.w * smoothstep(at.w, .8, dot(p - at.xyz, b.xyz) / max(dot(b.xyz, b.xyz), 1e-4)); let c = C.joint[2].xyz; p = c + around(p - c, a); n = around(n, a); }
     else { p = at.xyz + turn(b, p - at.xyz); n = turn(b, n); }
   } let c = i.kind.x; let k = c & 127u;
-  o.rest = p; o.no = n; o.uv = i.uv; o.col = i.col; o.kind = i.kind.yz; o.shred = i.ex.w; o.wear = vec4f(0., 0., 0., 1.); o.pl = vec2f(0.);
+  o.rest = p; o.no = n; o.uv = i.uv; o.col = i.col; o.kind = vec2u(i.kind.y, i.kind.z & 1u); o.shred = i.ex.w; o.wear = vec4f(0., 0., 0., 1.); o.pl = vec2f(0.);
   if (k != 0u && C.a.x > .5) {
     var P = vec3f(0.); var N = vec3f(0.); var m = vec4f(0.); var s = 0.;
     for (var j = 0; j < 4; j++) {
-      let w = i.weight[j]; if (w <= 0.) { continue; } let d = nodes[i.node[j]];
+      let w = i.weight[j]; if (w <= 0.) { continue; } let d = node(i.node[j]);
       P += w * (d.off.xyz + turn(d.turn, p)); N += w * turn(d.turn, n); m += w * d.wear; s += w;
     }
     if (k == 127u) { p = P + (1. - s) * p; n = normalize(N + (1. - s) * n); }
@@ -88,8 +90,7 @@ fn stand(i: In) -> Out {
     }
   }
   if (k != 0u && k != 127u) {
-    let t = parts[k - 1u]; o.wear.w = t.off.w; o.pl.x = t.look.x;
-    if (t.off.w < .5) { p = vec3f(0., -1e4, 0.); } else { p = turn(t.turn, p) + t.off.xyz; } n = turn(t.turn, n);
+    o.wear.w = i.off.w; o.pl.x = f32(i.kind.z >> 1u); p = turn(i.turn, p) + i.off.xyz; n = turn(i.turn, n);
   }
   if (i.ex.z > .01) { // without air: flat where it meets the ground, the walls pushed out and folded there, the tread wandering on the rim
     var d = -vec2f(i.r1.y, i.r1.z); d /= max(length(d), .01); let R = C.a.z; let r = length(p.yz); let h = dot(p.yz, d);

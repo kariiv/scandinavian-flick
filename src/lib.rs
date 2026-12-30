@@ -2,6 +2,7 @@
 pub mod asset;
 pub mod data;
 pub mod jsmath;
+pub mod journal;
 pub mod ai;
 pub mod split;
 pub mod stage;

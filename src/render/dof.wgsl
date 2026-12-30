@@ -4,13 +4,15 @@ struct Lens { coc: vec4f, look: vec4f } // scale, focus, largest disc in pixels 
 @group(0) @binding(1) var sLin: sampler;
 @group(0) @binding(2) var<uniform> L: Lens;
 @group(0) @binding(3) var tB: texture_2d<f32>;
-@group(0) @binding(4) var tDepth: texture_depth_multisampled_2d;
+@group(0) @binding(4) var tDepth: texture_multisampled_2d<f32>;
+@group(0) @binding(9) var sNear: sampler;
+fn deep(p: vec2i) -> f32 { return textureLoad(tDepth, p, 0).r; }
 
 struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> O { let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); var o: O; o.p = vec4f(q * 2. - 1., 0., 1.); o.uv = vec2f(q.x, 1. - q.y); return o; }
 fn clean(c: vec3f) -> vec3f { return clamp(c, vec3f(0.), vec3f(900.)); }
 fn disc(q: vec2i) -> f32 { // negative in front of the focus
-  let z = L.coc.w / max(textureLoad(tDepth, q, 0), 1e-6); return clamp(L.coc.x * (z - L.coc.y) / z, -L.coc.z, L.coc.z);
+  let z = L.coc.w / max(deep(q), 1e-6); return clamp(L.coc.x * (z - L.coc.y) / z, -L.coc.z, L.coc.z);
 }
 @fragment fn half(i: O) -> @location(0) vec4f {
   let p = vec2i(i.p.xy) * 2; let s = vec2i(textureDimensions(tIn)) - 1; var a = vec3f(0.); var w = 0.; var lo = 1e3; var hi = -1e3;

@@ -47,10 +47,14 @@ pub struct Detail {
     pub smooth: u8,
     /// Index into `SLANT`.
     pub slant: u8,
+    /// Shade where things meet, sunbeams, and all plants and models as far as they go.
+    pub shade: bool,
+    pub beams: bool,
+    pub scenery: bool,
 }
 impl Default for Detail {
     fn default() -> Detail {
-        Detail { shadows: 1, smooth: 1, slant: 2 }
+        Detail { shadows: 1, smooth: 1, slant: 2, shade: true, beams: true, scenery: true }
     }
 }
 const SHADOW: u32 = 2048;
@@ -109,7 +113,31 @@ pub struct Gpu {
     pub adapter: wgpu::Adapter,
     pub dev: wgpu::Device,
     pub q: wgpu::Queue,
+    /// OpenGL, which stands for an old graphics card. Many cannot read a picture that has several samples
+    /// of a pixel, so there is only one, and edges are not smoothed.
+    pub plain: bool,
 }
+/// The way to the graphics card. The environment may choose the system.
+pub fn instance() -> wgpu::Instance {
+    let mut d = wgpu::InstanceDescriptor::new_without_display_handle().with_env();
+    // Some old OpenGL drivers never tell that they are done, and the game would wait for ever.
+    d.backend_options.gl.fence_behavior = wgpu::GlFenceBehavior::AutoFinish;
+    wgpu::Instance::new(d)
+}
+
+/// Waits until everything asked for is drawn. OpenGL gives up after two seconds and has to be asked again.
+pub fn settle(dev: &wgpu::Device) {
+    let start = std::time::Instant::now();
+    while start.elapsed().as_secs() < 120 {
+        if !matches!(dev.poll(wgpu::PollType::wait_indefinitely()), Err(wgpu::PollError::Timeout)) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| crate::journal::note("the graphics card does not answer"));
+}
+
 impl Gpu {
     pub fn new(inst: &wgpu::Instance, surface: Option<&wgpu::Surface<'static>>) -> Gpu {
         let adapter = pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions {
@@ -126,7 +154,10 @@ impl Gpu {
             ..Default::default()
         }))
         .expect("no graphics device");
-        Gpu { adapter, dev, q }
+        let i = adapter.get_info();
+        crate::journal::note(&format!("draws with {} through {:?}, {} {}", i.name, i.backend, i.driver, i.driver_info));
+        let plain = i.backend == wgpu::Backend::Gl;
+        Gpu { adapter, dev, q, plain }
     }
 }
 
@@ -232,6 +263,9 @@ pub struct Renderer {
     make_pipes: Box<dyn Fn(u32) -> Pipes>,
     /// The graphics card can take two samples of a pixel.
     two: bool,
+    /// See `Gpu`.
+    pub plain: bool,
+    near: wgpu::Sampler,
     pub cond: Condition,
     sky: [f32; 4],
     sh: [[f32; 4]; 9],
@@ -373,7 +407,17 @@ pub const FILM: f32 = 0.02025;
 /// Release builds leave out the checks that wgpu adds to shaders, for a little more speed.
 /// So an index must stay inside its list, a loop must end and nothing whole may be divided by zero
 /// by the shader's own doing. Development builds and tests keep the checks.
-fn shader(d: &wgpu::Device, m: wgpu::ShaderModuleDescriptor) -> wgpu::ShaderModule {
+fn shader(d: &wgpu::Device, mut m: wgpu::ShaderModuleDescriptor, plain: bool) -> wgpu::ShaderModule {
+    if let (true, wgpu::ShaderSource::Wgsl(text)) = (plain, &mut m.source) {
+        // Through a sampler: without one, OpenGL reads nothing but zeros from such a picture.
+        *text = text
+            .replace("tDepth: texture_multisampled_2d<f32>", "tDepth: texture_2d<f32>")
+            .replace(
+                "return textureLoad(tDepth, p, 0).r;",
+                "return textureSampleLevel(tDepth, sNear, (vec2f(p) + .5) / vec2f(textureDimensions(tDepth)), 0.).r;",
+            )
+            .into();
+    }
     if cfg!(debug_assertions) {
         return d.create_shader_module(m);
     }
@@ -412,11 +456,6 @@ const UNI: wgpu::BindingType = wgpu::BindingType::Buffer {
     has_dynamic_offset: false,
     min_binding_size: None,
 };
-const STORE: wgpu::BindingType = wgpu::BindingType::Buffer {
-    ty: wgpu::BufferBindingType::Storage { read_only: true },
-    has_dynamic_offset: false,
-    min_binding_size: None,
-};
 const SMP: wgpu::BindingType = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
 const fn image(dim: wgpu::TextureViewDimension, filterable: bool) -> wgpu::BindingType {
     wgpu::BindingType::Texture {
@@ -426,6 +465,8 @@ const fn image(dim: wgpu::TextureViewDimension, filterable: bool) -> wgpu::Bindi
     }
 }
 const D2: wgpu::BindingType = image(wgpu::TextureViewDimension::D2, true);
+const RAW: wgpu::BindingType = image(wgpu::TextureViewDimension::D2, false);
+const NEAR: wgpu::BindingType = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering);
 
 fn bind(d: &wgpu::Device, l: &wgpu::BindGroupLayout, e: Vec<(u32, wgpu::BindingResource)>) -> wgpu::BindGroup {
     let entries: Vec<_> =
@@ -547,7 +588,7 @@ impl Renderer {
         let lay = Layouts {
             mesh: layout(&d, &[(0, D2), (1, D2), (2, UNI), (3, D2)]),
             imp: layout(&d, &[(0, D2), (1, D2), (4, UNI)]),
-            car: layout(&d, &[(0, UNI), (1, STORE), (2, STORE), (3, D2)]),
+            car: layout(&d, &[(0, UNI), (1, RAW), (3, D2)]),
         };
         let dash = Dash::new(gpu, &paint.car);
         let world = World::new(&d, &q, &lay, s, paint, cond.night, dash.as_ref().map(|d| &d.view));
@@ -566,7 +607,7 @@ impl Renderer {
                 let j: Vec<_> = (0..look.len())
                     .map(|i| sc.spawn(move || tex::mips(tex::load(format!("assets/ground/{id}_{}_{k}.webp", from[i])), srgb)))
                     .collect();
-                j.into_iter().map(|j| j.join().unwrap()).collect()
+                j.into_iter().map(|j| tex::thrifty(&d, j.join().unwrap())).collect()
             });
             tex::upload(&d, &q, &layers, srgb, true)
         };
@@ -638,16 +679,15 @@ impl Renderer {
         let (hv, hi) = land::hills(s);
         let (wv, wi) = land::water(s);
         let depth_ms = wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Depth,
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
             view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: true,
+            multisampled: !gpu.plain,
         };
         let post_layout =
-            layout(&d, &[(0, D2), (1, SMP), (2, UNI), (3, D2), (4, image(wgpu::TextureViewDimension::D3, true)), (5, D2), (6, depth_ms)]);
-        let raw = image(wgpu::TextureViewDimension::D2, false);
-        let haze_layout = layout(&d, &[(0, depth_ms), (1, raw), (2, raw), (3, raw), (4, UNI)]);
-        let fx_layout = layout(&d, &[(0, D2), (1, D2), (2, depth_ms), (3, UNI)]);
-        let lens_layout = layout(&d, &[(0, D2), (1, SMP), (2, UNI), (3, D2), (4, depth_ms)]);
+            layout(&d, &[(0, D2), (1, SMP), (2, UNI), (3, D2), (4, image(wgpu::TextureViewDimension::D3, true)), (5, D2), (6, depth_ms), (9, NEAR)]);
+        let haze_layout = layout(&d, &[(0, depth_ms), (1, RAW), (2, RAW), (3, RAW), (4, UNI), (9, NEAR)]);
+        let fx_layout = layout(&d, &[(0, D2), (1, D2), (2, depth_ms), (3, UNI), (9, NEAR)]);
+        let lens_layout = layout(&d, &[(0, D2), (1, SMP), (2, UNI), (3, D2), (4, depth_ms), (9, NEAR)]);
         let fx_small = layout(&d, &[(3, UNI), (4, D2)]);
         let wear = tex::upload(&d, &q, &[body::noise()], false, false);
         let fx_u = d.create_buffer(&wgpu::BufferDescriptor {
@@ -684,9 +724,11 @@ impl Renderer {
             make_pipes: {
                 let (d, lay) = (d.clone(), lay.clone());
                 let (p, f) = ([&post_layout, &lens_layout, &haze_layout].map(Clone::clone), [&fx_layout, &fx_small].map(Clone::clone));
-                let (mixed, dry) = (!s.soil.map.is_empty(), s.dry());
-                Box::new(move |samples| pipelines(&d, out, &l0, &ls, &lay, &lg, p.each_ref(), f.each_ref(), samples, mixed, dry))
+                let (mixed, dry, plain) = (!s.soil.map.is_empty(), s.dry(), gpu.plain);
+                Box::new(move |samples| pipelines(&d, out, &l0, &ls, &lay, &lg, p.each_ref(), f.each_ref(), samples, plain, mixed, dry))
             },
+            plain: gpu.plain,
+            near: d.create_sampler(&Default::default()),
             two: [HDR, DEPTH].iter().all(|f| {
                 d.features().contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
                     && gpu.adapter.get_texture_format_features(*f).flags.sample_count_supported(2)
@@ -722,7 +764,7 @@ impl Renderer {
             }),
             haze_u: d.create_buffer(&wgpu::BufferDescriptor {
                 label: None,
-                size: 32,
+                size: 48,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -818,6 +860,7 @@ impl Renderer {
                     (4, Rt(&self.lut)),
                     (5, Rt(x)),
                     (6, Rt(&depth)),
+                    (9, Rs(&self.near)),
                 ],
             )
         };
@@ -835,6 +878,7 @@ impl Renderer {
                 (1, Rt(&self.fx_tex[1])),
                 (2, Rt(&depth)),
                 (3, self.fx_u.as_entire_binding()),
+                (9, Rs(&self.near)),
             ],
         );
         let (hw, hh) = (w.div_ceil(2), h.div_ceil(2));
@@ -850,7 +894,7 @@ impl Renderer {
             bind(
                 d,
                 &self.lens_layout,
-                vec![(0, Rt(a)), (1, Rs(&self.linear)), (2, self.lens_u.as_entire_binding()), (3, Rt(b)), (4, Rt(&depth))],
+                vec![(0, Rt(a)), (1, Rs(&self.linear)), (2, self.lens_u.as_entire_binding()), (3, Rt(b)), (4, Rt(&depth)), (9, Rs(&self.near))],
             )
         });
         let scene = blurred.create_view(&Default::default());
@@ -865,7 +909,7 @@ impl Renderer {
         ]
         .map(|[a, b, c]| {
             let u = self.haze_u.as_entire_binding();
-            bind(d, &self.haze_layout, vec![(0, Rt(&depth)), (1, Rt(a)), (2, Rt(b)), (3, Rt(c)), (4, u)])
+            bind(d, &self.haze_layout, vec![(0, Rt(&depth)), (1, Rt(a)), (2, Rt(b)), (3, Rt(c)), (4, u), (9, Rs(&self.near))])
         });
         self.targets = Some(Targets {
             scene,
@@ -882,7 +926,8 @@ impl Renderer {
             size: [w, h],
             samples,
             fx,
-            msaa: make(w, h, samples, HDR),
+            // Not needed without smoothing.
+            msaa: if self.plain { make(1, 1, 1, HDR) } else { make(w, h, samples, HDR) },
             depth,
             hdr,
             bloom,
@@ -1068,11 +1113,13 @@ impl Renderer {
         let spot = shot.part.map(|[x, y]| [x, y, w, h].map(|v| v as f32));
         let k = shot.scale.min(8192.0 / w.max(h) as f32);
         let [w, h] = [w, h].map(|v| ((v as f32 * k).round() as u32).max(16));
-        let samples = if self.two { SMOOTH[shot.detail.smooth as usize] } else { 4 };
+        let samples = if self.plain { 1 } else if self.two { SMOOTH[shot.detail.smooth as usize] } else { 4 };
         let pipes = match self.pipes.iter().find(|p| p.0 == samples) {
             Some(p) => p.1.clone(),
             None => {
+                crate::journal::note("prepares drawing");
                 self.pipes.push((samples, std::sync::Arc::new((self.make_pipes)(samples))));
+                crate::journal::note("ready to draw");
                 self.pipes.last().unwrap().1.clone()
             }
         };
@@ -1100,7 +1147,8 @@ impl Renderer {
         let sight = Sight {
             pos: v.pos,
             planes: [fw + rows[0], fw - rows[0], fw + rows[1], fw - rows[1], fw],
-            zoom: ty / 25f32.to_radians().tan() * shot.small,
+            zoom: ty / 25f32.to_radians().tan() * shot.small * if shot.detail.scenery { 1.0 } else { 2.5 },
+            low: if shot.detail.scenery { 68.0 } else { 34.0 },
         };
 
         // Shadow maps: a sharp one near the car, a wide one ahead. The wide one hardly changes and
@@ -1200,7 +1248,7 @@ impl Renderer {
             shift: [shift[0], shift[1], shot.detail.shadows as f32, 0.0],
             wind: [0.92, 0.0, 0.39, c.wind],
             lod: [lod[0], lod[1], lod[2], 55.0],
-            centre: v4(v.pos, 68.0),
+            centre: v4(v.pos, sight.low),
             centre2: v4(v.pos, 1.0),
             push: v4(car, !self.tread.is_empty() as u8 as f32),
             disc: a4(c.disc(), self.water_y),
@@ -1273,16 +1321,18 @@ impl Renderer {
             [sx, sy, facing as u8 as f32, aspect],
             a4(c.glow.map(|x| x * 0.55), 0.0),
         ];
-        let beams = c.beams > 0.0;
+        let beams = c.beams > 0.0 && shot.detail.beams;
         let high = v.pos.y - s.ground(v.pos.x as f64, v.pos.z as f64).h as f32;
         let thick = 0.0125 * (-(high - 6.0) * 0.07).exp().clamp(0.08, 1.0) * (1.0 + 1.5 * c.mist);
-        let haze = [[thick, 130.0, 3.2 * c.beams, c.exposure], [h as f32 * 0.25 / ty, v.near, beams as u8 as f32, 0.0]];
+        let haze = [[thick, 130.0, 3.2 * c.beams, c.exposure], [h as f32 * 0.25 / ty, v.near, beams as u8 as f32, 0.0], [w as f32, h as f32, 0.0, 0.0]];
         self.q.write_buffer(&self.haze_u, 0, bytemuck::cast_slice(&haze));
         self.q.write_buffer(&self.post_u, 0, bytemuck::cast_slice(&post));
 
         let mut e = self.dev.create_command_encoder(&Default::default());
         let (p, wd) = (&pipes, &self.world);
-        let body = |rp: &mut wgpu::RenderPass, pass: Pass, pipe: &wgpu::RenderPipeline| {
+        // With light scenery the car has fewer triangles too, but not around the driver's eyes.
+        let less = !shot.detail.scenery;
+        let body = |rp: &mut wgpu::RenderPass, pass: Pass, pipe: &wgpu::RenderPipeline, rough: Option<usize>| {
             if shot.car.is_none() {
                 return;
             }
@@ -1294,7 +1344,9 @@ impl Renderer {
             rp.set_index_buffer(c.ib.slice(..), wgpu::IndexFormat::Uint32);
             for g in c.geos.iter().filter(|g| wd.mats[g.mat].pass == pass && c.shown[g.spot]) {
                 rp.set_bind_group(1, &wd.mats[g.mat].bind, &[]);
-                rp.draw_indexed(g.first..g.first + g.count, 0, g.spot as u32..g.spot as u32 + 1);
+                for (ix, at) in c.draws(g, rough, false) {
+                    rp.draw_indexed(ix, 0, at..at + 1);
+                }
             }
         };
         for i in (0..2).filter(|i| cast[*i].is_some()) {
@@ -1316,7 +1368,7 @@ impl Renderer {
                 }
             }
             if i == 0 {
-                body(&mut rp, Pass::Solid, &p.sh_car);
+                body(&mut rp, Pass::Solid, &p.sh_car, less.then_some(1));
             }
             rp.set_pipeline(&p.sh_imp);
             rp.set_vertex_buffer(0, self.flat.slice(..));
@@ -1329,10 +1381,13 @@ impl Renderer {
             let mut rp = e.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &t.msaa,
+                    view: if self.plain { &t.scene } else { &t.msaa },
                     depth_slice: None,
-                    resolve_target: Some(&t.scene),
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Discard },
+                    resolve_target: (!self.plain).then_some(&t.scene),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: if self.plain { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
+                    },
                 })],
                 depth_stencil_attachment: Some(depth(&t.depth, 0.0, true)),
                 ..Default::default()
@@ -1349,7 +1404,7 @@ impl Renderer {
                 }
             };
             models(&mut rp, Pass::Solid, &p.solid);
-            body(&mut rp, Pass::Solid, &p.car);
+            body(&mut rp, Pass::Solid, &p.car, (less && !v.inside).then_some(0));
             rp.set_pipeline(&p.road);
             rp.set_bind_group(1, &self.land_mesh[0].1, &[]);
             for x in &self.roads {
@@ -1418,7 +1473,7 @@ impl Renderer {
                 rp.draw_indexed(0..m.n, 0, 0..1);
             }
             models(&mut rp, Pass::Glass, &p.glass);
-            body(&mut rp, Pass::Glass, &p.car_glass);
+            body(&mut rp, Pass::Glass, &p.car_glass, None);
             for i in 0..ghosts.len() {
                 let c = &wd.car;
                 rp.set_vertex_buffer(0, c.vb.slice(..));
@@ -1428,23 +1483,31 @@ impl Renderer {
                     rp.set_pipeline(pipe);
                     for g in c.geos.iter().filter(|g| wd.mats[g.mat].pass == Pass::Solid) {
                         rp.set_bind_group(1, &wd.mats[g.mat].bind, &[]);
-                        rp.draw_indexed(g.first..g.first + g.count, 0, g.spot as u32..g.spot as u32 + 1);
+                        for (ix, at) in c.draws(g, None, true) {
+                            rp.draw_indexed(ix, 0, at..at + 1);
+                        }
                     }
                 }
             }
         }
         for i in 0..6 {
-            if beams || !(3..5).contains(&i) {
+            // Without shade the picture of it is just white.
+            let shade = shot.detail.shade;
+            let bare = !shade && i == 2;
+            if [shade || beams, shade, true, beams, beams, true][i] {
                 let mut rp = e.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(HAZE[i].0),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &t.hz[i],
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(if bare { wgpu::Color::WHITE } else { wgpu::Color::BLACK }), store: wgpu::StoreOp::Store },
                     })],
                     ..Default::default()
                 });
+                if bare {
+                    continue;
+                }
                 rp.set_pipeline(&p.haze[i]);
                 rp.set_bind_group(0, &self.shade.bind[slant], &[]);
                 rp.set_bind_group(1, &t.haze[i], &[]);
@@ -1604,28 +1667,29 @@ fn pipelines(
     lp: [&wgpu::BindGroupLayout; 3],
     lf: [&wgpu::BindGroupLayout; 2],
     samples: u32,
+    plain: bool,
     mixed: bool,
     dry: bool,
 ) -> Pipes {
     // Stages without mixed ground do not pay for it.
     let own = include_str!("scene.wgsl").replace("const MIXED = false;", if mixed { "const MIXED = true;" } else { "const MIXED = false;" });
     let own = if dry { own.replace("const DRY = false;", "const DRY = true;") } else { own };
-    let scene = shader(d, wgpu::ShaderModuleDescriptor { label: Some("scene.wgsl"), source: wgpu::ShaderSource::Wgsl(own.into()) });
-    let post = shader(d, wgpu::include_wgsl!("post.wgsl"));
+    let scene = shader(d, wgpu::ShaderModuleDescriptor { label: Some("scene.wgsl"), source: wgpu::ShaderSource::Wgsl(own.into()) }, plain);
+    let post = shader(d, wgpu::include_wgsl!("post.wgsl"), plain);
     let shared = include_str!("scene.wgsl").split("// ==== end").next().unwrap();
     let fx = shader(d, wgpu::ShaderModuleDescriptor {
         label: Some("fx.wgsl"),
         source: wgpu::ShaderSource::Wgsl(format!("{shared}{}", include_str!("fx.wgsl")).into()),
-    });
-    let dof = shader(d, wgpu::include_wgsl!("dof.wgsl"));
+    }, plain);
+    let dof = shader(d, wgpu::include_wgsl!("dof.wgsl"), plain);
     let haze = shader(d, wgpu::ShaderModuleDescriptor {
         label: Some("air.wgsl"),
         source: wgpu::ShaderSource::Wgsl(format!("{shared}{}", include_str!("air.wgsl")).into()),
-    });
+    }, plain);
     let car = shader(d, wgpu::ShaderModuleDescriptor {
         label: Some("car.wgsl"),
         source: wgpu::ShaderSource::Wgsl(format!("{shared}{}", include_str!("car.wgsl")).into()),
-    });
+    }, plain);
     let four = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
     let bit_v = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
     let bit_i = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4];
@@ -1648,7 +1712,7 @@ fn pipelines(
         })
     }
     let mesh = [vb(36, &mesh_v, false), vb(std::mem::size_of::<Inst>(), &mesh_i, true)];
-    let body = [vb(std::mem::size_of::<body::Vertex>(), &body::ATTRS, false), vb(std::mem::size_of::<Inst>(), &mesh_i, true)];
+    let body = [vb(std::mem::size_of::<body::Vertex>(), &body::ATTRS, false), vb(std::mem::size_of::<body::Placed>(), &body::PLACE, true)];
     let imp = [vb(32, &imp_i, true)];
     let land = [vb(12, &land_v, false), vb(8, &land_i, true)];
     let road = [vb(std::mem::size_of::<land::RoadVertex>(), &road_v, false)];
@@ -1671,6 +1735,10 @@ fn pipelines(
     // Writes depth only.
     const DARK: wgpu::BlendState = wgpu::BlendState { color: NONE, alpha: NONE };
     let make = |p: P| {
+        if plain {
+            // An old driver may crash here and take the game with it. Then the last line tells where.
+            crate::journal::note(&format!("  makes {} {}", p.vs, p.fs.unwrap_or("")));
+        }
         let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: p.groups,
@@ -1704,7 +1772,7 @@ fn pipelines(
             multisample: wgpu::MultisampleState {
                 count: p.samples,
                 mask: !0,
-                alpha_to_coverage_enabled: p.coverage,
+                alpha_to_coverage_enabled: p.coverage && p.samples > 1,
             },
             fragment: p.fs.map(|f| wgpu::FragmentState {
                 module: p.module,

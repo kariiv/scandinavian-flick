@@ -4,10 +4,12 @@ struct Weather { size: vec4f, off: vec4f, fall: vec4f } // size of the box and p
 struct Fx { camv: vec4f, res: vec4f, gnd: vec4f, heads: vec4f, flash: vec4f, flashc: vec4f, wx: array<Weather, 2> } // camv.w: near plane, res: size, lens, beam, gnd.w: flame
 @group(1) @binding(0) var tA: texture_2d<f32>;
 @group(1) @binding(1) var tB: texture_2d<f32>;
-@group(1) @binding(2) var tDepth: texture_depth_multisampled_2d;
+@group(1) @binding(2) var tDepth: texture_multisampled_2d<f32>;
+@group(1) @binding(9) var sNear: sampler;
+fn deep(p: vec2i) -> f32 { return textureLoad(tDepth, p, 0).r; }
 @group(1) @binding(3) var<uniform> X: Fx;
 
-fn sceneZ(px: vec2f) -> f32 { return X.camv.w / max(textureLoad(tDepth, vec2i(px), 0), 1e-6); }
+fn sceneZ(px: vec2f) -> f32 { return X.camv.w / max(deep(vec2i(px)), 1e-6); }
 fn soft(px: vec2f, z: f32, range: f32) -> f32 { return sat((sceneZ(px) - z) / range); }
 fn airShadow(p: vec3f) -> f32 {
   let c = canopyAt(p); let far = mix(c.g, c.b, smoothstep(3., 15., p.y - c.a));

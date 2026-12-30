@@ -175,7 +175,7 @@ impl Ui {
         let sm = super::shader(&dev, ShaderModuleDescriptor {
             label: Some("ui"),
             source: ShaderSource::Wgsl(include_str!("ui.wgsl").into()),
-        });
+        }, false);
         let pipe = dev.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("ui"),
             layout: None,

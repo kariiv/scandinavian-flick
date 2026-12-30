@@ -6,7 +6,7 @@ It draws with [wgpu](https://wgpu.rs) and is a native program; no browser is inv
 | System | State |
 | --- | --- |
 | macOS, Apple silicon | Built, tested and played |
-| Windows 10/11, 64-bit | Compiles; **not yet run on a real Windows PC** |
+| Windows 10/11, 64-bit | Built on a Mac and played on one Windows PC; also runs on a 2012 laptop whose graphics only offer OpenGL 4.0, at about 3 pictures a second |
 
 ## Quick start
 
@@ -87,6 +87,8 @@ When copying the project from another computer, leave out `target`. It is severa
   ```
 
 - **"The assets folder is missing"**: `assets` must lie beside the `.exe`.
+- **It stops or closes by itself**: the game writes `game-log.txt` beside the `.exe`. It names the graphics card, the free memory at each step, how fast it draws, and the last thing that worked.
+- On old graphics cards that only offer OpenGL the game draws without edge smoothing and at first at half the resolution. The first time, it also turns off **Shade in corners** and **Sunbeams** and sets **Scenery** to Light in Settings → Graphics; you can turn them on again.
 - To see the full error, start the game from PowerShell and set `$env:RUST_BACKTRACE = "1"` first.
 
 ## Build for Windows on a Mac
@@ -308,7 +310,7 @@ cargo run --release -- --stage snow --car vesper --camera cockpit
 | `--mute` | No sound |
 | `--bench 10` | Drive by itself for 10 seconds and print the frame rate |
 | `--scale 70` | With `--bench`: the render scale, 50 to 200 |
-| `--detail 1,0,1` | With `--bench`: shadow edges 0 to 1, edge smoothing 0 to 1, textures at a slant 0 to 3 |
+| `--detail 1,0,1` | With `--bench`: shadow edges 0 to 1, edge smoothing 0 to 1, textures at a slant 0 to 3; may go on with shade in corners, sunbeams and scenery, each 0 or 1 |
 | `--auto` | With `--bench`: use automatic resolution and print what it does |
 
 `--help` lists the rest, such as saving pictures and sound without opening a window.
@@ -317,7 +319,7 @@ cargo run --release -- --stage snow --car vesper --camera cockpit
 
 Lower **Settings → Graphics → Render scale**. Below 100 % the scene is drawn smaller and enlarged, which is faster and softer; above 100 % it is sharper and slower. **Automatic resolution** goes below that for a while by itself when the game runs under 60 pictures a second. Text and menus stay sharp. Pictures saved in photo mode are always drawn in full.
 
-Three more settings on the same page trade looks for speed. Frames a second on an M2 Pro at 2560 x 1440, Ouninpohja:
+More settings on the same page trade looks for speed. Frames a second on an M2 Pro at 2560 x 1440, Ouninpohja:
 
 | Setting | Changed from | To | Before | After |
 | --- | --- | --- | --- | --- |
@@ -325,6 +327,15 @@ Three more settings on the same page trade looks for speed. Frames a second on a
 | Edge smoothing | 4× | 2× | 61 | 65 |
 | Textures at a slant | 8× | Off | 61 | 65 |
 | The last two | 4×; 8× | 2×; 4× | 61 | 68 |
+
+Time for one picture on the same computer at 2560 x 1440, Kaarnajoki, 17.4 ms with everything on:
+
+| Setting | Changed to | Milliseconds |
+| --- | --- | --- |
+| Shade in corners | Off | 16.6 |
+| Sunbeams | Off | 16.4 |
+| Scenery | Light | 14.6 |
+| All three | | 12.4 |
 
 On a Mac the game draws through Metal, on Windows through DirectX 12 or Vulkan.
 

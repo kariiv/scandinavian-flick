@@ -9,7 +9,8 @@ use crate::vehicle::skin::SkinData;
 use crate::vehicle::Vehicle;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec2, Vec3};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
 use wgpu::util::DeviceExt;
 
 #[repr(C)]
@@ -22,11 +23,28 @@ pub struct Vertex {
     node: [u16; 4],
     weight: [u8; 4],
     /// Part and one, 127 for trim that only follows a panel, 128 more for parts that move with
-    /// the wheels; what it is (`what`); outside; what it turns with (`JOINTS`).
+    /// the wheels; what it is (`what`); outside, 2 more for plastic; what it turns with (`JOINTS`).
     kind: [u8; 4],
 }
 pub const ATTRS: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
     0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Unorm8x4, 8 => Uint16x4, 9 => Unorm8x4, 10 => Uint8x4];
+
+/// Where to draw something, and how far a part is from its usual place there: shift, then whether it is
+/// whole or over 1 crazed; rotation.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub struct Placed {
+    at: Inst,
+    off: [f32; 4],
+    turn: [f32; 4],
+}
+impl Placed {
+    fn usual(at: &Inst) -> Placed {
+        Placed { at: *at, off: [0.0, 0.0, 0.0, 1.0], turn: [0.0, 0.0, 0.0, 1.0] }
+    }
+}
+pub const PLACE: [wgpu::VertexAttribute; 6] =
+    wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 11 => Float32x4, 12 => Float32x4];
 
 /// Numbers known to car.wgsl.
 mod what {
@@ -222,12 +240,38 @@ struct Uniform {
     glass: [f32; 4],
 }
 
-#[derive(Clone, Copy)]
+/// The triangles of one part; 0 for what belongs to none, else the part and one. All of them, and
+/// with fewer for the picture and for the shadow.
+struct Piece {
+    part: u8,
+    range: [Range<u32>; 3],
+}
 pub struct Geo {
-    pub first: u32,
-    pub count: u32,
+    pieces: Vec<Piece>,
     pub mat: usize,
     pub spot: usize,
+}
+
+/// The triangles that are left when points closer than so many metres become one. Points of different
+/// parts stay apart, and if it is to be looked at, also those that face or are painted differently.
+fn rough(v: &[Vertex], ix: &[u32], size: f32, looks: bool) -> Vec<u32> {
+    let mut held = HashMap::new();
+    let to: Vec<u32> = (0..)
+        .zip(v)
+        .map(|(i, v)| {
+            let look = if looks { [v.nrm[0] * 1.5, v.nrm[1] * 1.5, v.nrm[2] * 1.5, v.uv[0] * 24.0, v.uv[1] * 24.0] } else { [0.0; 5] };
+            *held.entry((v.pos.map(|p| (p / size).round() as i32), look.map(|l| l.round() as i32), v.kind)).or_insert(i)
+        })
+        .collect();
+    let mut had = HashSet::new();
+    let all = ix.chunks_exact(3).map(|t| [0, 1, 2].map(|k| to[t[k] as usize]));
+    all.filter(|t| {
+        let mut same = *t;
+        same.sort();
+        same[0] != same[1] && same[1] != same[2] && had.insert(same)
+    })
+    .flatten()
+    .collect()
 }
 
 pub struct Body {
@@ -235,10 +279,11 @@ pub struct Body {
     pub vb: wgpu::Buffer,
     pub ib: wgpu::Buffer,
     pub geos: Vec<Geo>,
+    /// Which place each part is drawn with, if it is still there.
+    places: Vec<Option<u32>>,
     pub inst: wgpu::Buffer,
     pub bind: wgpu::BindGroup,
-    nodes: wgpu::Buffer,
-    parts: wgpu::Buffer,
+    nodes: wgpu::Texture,
     uni: wgpu::Buffer,
     /// Rest places of the hubs and brakes.
     at: [Vec3; 9],
@@ -248,7 +293,7 @@ pub struct Body {
     names: BTreeMap<&'static str, usize>,
     joints: [Joint; 11],
     seat: Option<Seat>,
-    node_data: Vec<[[f32; 4]; 3]>,
+    node_data: Vec<Three>,
     seen: Vec<u32>,
     moves: bool,
     bent: bool,
@@ -293,7 +338,40 @@ pub const GHOSTS: usize = 8;
 /// Your best drive.
 pub const PALE: [f32; 3] = [0.45, 0.8, 1.0];
 
-pub const NODE_SIZE: usize = 48;
+/// Nodes in one row of their picture, as car.wgsl reads them.
+const ROW: usize = 256;
+type Three = [[f32; 4]; 3];
+fn grid(d: &wgpu::Device, label: &str, n: usize) -> wgpu::Texture {
+    d.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: 3 * ROW as u32, height: n.div_ceil(ROW).max(1) as u32, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+/// Whole rows at once, then what is left.
+fn fill(q: &wgpu::Queue, to: &wgpu::Texture, data: &[Three]) {
+    let whole = data.len() / ROW * ROW;
+    for (y, part, wide) in [(0, &data[..whole], ROW), (whole / ROW, &data[whole..], data.len() - whole)] {
+        if !part.is_empty() {
+            q.write_texture(
+                wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: 0, y: y as u32, z: 0 }, ..to.as_image_copy() },
+                bytemuck::cast_slice(part),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some((wide * std::mem::size_of::<Three>()) as u32),
+                    rows_per_image: None,
+                },
+                wgpu::Extent3d { width: 3 * wide as u32, height: part.len().div_ceil(ROW) as u32, depth_or_array_layers: 1 },
+            );
+        }
+    }
+}
 
 /// Whether the car carries its extra lamps.
 pub fn pod(car: &str, night: bool) -> bool {
@@ -312,6 +390,7 @@ impl Body {
     ) -> Body {
         let data = SkinData::get(id);
         let mut binder = Binder::new(data);
+        let sheets = structure(id);
         let names: BTreeMap<&'static str, usize> = data.parts.iter().enumerate().map(|(i, p)| (p.0, i)).collect();
         let prims: BTreeMap<(usize, usize), (usize, usize)> =
             data.prims.iter().map(|p| ((p[0], p[1]), (p[2], p[3]))).collect();
@@ -381,6 +460,7 @@ impl Body {
                 );
                 let outside = mat != "primer" && shell || !(hidden || inner);
                 let joint = free.and_then(|f| JOINTS.iter().position(|j| *j == f)).map_or(0, |j| j as u8 + 1);
+                let soft = sheets.parts.get(own).is_some_and(|p| p.sheet.contains("plastic") || p.sheet.contains("carbon"));
                 let e = merged.entry((spot, p.mat)).or_default();
                 let base = e.0.len() as u32;
                 let mut wipes = vec![0u8; if marks.contains_key(&(i, k)) { p.verts.len() } else { 0 }];
@@ -401,7 +481,7 @@ impl Body {
                         col: v.col,
                         node,
                         weight,
-                        kind: [part, kind, outside as u8, joint],
+                        kind: [part, kind, outside as u8 | (soft as u8) << 1, joint],
                     });
                 }
                 e.1.extend(p.idx.iter().map(|i| i + base));
@@ -429,9 +509,26 @@ impl Body {
         let (mut v, mut ix, mut geos) = (vec![], vec![], vec![]);
         for ((spot, mat), (a, b)) in merged {
             let base = v.len() as u32;
-            geos.push(Geo { first: ix.len() as u32, count: b.len() as u32, mat: mats + mat, spot });
+            // The part of a triangle. Trim belongs to none.
+            let part = |t: &[u32]| t.iter().map(|i| a[*i as usize].kind[0] & 127).find(|k| *k != 0 && *k != TRIM).unwrap_or(0);
+            let mut by: BTreeMap<u8, Vec<u32>> = BTreeMap::new();
+            for t in b.chunks_exact(3) {
+                by.entry(part(t)).or_default().extend(t);
+            }
+            let mut pieces: Vec<_> = by.keys().map(|k| Piece { part: *k, range: [0..0, 0..0, 0..0] }).collect();
+            for level in 0..3 {
+                for (p, all) in pieces.iter_mut().zip(by.values()) {
+                    let first = ix.len() as u32;
+                    match level {
+                        0 => ix.extend(all.iter().map(|i| i + base)),
+                        1 => ix.extend(rough(&a, all, 0.012, true).iter().map(|i| i + base)),
+                        _ => ix.extend(rough(&a, all, 0.035, false).iter().map(|i| i + base)),
+                    }
+                    p.range[level] = first..ix.len() as u32;
+                }
+            }
+            geos.push(Geo { pieces, mat: mats + mat, spot });
             v.extend(a);
-            ix.extend(b.iter().map(|i| i + base));
         }
         let made = |label, c: &[u8], usage| {
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: c, usage })
@@ -445,8 +542,10 @@ impl Body {
                 mapped_at_creation: false,
             })
         };
-        let nodes = hold("car nodes", data.nodes * NODE_SIZE, U::STORAGE);
-        let parts = hold("car parts", data.parts.len() * NODE_SIZE, U::STORAGE);
+        let nodes = grid(d, "car nodes", data.nodes);
+        assert!(data.parts.len() < TRIM as usize);
+        let see = |t: &wgpu::Texture| t.create_view(&Default::default());
+        let see_nodes = see(&nodes);
         let uni = hold("car", std::mem::size_of::<Uniform>(), U::UNIFORM);
         let noise = tex::upload(d, q, &[noise()], false, false);
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -454,31 +553,20 @@ impl Body {
             layout: lay,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: uni.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: nodes.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: parts.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&see_nodes) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&noise) },
             ],
         });
         let ghosts = {
-            let still: Vec<[[f32; 4]; 3]> = data
-                .parts
-                .iter()
-                .map(|p| {
-                    let on = (p.0 != "lamp_pod" || pod(id, night)) as u8 as f32;
-                    [[0.0, 0.0, 0.0, on], [0.0, 0.0, 0.0, 1.0], [0.0; 4]]
-                })
-                .collect();
-            let still = made("ghost", bytemuck::cast_slice(&still), U::STORAGE);
             let one = || {
-                let inst = hold("ghost", 9 * std::mem::size_of::<Inst>(), U::VERTEX);
+                let inst = hold("ghost", 9 * std::mem::size_of::<Placed>(), U::VERTEX);
                 let uni = hold("ghost", std::mem::size_of::<Uniform>(), U::UNIFORM);
                 let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("ghost"),
                     layout: lay,
                     entries: &[
                         wgpu::BindGroupEntry { binding: 0, resource: uni.as_entire_binding() },
-                        wgpu::BindGroupEntry { binding: 1, resource: nodes.as_entire_binding() },
-                        wgpu::BindGroupEntry { binding: 2, resource: still.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&see_nodes) },
                         wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&noise) },
                     ],
                 });
@@ -500,11 +588,11 @@ impl Body {
             vb: made("car", bytemuck::cast_slice(&v), U::VERTEX),
             ib: made("car", bytemuck::cast_slice(&ix), U::INDEX),
             geos,
-            inst: hold("car", 9 * std::mem::size_of::<Inst>(), U::VERTEX),
+            inst: hold("car", (9 + data.parts.len()) * std::mem::size_of::<Placed>(), U::VERTEX),
             bind,
             nodes,
-            parts,
             uni,
+            places: vec![Some(0); data.parts.len()],
             at: std::array::from_fn(|i| if i == 0 { Vec3::ZERO } else { at(SPOTS[i]) }),
             links: links(id, &names),
             lamps: [at("head_L"), at("head_R")],
@@ -586,18 +674,19 @@ impl Body {
         if let (false, Some(i)) = (self.pod, self.names.get("lamp_pod")) {
             t[*i][3] = 0.0;
         }
+        // Parts in their usual place are drawn together, the others each with a place of its own.
+        let mut inst: Vec<_> = inst.iter().map(Placed::usual).collect();
+        for (to, t) in self.places.iter_mut().zip(&t) {
+            *to = if t[3] < 0.5 {
+                None
+            } else if *t == still {
+                Some(0)
+            } else {
+                inst.push(Placed { off: [t[0], t[1], t[2], t[3]], turn: [t[4], t[5], t[6], t[7]], ..inst[0] });
+                Some(inst.len() as u32 - 1)
+            };
+        }
         q.write_buffer(&self.inst, 0, bytemuck::cast_slice(&inst));
-        let sheets = structure(&self.id);
-        let parts: Vec<[[f32; 4]; 3]> = SkinData::get(&self.id)
-            .parts
-            .iter()
-            .zip(&t)
-            .map(|(p, t)| {
-                let soft = sheets.parts.get(p.0).is_some_and(|p| p.sheet.contains("plastic") || p.sheet.contains("carbon"));
-                [[t[0], t[1], t[2], t[3]], [t[4], t[5], t[6], t[7]], [soft as u8 as f32, 0.0, 0.0, 0.0]]
-            })
-            .collect();
-        q.write_buffer(&self.parts, 0, bytemuck::cast_slice(&parts));
         let bent = dmg.skin.as_deref().filter(|s| s.damaged);
         if let Some(s) = bent {
             let mut changed = false;
@@ -617,7 +706,7 @@ impl Body {
                 }
             }
             if changed {
-                q.write_buffer(&self.nodes, 0, bytemuck::cast_slice(&self.node_data));
+                fill(q, &self.nodes, &self.node_data);
             }
         }
         if bent.is_none() {
@@ -792,17 +881,38 @@ impl Body {
             Quat::from_array(g.quat.map(|x| x as f32)),
             Vec3::from(g.pos.map(|x| x as f32)),
         );
-        let inst: [Inst; 9] = std::array::from_fn(|i| {
+        let inst: [Placed; 9] = std::array::from_fn(|i| {
             let turn = if i == 0 || (i - 1) % 4 > 1 { Quat::IDENTITY } else { Quat::from_rotation_y(g.steer as f32) };
             let hub = if i > 4 { self.at[i - 4] } else { self.at[i] };
             let spin = if (1..5).contains(&i) { Quat::from_rotation_x(g.spin as f32) } else { Quat::IDENTITY };
             let at = hub + turn * (self.at[i] - hub);
-            Inst { m: super::plants::rows(&(body * Mat4::from_rotation_translation(turn * spin, at))), ex: [0.0; 4] }
+            Placed::usual(&Inst { m: super::plants::rows(&(body * Mat4::from_rotation_translation(turn * spin, at))), ex: [0.0; 4] })
         });
         q.write_buffer(&to.inst, 0, bytemuck::cast_slice(&inst));
         let [r, gr, b] = g.tint;
         let u = Uniform { head: [1.0 / exposure, 0.0, 0.0, g.strength], shell: [r, gr, b, 1.0], ..Uniform::zeroed() };
         q.write_buffer(&to.uni, 0, bytemuck::bytes_of(&u));
+    }
+    /// What to draw of `g`, and with which place: all of it, or with fewer triangles for the picture or the shadow.
+    pub fn draws<'a>(&'a self, g: &'a Geo, rough: Option<usize>, ghost: bool) -> impl Iterator<Item = (Range<u32>, u32)> + 'a {
+        let level = rough.map_or(0, |i| i + 1);
+        let mut left = g.pieces.iter().peekable();
+        std::iter::from_fn(move || loop {
+            let place = |p: &Piece| match p.part {
+                0 => Some(g.spot as u32),
+                k if ghost => (self.pod || self.names.get("lamp_pod") != Some(&(k as usize - 1))).then_some(0),
+                k => self.places[k as usize - 1],
+            };
+            let p = left.next()?;
+            let Some(at) = place(p) else { continue };
+            let mut to = p.range[level].clone();
+            while let Some(n) = left.next_if(|n| place(n) == Some(at)) {
+                to.end = n.range[level].end;
+            }
+            if !to.is_empty() {
+                return Some((to, at));
+            }
+        })
     }
     pub fn haunting(&self, rp: &mut wgpu::RenderPass, i: usize) {
         rp.set_bind_group(2, &self.ghosts[i].bind, &[]);

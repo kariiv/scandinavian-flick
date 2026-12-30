@@ -13,7 +13,7 @@ fn main() {
     let stage = Stage::build(course, false, true);
     let i0: usize = a[2].parse().unwrap();
     let plan = flick::store::Plan { stage: a[1].clone(), light: a[3].clone(), ..Default::default() };
-    let gpu = Gpu::new(&wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env()), None);
+    let gpu = Gpu::new(&flick::render::instance(), None);
     let look = Look { car: "halden".into(), livery: Default::default(), number: 7 };
     let f = wgpu::TextureFormat::Rgba8Unorm;
     let mut r = Renderer::new(&gpu, f, &stage, &look, &plan.daylight());

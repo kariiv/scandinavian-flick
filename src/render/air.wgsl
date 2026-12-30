@@ -1,7 +1,9 @@
 // Light between the car and the camera: shade in corners and under things, and sunbeams in the
 // air. Worked out at half size, then put over the picture. Follows the shared part of scene.wgsl.
-struct Air { a: vec4f, b: vec4f } // haze per metre, reach, strength, exposure; pixels per metre at 1 m, near plane, beams
-@group(1) @binding(0) var tDepth: texture_depth_multisampled_2d;
+struct Air { a: vec4f, b: vec4f, c: vec4f } // haze per metre, reach, strength, exposure; pixels per metre at 1 m, near plane, beams; size of the picture (some systems do not tell the size of tDepth where it is not read)
+@group(1) @binding(0) var tDepth: texture_multisampled_2d<f32>;
+@group(1) @binding(9) var sNear: sampler;
+fn deep(p: vec2i) -> f32 { return textureLoad(tDepth, p, 0).r; }
 @group(1) @binding(1) var tA: texture_2d<f32>;
 @group(1) @binding(2) var tB: texture_2d<f32>;
 @group(1) @binding(3) var tC: texture_2d<f32>;
@@ -9,9 +11,9 @@ struct Air { a: vec4f, b: vec4f } // haze per metre, reach, strength, exposure; 
 
 const SLICES = 2; const STEPS = 4; const BEAM = 24;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2. - 1., 0., 1.); }
-fn far(p: vec2i) -> f32 { return min(A.b.y / max(textureLoad(tDepth, p, 0), 1e-9), 60000.); }
+fn far(p: vec2i) -> f32 { return min(A.b.y / max(deep(p), 1e-9), 60000.); }
 fn bayer4(p: vec2i) -> f32 { let x = p.x & 3; let y = p.y & 3; let v = x ^ y; return f32(((v & 1) << 3u) | ((y & 1) << 2u) | (v & 2) | ((y & 2) >> 1u)) * .0625; }
-fn ray(p: vec2i) -> vec2f { let uv = (vec2f(p) * 2. + .5) / vec2f(textureDimensions(tDepth)); return (uv * 2. - 1.) * vec2f(F.right.w, -F.up.w); }
+fn ray(p: vec2i) -> vec2f { let uv = (vec2f(p) * 2. + .5) / A.c.xy; return (uv * 2. - 1.) * vec2f(F.right.w, -F.up.w); }
 
 @fragment fn halfz(@builtin(position) at: vec4f) -> @location(0) vec4f { return vec4f(far(min(vec2i(at.xy) * 2, vec2i(textureDimensions(tDepth)) - 1)), 0., 0., 1.); }
 
