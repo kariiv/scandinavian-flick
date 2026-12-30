@@ -4,7 +4,8 @@ use crate::hud::{clock, gap};
 use crate::race::Fault;
 use crate::render::ui::{style, Align::*, Color, Ui, GREEN, INK, PAPER, RED, WHITE, YELLOW};
 use crate::map::Atlas;
-use crate::store::{Saved, Settings, CARS};
+use crate::data::CARS;
+use crate::store::{Saved, Settings};
 use std::borrow::Cow;
 
 pub mod front;
@@ -444,8 +445,8 @@ impl Menu {
                 }
                 if k != Key::Ok {
                     // The cars in the garage lie side by side.
-                    if r.id.starts_with("car") {
-                        self.at = (self.at as i32 + by).clamp(2, 4) as usize;
+                    if r.id == "pick" {
+                        self.at = (self.at as i32 + by).clamp(2, n as i32 - 1) as usize;
                     }
                     return None;
                 }
@@ -460,8 +461,8 @@ impl Menu {
                     }
                     id if KEPT.contains(&id) => return Some(Act::Open(self.at)),
                     "online" => self.open(Page::Online),
-                    "car0" | "car1" | "car2" => {
-                        d.plan.car = CARS[self.at - 2].into();
+                    "pick" => {
+                        d.plan.car = CARS[self.at - 2].id.clone();
                         return Some(Act::Changed);
                     }
                     "drive" => return Some(Act::Drive),
@@ -487,9 +488,12 @@ impl Menu {
                     _ => {}
                 }
             }
+            // Not back to the welcome.
+            Key::Back if self.page == Page::Main => {
+                self.ask("Quit the game?", "Your records and settings are saved.", "Quit", "Stay", Act::Quit);
+            }
             Key::Back if !self.trail.is_empty() => self.back(),
             Key::Back if self.page == Page::Pause => return Some(Act::Resume),
-            Key::Back if self.page == Page::Main => (self.page, self.at) = (Page::Title, 0),
             Key::Prev | Key::Next if self.page == Page::Garage => {
                 d.plan.next_car(if k == Key::Next { 1 } else { -1 });
                 return Some(Act::Changed);
@@ -536,6 +540,10 @@ impl Menu {
         None
     }
 
+    /// A question is open.
+    pub fn asks(&self) -> bool {
+        self.asked.is_some()
+    }
     /// Whether there is something to press here.
     pub fn over(&self, x: f32, y: f32) -> bool {
         self.spots.iter().any(|r| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3])
@@ -572,7 +580,8 @@ impl Menu {
 
     pub fn draw(&mut self, ui: &mut Ui, page: [f32; 2], d: &Saved, atlas: &Atlas) {
         if matches!(self.page, Page::Title | Page::Main | Page::Garage | Page::Select) {
-            return self.draw_front(ui, page, d, atlas);
+            self.draw_front(ui, page, d, atlas);
+            return self.draw_question(ui, page);
         }
         if matches!(self.page, Page::Lobby | Page::Times | Page::Split) {
             match self.page {
@@ -782,7 +791,7 @@ fn key_in(ui: &mut Ui, k: &str, x: f32, y: f32, ink: Color, paper: Color) -> f32
 }
 
 fn controls(ui: &mut Ui, w: f32, mut y: f32) -> f32 {
-    const LIST: [(&str, &[&str], &[&str]); 16] = [
+    const LIST: [(&str, &[&str], &[&str]); 17] = [
         ("Accelerate", &["W", "↑"], &["RT"]),
         ("Brake, reverse", &["S", "↓"], &["LT"]),
         ("Steer", &["A", "D", "←", "→"], &["Left stick"]),
@@ -792,9 +801,10 @@ fn controls(ui: &mut Ui, w: f32, mut y: f32) -> f32 {
         ("Back to the road (hold), +10 s", &["R"], &["View"]),
         ("Lamps", &["L"], &["↑"]),
         ("Camera", &["C"], &["Y"]),
-        ("Look back, look around", &["B"], &["Right stick"]),
-        ("Photo", &["F"], &["←"]),
-        ("Hide interface", &["H"], &["↓"]),
+        ("Look left, back, right", &["V", "B", "N"], &["←", "↓", "→"]),
+        ("Look around", &[], &["Right stick"]),
+        ("Photo", &["F"], &[]),
+        ("Hide interface", &["H"], &["X"]),
         ("Pause", &["P", "Esc"], &["Menu"]),
         ("Sound off, on", &["M"], &[]),
         ("Computer driver", &["Tab"], &[]),
@@ -881,9 +891,13 @@ mod tests {
         m.key(Key::Left, &mut d);
         assert_eq!(d.look().number, 26);
         m.key(Key::Down, &mut d);
-        assert_eq!((m.key(Key::Right, &mut d), m.key(Key::Right, &mut d), m.at), (None, None, 4));
+        for _ in 1..CARS.len() {
+            assert_eq!(m.key(Key::Right, &mut d), None);
+        }
+        assert_eq!(m.at, CARS.len() + 1);
         m.key(Key::Ok, &mut d);
-        assert_eq!(d.plan.car, "tarn");
+        assert_eq!(d.plan.car, crate::data::CARS.last().unwrap().id);
+        m.key(Key::Left, &mut d);
         m.key(Key::Left, &mut d);
         m.key(Key::Left, &mut d);
         m.key(Key::Ok, &mut d);
@@ -914,7 +928,14 @@ mod tests {
         }
         m.key(Key::Back, &mut d);
         assert_eq!((m.page, m.at), (Page::Main, 5));
-        assert_eq!((m.key(Key::Back, &mut d), m.page), (None, Page::Title));
+        // Back in the main menu asks before the game ends; another Back, or No, stays.
+        for no in [Key::Back, Key::Ok] {
+            assert_eq!((m.key(Key::Back, &mut d), m.asked.is_some()), (None, true));
+            assert_eq!((m.key(no, &mut d), m.asked.is_some(), m.page, m.at), (None, false, Page::Main, 5));
+        }
+        m.key(Key::Back, &mut d);
+        m.key(Key::Right, &mut d);
+        assert_eq!(m.key(Key::Ok, &mut d), Some(Act::Quit));
         assert_eq!(Menu::new(Page::Pause).key(Key::Back, &mut d), Some(Act::Resume));
         for replay in [false, true] {
             let mut m = Menu { replay, ..Menu::new(Page::Pause) };

@@ -70,7 +70,7 @@ fn all<T: Send + Sync, R: Send>(jobs: Vec<T>, f: impl Fn(&T) -> R + Sync) -> Vec
 /// Every side road can be driven on, meets the stage without a step and is closed across its whole width.
 #[test]
 fn crossings() {
-    let jobs: Vec<_> = ROADS.iter().flat_map(|r| [(r, false), (r, true)]).collect();
+    let jobs: Vec<_> = ROADS.iter().copied().flat_map(|r| [(r, false), (r, true)]).collect();
     let bad: Vec<String> = all(jobs, |(r, reverse)| {
         let st = Stage::build(Course::Real(r), *reverse, true);
         let mut bad = vec![];
@@ -114,7 +114,7 @@ fn crossings() {
 
 #[test]
 fn stages() {
-    let jobs: Vec<_> = ROADS.iter().flat_map(|r| [(r, false), (r, true)]).collect();
+    let jobs: Vec<_> = ROADS.iter().copied().flat_map(|r| [(r, false), (r, true)]).collect();
     let bad: Vec<String> = all(jobs, |(r, reverse)| {
         let st = Stage::build(Course::Real(r), *reverse, true);
         let mut bad = vec![];
@@ -198,7 +198,7 @@ fn rain() {
         assert!(slower.contains(&k) && wet.1 == 0, "{road}: {k}, {}", wet.2);
     });
     // Each real rally outside Sweden has a wet stage.
-    let wet = |e: &rally::Event| e.legs().iter().filter(|l| l.light == "rain").count();
+    let wet = |e: &rally::Event| e.legs.iter().filter(|l| l.light == "rain").count();
     assert_eq!(EVENTS.iter().map(wet).sum::<usize>(), 3);
 }
 
@@ -254,12 +254,12 @@ fn puddles() {
 #[test]
 fn tables() {
     for e in EVENTS.iter() {
-        let stops = rally::stops(e.legs());
+        let stops = rally::stops(&e.legs);
         assert_eq!((stops.len(), stops.iter().filter(|s| s.leg.power).count(), stops[5].leg.power), (6, 1, true), "{}", e.id);
         for s in stops {
             assert!(Course::named(&s.leg.course).is_some());
-            for c in CARS.iter() {
-                assert!(rally::times(&s.leg)[&c.id].contains_key(rally::suggested(&s.leg.course, &s.leg.light)));
+            for c in CARS.iter().copied() {
+                assert!(rally::times(&s.leg, &c.id).contains_key(rally::suggested(&s.leg.course, &s.leg.light)));
             }
         }
     }
@@ -267,19 +267,20 @@ fn tables() {
 
 /// The table of times is what the computer needs: `cargo test --release --test roads times -- --ignored --nocapture`
 /// prints it. FLICK_ROADS picks some of the roads, FLICK_TYRES=first only the first tyres,
-/// FLICK_RAIN=1 drives in the rain.
+/// FLICK_CARS some of the cars, FLICK_RAIN=1 drives in the rain.
 #[test]
 #[ignore]
 fn times() {
     let only = std::env::var("FLICK_ROADS").unwrap_or_default();
     let rain = std::env::var("FLICK_RAIN").is_ok();
+    let cars = std::env::var("FLICK_CARS").unwrap_or_default();
     let first = std::env::var("FLICK_TYRES").is_ok_and(|v| v == "first");
     let want: Vec<&str> = PLACES.keys().map(|k| k.as_str()).filter(|k| if only.is_empty() { Course::named(k).is_some_and(|c| matches!(c, Course::Real(_))) } else { only.split(',').any(|o| o == *k) }).collect();
     let roads: Vec<_> = want.iter().flat_map(|r| [(*r, false), (*r, true)]).collect();
     let stages = all(roads.clone(), |(r, rev)| std::sync::Arc::new(Mutex::new(Some(Stage::build(Course::named(r).unwrap(), *rev, true)))));
     let mut jobs = vec![];
     for (i, (r, rev)) in roads.iter().enumerate() {
-        for c in CARS.iter() {
+        for c in CARS.iter().copied().filter(|c| cars.is_empty() || cars.split(',').any(|o| o == c.id)) {
             for t in &tyres(rally::kind(r))[..if first { 1 } else { 3 }] {
                 jobs.push((i, *r, *rev, c.id.as_str(), *t));
             }
@@ -324,7 +325,7 @@ fn clear_of_all(s: &Stage, i: &flick::stage::Item, h: &flick::stage::homes::Home
 fn estonia() {
     use flick::stage::homes;
     for id in ["prangli", "nouni", "postitee"] {
-        let road = ROADS.iter().find(|r| r.id == id).unwrap();
+        let road = ROADS.iter().copied().find(|r| r.id == id).unwrap();
         for back in [false, true] {
             let s = Stage::build(Course::Real(road), back, true);
             let map = &road.data().homes;
@@ -348,7 +349,7 @@ fn estonia() {
 fn finland() {
     use flick::stage::homes;
     for id in ["ouninpohja", "lankamaa"] {
-        let road = ROADS.iter().find(|r| r.id == id).unwrap();
+        let road = ROADS.iter().copied().find(|r| r.id == id).unwrap();
         for back in [false, true] {
             let s = Stage::build(Course::Real(road), back, true);
             let map = &road.data().homes;
@@ -376,7 +377,7 @@ fn finland() {
 fn sweden() {
     use flick::stage::homes;
     for (id, ice) in [("vargasen", 1), ("ransby", 0)] {
-        let road = ROADS.iter().find(|r| r.id == id).unwrap();
+        let road = ROADS.iter().copied().find(|r| r.id == id).unwrap();
         for back in [false, true] {
             let s = Stage::build(Course::Real(road), back, true);
             let d = road.data();
@@ -403,7 +404,7 @@ fn sweden() {
 fn france() {
     use flick::stage::homes;
     for id in ["turini", "braus"] {
-        let road = ROADS.iter().find(|r| r.id == id).unwrap();
+        let road = ROADS.iter().copied().find(|r| r.id == id).unwrap();
         for back in [false, true] {
             let s = Stage::build(Course::Real(road), back, true);
             let map = &road.data().homes;
@@ -426,7 +427,7 @@ fn france() {
 fn walls() {
     use flick::stage::homes;
     let mut seen = vec![];
-    for r in ROADS.iter() {
+    for r in ROADS.iter().copied() {
         let s = Stage::build(Course::Real(r), false, true);
         for it in &s.items {
             let Some(h) = homes::find(it.name) else { continue };
@@ -475,7 +476,7 @@ fn walls() {
 fn joined() {
     use flick::stage::{surf, Bridge};
     all(["kintsli", "polgaste", "tabernas", "rambla"].iter().flat_map(|r| [(*r, false), (*r, true)]).collect(), |(id, reverse)| {
-        let r = ROADS.iter().find(|r| r.id == *id).unwrap();
+        let r = ROADS.iter().copied().find(|r| r.id == *id).unwrap();
         let st = Stage::build(Course::Real(r), *reverse, true);
         assert!(st.joined);
         let way = st.start_s..st.finish_s;

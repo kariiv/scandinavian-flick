@@ -5,8 +5,8 @@ fn main() {
     println!("cargo:rerun-if-changed=data");
     println!("cargo:rerun-if-changed=build.rs");
     let out = std::env::var("OUT_DIR").unwrap();
-    let files = ["data", "data/roads"].iter().flat_map(|d| std::fs::read_dir(d).expect(d)).map(|f| f.unwrap().path());
-    let files: Vec<_> = files.filter(|f| f.is_file()).collect();
+    let files = std::fs::read_dir("data").unwrap().map(|f| f.unwrap().path());
+    let files: Vec<_> = files.filter(|f| f.extension().is_some_and(|e| e == "json" || e == "ttf")).collect();
     std::thread::scope(|s| {
         for part in files.chunks(files.len().div_ceil(4)) {
             let out = Path::new(&out);

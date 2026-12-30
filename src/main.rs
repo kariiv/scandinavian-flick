@@ -16,7 +16,7 @@ use flick::net::wire::{Pedals, Pose};
 use flick::net::{Doing, Offer, Player, Rules};
 use flick::clip::{Clip, Start};
 use flick::tape::{Tape, Track};
-use flick::camera::{Camera, Mode, Showroom, View};
+use flick::camera::{snap, Camera, Mode, Showroom, View};
 use flick::livery::Look;
 use flick::map::Atlas;
 use flick::menu::front::{self, Front};
@@ -110,7 +110,7 @@ Without options the game opens with its menu. Those about the stage, car and cam
   --stage NAME             forest, snow, ouninpohja, lankamaa, vargasen, ransby, turini, braus, prangli, nouni,
                            postitee, kintsli, polgaste, tabernas, rambla
   --reverse                drive it the other way
-  --car halden|vesper|tarn
+  --car NAME               a folder in assets/cars: halden, vesper, tarn, strale
   --light evening|clear|cloudy|mist|rain|night   weather; night is snowfall, evening and clear are a clear sky
   --clock HH:MM            time of day at the start
   --ai                     let the computer drive
@@ -142,7 +142,7 @@ Without options the game opens with its menu. Those about the stage, car and cam
   --split over|beside      with --bench: two drives, one above the other or side by side
   --detail A,B,C           with --bench or --shot: shadow edges 0 to 1, edge smoothing 0 to 1,
                            textures at a slant 0 to 3
-Keys: arrows or WASD drive, space handbrake, Q/E gears, C camera, B look back, L lamps,
+Keys: arrows or WASD drive, space handbrake, Q/E gears, C camera, V B N look left, back and right, L lamps,
       hold R to get back on the road (+10 s), H display, M sound, Tab computer driver,
       F photo, F11 full screen, P or Esc pause. Gamepads and steering wheels: see Controls.";
 
@@ -296,8 +296,9 @@ fn options() -> Result<Options, String> {
             _ => return Err(HELP.into()),
         }
     }
-    if !["halden", "vesper", "tarn"].contains(&o.plan.car.as_str()) {
-        return Err(format!("no such car: {}", o.plan.car));
+    if !flick::data::CARS.iter().any(|c| c.id == o.plan.car) {
+        let all: Vec<_> = flick::data::CARS.iter().map(|c| c.id.as_str()).collect();
+        return Err(format!("no such car: {} ({})", o.plan.car, all.join(", ")));
     }
     if let Some(l) = light {
         let all: Vec<_> = o.plan.place().conditions.keys().map(|k| k.as_str()).collect();
@@ -2295,7 +2296,9 @@ impl App {
                 pose = g.trail.blend(g.left / STEP);
                 pose.swap(&mut g.v);
                 g.v.dress(g.left / STEP);
-                g.cam.look_back = self.keys.contains(&KeyCode::KeyB);
+                let mut to = [KeyCode::KeyV, KeyCode::KeyB, KeyCode::KeyN].map(|k| self.keys.contains(&k));
+                to.iter_mut().zip(self.hands.glance).for_each(|(k, h)| *k |= h);
+                g.cam.snap = if driving { snap(to) } else { None };
                 g.cam.look = if driving { [self.hands.sticks[2], self.hands.sticks[3]] } else { [0.0; 2] };
                 let scene = front.filter(|f| *f != Front::Covered).map(|f| {
                     let film = self.film.get_or_insert_with(|| Film::new(Set::new(&g.stage)));
@@ -2480,8 +2483,7 @@ impl App {
                     let k = match p {
                         Y => KeyCode::KeyC,
                         Up => KeyCode::KeyL,
-                        Down => KeyCode::KeyH,
-                        Left => KeyCode::KeyF,
+                        X => KeyCode::KeyH,
                         Start => KeyCode::Escape,
                         _ => continue,
                     };
@@ -2526,7 +2528,7 @@ impl App {
         }
         self.script_t = 0.5;
         let what = match &self.state {
-            State::Menu(m) => format!("{:?}, row {}", m.page, m.at),
+            State::Menu(m) => format!("{:?}, row {}{}", m.page, m.at, if m.asks() { ", asks" } else { "" }),
             State::Watch(w) => format!("replay at {:.1} of {:.1}", w.reel.time(), w.reel.seconds()),
             State::Photo(..) => "photo".into(),
             State::Live(l) => format!("live, {} at {:.0} m, {:.1} m/s, seen {}", l.live.eye().name(), l.live.car.s, l.live.car.v.speed, l.live.car.seen()),
@@ -2551,6 +2553,14 @@ impl App {
                 return;
             }
             "l" => KeyL,
+            // Kept held: looks that way until the same word comes again.
+            "v" | "b" | "n" => {
+                let k = [KeyV, KeyB, KeyN][["v", "b", "n"].iter().position(|x| *x == k).unwrap()];
+                if !self.keys.remove(&k) {
+                    self.keys.insert(k);
+                }
+                return;
+            }
             "e" => KeyE,
             "f" => KeyF,
             "q" => KeyQ,
@@ -2910,11 +2920,11 @@ fn find_assets() {
 }
 
 fn main() {
+    find_assets();
     let o = options().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2)
     });
-    find_assets();
     if let (Some(c), true) = (&o.open, o.tell) {
         let p = &c.start.plan;
         return print!("{}", c.report(&Stage::build(p.course(), p.reverse, true)));

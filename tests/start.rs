@@ -35,7 +35,7 @@ fn go(stage: &Stage, id: &str, tyre: &str, pull: bool) -> (f64, f64, f64) {
 
 #[test]
 fn every_line() {
-    let courses: Vec<Course> = [Course::Forest, Course::Snow].into_iter().chain(roads::ROADS.iter().map(Course::Real)).collect();
+    let courses: Vec<Course> = [Course::Forest, Course::Snow].into_iter().chain(roads::ROADS.iter().copied().map(Course::Real)).collect();
     let bad = std::sync::Mutex::new(vec![]);
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|sc| {
@@ -45,7 +45,7 @@ fn every_line() {
                 let Some(c) = courses.get(n / 2) else { return };
                 let stage = Stage::build(*c, n % 2 == 1, true);
                 let tyre = if c.kind() == Kind::Snow { "snowStud" } else { "gravelMedium" };
-                for id in ["halden", "vesper", "tarn"] {
+                for id in ["halden", "vesper", "tarn", "strale"] {
                     let (a, b) = (go(&stage, id, tyre, true), go(&stage, id, tyre, false));
                     let told = format!("{} {} {id}: held {a:.2?}, not held {b:.2?}", c.id(), n % 2);
                     println!("{told}");

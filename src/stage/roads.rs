@@ -1,14 +1,19 @@
 //! Stages on real roads. Their lines, heights, lakes, fields and buildings come from open map data;
-//! `tools/roads.py` makes the files in `data/roads`.
+//! `tools/roads.py` makes the `land.road` of each folder in `assets/roads`, and `road.json` says the rest.
 use super::homes::Country;
 use super::noise::*;
 use super::Kind;
 use crate::jsmath::*;
-use std::sync::OnceLock;
+use crate::asset::Asset;
+use serde::Deserialize;
+use std::sync::{LazyLock, OnceLock};
 
 /// What was added to a real road: map data knows nothing of it.
+#[derive(Deserialize)]
 pub struct Road {
+    #[serde(skip)]
     pub id: &'static str,
+    #[serde(skip)]
     pub name: &'static str,
     pub kind: Kind,
     /// Half the width, steepest climb per metre, and how far heights along the road are evened out.
@@ -19,10 +24,10 @@ pub struct Road {
     pub up: f64,
     pub down: f64,
     /// Where jumps are wanted, as a part of the way, and how high they are.
-    pub jumps: &'static [(f64, f64)],
+    pub jumps: Vec<(f64, f64)>,
     /// A jump at a certain metre of the road.
     pub crest: Option<(usize, f64)>,
-    pub ice: &'static [f64],
+    pub ice: Vec<f64>,
     /// How many of the trees are pines and birches.
     pub pine: f64,
     pub birch: f64,
@@ -33,13 +38,17 @@ pub struct Road {
     /// Black asphalt with painted lines all the way.
     pub lines: bool,
     /// Whose buildings stand beside it.
-    pub country: Country,
+    pub buildings: Country,
     /// How much sand, mud, clay, turf in the middle of the road and stones there are, 0 to 1.
     pub soil: [f64; 5],
     pub(super) seed: u32,
-    file: &'static [u8],
+    #[serde(skip)]
+    pub(crate) asset: Option<&'static Asset>,
+    #[serde(skip)]
+    data: OnceLock<Data>,
 }
-static DATA: [OnceLock<Data>; ROADS.len()] = [const { OnceLock::new() }; ROADS.len()];
+/// Those in `assets/roads` that exist; the made-up ones are not among them.
+pub static ROADS: LazyLock<Vec<&'static Road>> = LazyLock::new(|| crate::rally::PLACES.values().filter_map(|p| p.road.as_ref()).collect());
 impl std::fmt::Debug for Road {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str(self.id)
@@ -56,107 +65,6 @@ impl std::hash::Hash for Road {
         self.id.hash(h)
     }
 }
-
-macro_rules! file {
-    ($n:literal) => {
-        include_bytes!(concat!(env!("OUT_DIR"), "/", $n, ".road.br"))
-    };
-}
-const GRAVEL: Road = Road {
-    id: "", name: "", kind: Kind::Gravel, hw: 3.4, grade: 0.11, smooth: 9, up: 0.75, down: 0.62, jumps: &[], crest: None,
-    ice: &[], pine: 0.36, birch: 0.16, alps: false, desert: false, lines: false, country: Country::Finland, soil: [0.0; 5], seed: 0, file: &[],
-};
-const SNOW: Road = Road { kind: Kind::Snow, hw: 3.2, smooth: 11, ..GRAVEL };
-const TARMAC: Road =
-    Road { kind: Kind::Tarmac, hw: 3.15, grade: 0.115, smooth: 28, up: 1.15, down: 1.0, pine: 0.62, birch: 0.06, alps: true, ..GRAVEL };
-
-const DESERT: Road = Road {
-    hw: 2.6, grade: 0.12, smooth: 12, up: 1.0, down: 0.8, pine: 1.2, birch: -0.5, desert: true, country: Country::Spain,
-    soil: [0.8, 0.0, 0.3, 0.0, 0.75], ..GRAVEL
-};
-
-pub static ROADS: [Road; 13] = [
-    Road {
-        id: "ouninpohja", name: "Ouninpohja", hw: 3.6, seed: 101, file: file!("ouninpohja"), country: Country::Finland,
-        soil: [0.3, 0.3, 0.0, 0.3, 0.35],
-        jumps: &[(0.09, 1.7), (0.22, 2.0), (0.35, 1.6), (0.48, 2.1), (0.62, 1.7), (0.76, 2.0), (0.91, 1.7)],
-        ..GRAVEL
-    },
-    Road {
-        id: "lankamaa", name: "Lankamaa", hw: 3.5, seed: 102, file: file!("lankamaa"), country: Country::Finland,
-        soil: [0.75, 0.35, 0.0, 0.4, 0.3],
-        jumps: &[(0.17, 1.7), (0.42, 1.6), (0.68, 1.9), (0.88, 1.6)],
-        ..GRAVEL
-    },
-    Road {
-        id: "vargasen", name: "Vargåsen", seed: 103, file: file!("vargasen"), country: Country::Sweden,
-        soil: [0.0, 0.0, 0.0, 0.0, 0.5],
-        // Colin's Crest.
-        crest: Some((1724, 1.3)),
-        jumps: &[(0.47, 1.7), (0.8, 1.7)],
-        ice: &[0.07, 0.29, 0.41, 0.57, 0.69, 0.9],
-        ..SNOW
-    },
-    Road {
-        id: "ransby", name: "Ransby", seed: 104, file: file!("ransby"), country: Country::Sweden,
-        soil: [0.0, 0.0, 0.0, 0.0, 0.6],
-        jumps: &[(0.25, 1.6), (0.55, 1.8), (0.82, 1.6)],
-        ice: &[0.12, 0.36, 0.47, 0.66, 0.91],
-        ..SNOW
-    },
-    Road {
-        id: "turini", name: "Col de Turini", seed: 105, file: file!("turini"), country: Country::France,
-        soil: [0.15, 0.0, 0.3, 0.0, 0.85],
-        ice: &[0.3, 0.46, 0.58, 0.66, 0.73, 0.78, 0.84, 0.93],
-        ..TARMAC
-    },
-    Road {
-        id: "braus", lines: true, name: "Col de Braus", seed: 106, file: file!("braus"), country: Country::France,
-        soil: [0.3, 0.0, 0.3, 0.0, 0.8],
-        ice: &[0.37, 0.53, 0.64, 0.83],
-        ..TARMAC
-    },
-    Road {
-        id: "prangli", name: "Prangli", hw: 3.3, seed: 107, file: file!("prangli"), country: Country::Estonia, pine: 0.42, birch: 0.24,
-        soil: [0.9, 0.35, 0.15, 0.55, 0.25],
-        jumps: &[(0.1, 1.6), (0.26, 1.8), (0.44, 1.6), (0.63, 1.9), (0.84, 1.6)],
-        ..GRAVEL
-    },
-    Road {
-        id: "nouni", name: "Nõuni", hw: 3.2, seed: 108, file: file!("nouni"), country: Country::Estonia, pine: 0.3, birch: 0.26,
-        soil: [0.35, 0.55, 0.85, 0.65, 0.2],
-        jumps: &[(0.13, 1.7), (0.31, 1.6), (0.5, 1.8), (0.7, 1.6), (0.9, 1.7)],
-        ..GRAVEL
-    },
-    Road {
-        id: "postitee", name: "Postitee", hw: 3.0, smooth: 5, seed: 109, file: file!("postitee"), country: Country::Estonia,
-        soil: [0.4, 0.4, 0.6, 0.0, 0.6],
-        up: 0.75, down: 0.62, pine: 0.4, birch: 0.24, alps: false,
-        // The old road goes over every hillock.
-        jumps: &[(0.12, 1.2), (0.3, 1.4), (0.47, 1.2), (0.64, 1.4), (0.85, 1.3)],
-        ..TARMAC
-    },
-    Road {
-        id: "tabernas", name: "Tabernas", hw: 2.6, seed: 112, file: file!("tabernas"), jumps: &[(0.14, 1.3), (0.38, 1.4), (0.66, 1.5), (0.88, 1.3)],
-        ..DESERT
-    },
-    Road {
-        id: "rambla", name: "Las Ramblas", hw: 2.6, seed: 113, file: file!("rambla"), jumps: &[(0.2, 1.3), (0.52, 1.4), (0.8, 1.3)],
-        ..DESERT
-    },
-    Road {
-        id: "kintsli", name: "Kintsli", hw: 2.8, seed: 110, file: file!("kintsli"), country: Country::Estonia, pine: 0.32, birch: 0.26,
-        soil: [0.35, 0.5, 0.6, 0.6, 0.45],
-        jumps: &[(0.2, 1.4), (0.45, 1.5), (0.72, 1.4)],
-        ..GRAVEL
-    },
-    Road {
-        id: "polgaste", name: "Põlgaste", hw: 2.8, seed: 111, file: file!("polgaste"), country: Country::Estonia, pine: 0.36, birch: 0.24,
-        soil: [0.7, 0.35, 0.35, 0.5, 0.4],
-        jumps: &[(0.16, 1.5), (0.5, 1.4), (0.8, 1.5)],
-        ..GRAVEL
-    },
-];
 
 /// A grid of heights with its middle at the middle of the map.
 struct Grid {
@@ -276,9 +184,8 @@ impl Reader<'_> {
 
 impl Road {
     pub fn data(&self) -> &Data {
-        let i = ROADS.iter().position(|r| r == self).unwrap();
-        DATA[i].get_or_init(|| {
-            let file = crate::pack::open(self.file).expect(self.id);
+        self.data.get_or_init(|| {
+            let file = self.asset.expect(self.id).read("land.road").unwrap_or_else(|e| panic!("{}: {e}", self.id));
             let mut r = Reader(&file);
             assert_eq!(&r.take::<8>(), b"ROAD1\0\0\0", "{} is no road file", self.id);
             let size = [r.f(), r.f()];

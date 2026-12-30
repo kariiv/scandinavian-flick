@@ -28,11 +28,7 @@ pub struct Dash {
 impl Dash {
     /// None for a car without one.
     pub fn new(gpu: &Gpu, car: &str) -> Option<Dash> {
-        let (size, tripmeter) = match car {
-            "halden" => ([1024, 584], false),
-            "vesper" => ([512, 192], true),
-            _ => return None,
-        };
+        let &crate::data::Panel { size, tripmeter } = crate::data::style(car).dash.as_ref()?;
         let t = gpu.dev.create_texture(&wgpu::TextureDescriptor {
             label: Some("dashboard"),
             size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },

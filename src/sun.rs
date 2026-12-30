@@ -1,8 +1,9 @@
 //! Where the sun stands: from the place of a stage, the date of its rally and the clock.
 use crate::store::Plan;
 
-/// Where a stage is and when it is driven.
-struct Spot {
+/// Where a stage is and when it is driven, from its `road.json`.
+#[derive(serde::Deserialize)]
+pub struct Spot {
     lat: f64,
     /// East.
     lon: f64,
@@ -11,25 +12,10 @@ struct Spot {
     /// Month and day of the rally.
     date: (u32, u32),
 }
-fn spot(course: &str) -> Spot {
-    let s = |lat, lon, zone, date| Spot { lat, lon, zone, date };
-    match course {
-        "ouninpohja" => s(61.75, 24.99, 3.0, (8, 1)),
-        "lankamaa" => s(62.44, 26.18, 3.0, (8, 1)),
-        "vargasen" => s(60.02, 13.32, 1.0, (2, 14)),
-        "ransby" => s(60.03, 13.20, 1.0, (2, 14)),
-        "turini" => s(43.96, 7.39, 1.0, (1, 24)),
-        "braus" => s(43.87, 7.41, 1.0, (1, 24)),
-        "prangli" => s(58.14, 26.77, 3.0, (7, 18)),
-        "nouni" => s(58.12, 26.50, 3.0, (7, 18)),
-        "postitee" => s(58.16, 26.87, 3.0, (7, 18)),
-        "kintsli" => s(58.12, 26.49, 3.0, (7, 18)),
-        "polgaste" => s(57.99, 26.90, 3.0, (7, 18)),
-        "tabernas" => s(37.03, -2.41, 2.0, (10, 10)),
-        "rambla" => s(37.06, -2.37, 2.0, (10, 10)),
-        // The made-up ones: somewhere in Finland, and in the Alps.
-        "snow" => s(45.8, 10.0, 1.0, (2, 5)),
-        _ => s(62.0, 25.5, 3.0, (8, 1)),
+impl Spot {
+    pub fn check(&self) -> Result<(), String> {
+        let ok = (1..=12).contains(&self.date.0) && (1..=31).contains(&self.date.1) && self.lat.abs() < 90.0;
+        if ok { Ok(()) } else { Err("road.json: no such place or date for the sun".into()) }
     }
 }
 
@@ -63,7 +49,7 @@ fn stand(s: &Spot, minutes: f64) -> Sun {
 }
 /// The sun over a stage at so many minutes after midnight.
 pub fn over(course: &str, minutes: u32) -> Sun {
-    stand(&spot(course), minutes as f64)
+    stand(&crate::rally::place(course).sun, minutes as f64)
 }
 /// When it rises and sets, if it does.
 pub fn times(course: &str) -> Option<[u32; 2]> {
@@ -166,7 +152,7 @@ mod tests {
         }
         // What the legs of all rallies say about the light is true.
         for e in crate::rally::EVENTS.iter() {
-            for l in e.legs() {
+            for l in &e.legs {
                 let s = over(&l.course, l.clock);
                 println!("{} {} {}:{:02}: {:.1} high, {:.0}: {}", e.id, l.course, l.clock / 60, l.clock % 60, s.el, s.az, weather(&l.light));
                 assert_eq!(l.light == "night", s.dark(), "{} at {}", l.course, l.clock);

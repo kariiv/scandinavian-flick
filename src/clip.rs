@@ -128,7 +128,8 @@ impl Clip {
         let mut c: Clip = serde_json::from_slice(&b[..n]).ok()?;
         let plan = c.start.plan.clone();
         c.start.plan.check();
-        let fine = c.start.plan.same_road(&plan) && c.start.s.is_finite() && !c.settings.is_empty() && c.settings[0].0 == 0;
+        // Without its car or road there is nothing to show.
+        let fine = c.start.plan.same_road(&plan) && c.start.plan.car == plan.car && c.start.s.is_finite() && !c.settings.is_empty() && c.settings[0].0 == 0;
         fine.then_some((c, &b[n..]))
     }
     pub fn read(b: &[u8]) -> Option<Clip> {

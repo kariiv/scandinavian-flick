@@ -1,12 +1,14 @@
 //! The rally: its stages, the rivals and their times, the tables and what is kept from stage to stage.
-//! The stages themselves are data: `data/rally.json` lists those of the original rally and `data/rallies.json`
-//! the others; nothing here depends on their number or order.
-use crate::data::{car, TYRES};
+//! The stages themselves are data: each folder in `assets/roads` is a road and each file in `assets/rallies`
+//! a rally on some of them; nothing here depends on their number or order.
+use crate::asset::Asset;
+use crate::data::{car, kit, CARS, TYRES};
 use crate::race::Fault;
 use crate::service::{self, Job, Tune};
-use crate::store::{Plan, CARS};
+use crate::store::Plan;
 use crate::vehicle::wreck::Wreck;
-use crate::stage::{Course, Kind};
+use crate::stage::{roads::Road, Course, Kind};
+use crate::sun::Spot;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -63,8 +65,11 @@ pub struct Light {
     night: f64,
     mist: f64,
 }
+/// All about a road, from its folder in `assets/roads`.
 #[derive(Deserialize)]
 pub struct Place {
+    /// Its place in the list; steps of ten leave room between.
+    pub order: u32,
     pub name: String,
     /// "Other" for places that do not exist.
     pub country: String,
@@ -73,20 +78,66 @@ pub struct Place {
     /// Metres from start to finish, forwards.
     pub length: f64,
     pub conditions: IndexMap<String, Light>,
+    pub sun: Spot,
+    /// The road itself; the program makes the made-up ones.
+    pub road: Option<Road>,
+    /// Finish and splits of a computer driver, by way (`fwd`, `rev`, `fwd-rain`, `rev-rain`), car and tyre.
+    /// A car made after the road brings its own.
+    #[serde(skip)]
+    pub times: HashMap<String, HashMap<String, Times>>,
+}
+pub type Times = HashMap<String, [f64; 4]>;
+impl Place {
+    fn new(asset: &'static Asset) -> Result<(String, Place), String> {
+        // A new road is driven to measure its times before it has any.
+        let timing = std::env::var_os("FLICK_UNTIMED").is_some();
+        asset.needs(if timing { &["road.json"] } else { &crate::asset::ROAD })?;
+        let mut p: Place = asset.json("road.json")?;
+        if asset.has("times.json") {
+            p.times = asset.json("times.json")?;
+        }
+        p.sun.check()?;
+        if p.conditions.is_empty() {
+            return Err("road.json: no conditions".into());
+        }
+        if !timing && ["fwd", "rev"].iter().any(|w| p.times.get(*w).is_none_or(|t| t.is_empty())) {
+            return Err("times.json: no times for both ways".into());
+        }
+        match &mut p.road {
+            Some(r) => {
+                asset.needs(&["land.road"])?;
+                (r.id, r.name, r.asset) = (&asset.id, p.name.clone().leak(), Some(asset));
+            }
+            None if ["forest", "snow"].contains(&asset.id.as_str()) => {}
+            None => return Err("road.json: nothing about the road".into()),
+        }
+        Ok((asset.id.clone(), p))
+    }
+}
+/// The complete roads of a folder, in order.
+pub fn places_in(dir: &std::path::Path) -> IndexMap<String, Place> {
+    let mut all = crate::asset::all(dir, Place::new);
+    all.sort_by(|a, b| (a.1.order, &a.0).cmp(&(b.1.order, &b.0)));
+    all.into_iter().collect()
+}
+pub static PLACES: LazyLock<IndexMap<String, Place>> = LazyLock::new(|| {
+    let all = places_in("assets/roads".as_ref());
+    assert!(!all.is_empty(), "no complete road in assets/roads");
+    all
+});
+/// A road by its name, or the first.
+pub fn place(id: &str) -> &'static Place {
+    PLACES.get(id).unwrap_or(&PLACES[0])
 }
 /// A rally one can start.
 #[derive(Deserialize)]
 pub struct Event {
+    #[serde(skip)]
     pub id: String,
+    order: u32,
     pub name: String,
     pub about: String,
-    /// Empty: those of the original.
-    legs: Vec<Leg>,
-}
-impl Event {
-    pub fn legs(&self) -> &[Leg] {
-        if self.legs.is_empty() { &CALENDAR } else { &self.legs }
-    }
+    pub legs: Vec<Leg>,
 }
 pub fn event(id: &str) -> &'static Event {
     EVENTS.iter().find(|e| e.id == id).unwrap_or(&EVENTS[0])
@@ -105,13 +156,35 @@ macro_rules! table {
             LazyLock::new(|| serde_json::from_slice(&crate::built_in!($file)).expect($file));
     };
 }
-table!(CALENDAR, Vec<Leg>, "rally.json");
-table!(EVENTS, Vec<Event>, "rallies.json");
 table!(RIVALS, Vec<Rival>, "drivers.json");
 table!(LEVELS, Vec<Level>, "levels.json");
-table!(PLACES, IndexMap<String, Place>, "courses.json");
-// Finish and splits of a computer driver, by road, car and tyre.
-table!(TIMES, HashMap<String, HashMap<String, HashMap<String, [f64; 4]>>>, "times.json");
+
+/// The rallies in `assets/rallies` whose roads are all there.
+pub static EVENTS: LazyLock<Vec<Event>> = LazyLock::new(|| {
+    let dir = std::fs::read_dir("assets/rallies").into_iter().flatten().flatten().map(|f| f.path());
+    let read = |p: &std::path::PathBuf| -> Result<Event, String> {
+        let mut e: Event = serde_json::from_slice(&std::fs::read(p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        e.id = p.file_stem().unwrap_or_default().to_string_lossy().into();
+        match e.legs.iter().find(|l| !known(l)) {
+            Some(l) => Err(format!("no road {} with {} weather", l.course, l.light)),
+            None if e.legs.is_empty() => Err("no stages".into()),
+            None => Ok(e),
+        }
+    };
+    let mut all = vec![];
+    for p in dir.filter(|p| p.extension().is_some_and(|e| e == "json")) {
+        match read(&p) {
+            Ok(e) => all.push(e),
+            Err(e) => eprintln!("{} is left out: {e}", p.display()),
+        }
+    }
+    all.sort_by(|a, b| (a.order, &a.id).cmp(&(b.order, &b.id)));
+    assert!(!all.is_empty(), "no rally in assets/rallies");
+    all
+});
+fn known(l: &Leg) -> bool {
+    PLACES.get(&l.course).is_some_and(|p| p.conditions.contains_key(&l.light)) && l.clock < 1440
+}
 
 const POINTS: [u32; 10] = [25, 17, 15, 12, 10, 8, 6, 4, 2, 1];
 const POWER: [u32; 5] = [5, 4, 3, 2, 1];
@@ -246,9 +319,30 @@ impl Stop {
 fn road(l: &Leg) -> String {
     format!("{}-{}", l.course, if l.reverse { "rev" } else { "fwd" })
 }
-/// The computer's times on the road of a leg, dry or wet, by car and tyre.
-pub fn times(l: &Leg) -> &'static HashMap<String, HashMap<String, [f64; 4]>> {
-    &TIMES[&format!("{}{}", road(l), if l.light == "rain" { "-rain" } else { "" })]
+/// The computer's times on the road of a leg, dry or wet, with a car, by tyre.
+pub fn times(l: &Leg, car: &str) -> Times {
+    let way = if l.reverse { "rev" } else { "fwd" };
+    let wet = format!("{way}-rain");
+    let of = |course: &str, way: &str, car: &str| -> Option<&'static Times> {
+        let here = PLACES.get(course)?.times.get(way).and_then(|t| t.get(car));
+        here.or_else(|| kit(car).times.get(&format!("{course}-{way}")))
+    };
+    let way = if l.light == "rain" && PLACES[&l.course].times.contains_key(&wet) { &wet } else { way };
+    if let Some(t) = of(&l.course, way, car) {
+        return t.clone();
+    }
+    // Neither knows the other: as much slower or faster than another car as on the roads both have driven.
+    let (other, base) = PLACES[&l.course].times[way].iter().min_by_key(|t| t.0).unwrap();
+    let mut by = vec![];
+    for (course, p) in PLACES.iter() {
+        for w in p.times.keys() {
+            if let (Some(a), Some(b)) = (of(course, w, car), of(course, w, other)) {
+                by.extend(a.iter().filter_map(|(tyre, t)| Some(t[0] / b.get(tyre)?[0])));
+            }
+        }
+    }
+    let k = if by.is_empty() { 1.0 } else { by.iter().sum::<f64>() / by.len() as f64 };
+    base.iter().map(|(tyre, t)| (tyre.clone(), t.map(|s| s * k))).collect()
 }
 /// Metres from start to finish.
 fn length(l: &Leg) -> f64 {
@@ -406,10 +500,10 @@ impl Rally {
         }
     }
     pub fn weekend(plan: &Plan, level: &str, number: u8, tyres: &BTreeMap<String, String>, seed: u32) -> Rally {
-        Rally::new(true, CALENDAR.clone(), plan, level, number, tyres, seed)
+        Rally::new(true, event("northland").legs.clone(), plan, level, number, tyres, seed)
     }
     pub fn at(e: &Event, plan: &Plan, level: &str, number: u8, tyres: &BTreeMap<String, String>, seed: u32) -> Rally {
-        Rally { event: e.id.clone(), ..Rally::new(true, e.legs().to_vec(), plan, level, number, tyres, seed) }
+        Rally { event: e.id.clone(), ..Rally::new(true, e.legs.clone(), plan, level, number, tyres, seed) }
     }
     pub fn single(plan: &Plan, level: &str, number: u8, seed: u32) -> Rally {
         let clock = plan.hour();
@@ -422,14 +516,12 @@ impl Rally {
     }
     /// After reading it from a file; None if it makes no sense.
     pub fn check(mut self) -> Option<Rally> {
-        let known = |l: &Leg| PLACES.get(&l.course).is_some_and(|p| p.conditions.contains_key(&l.light));
         let lines = |r: &Run| r.id == YOU || r.absent || RIVALS.iter().any(|x| x.id == r.id);
         let fine = self.index < self.legs.len()
             && self.legs.iter().all(known)
-            && self.legs.iter().all(|l| l.clock < 1440)
             && (self.index..=self.index + 1).contains(&self.results.len())
             && self.service.len() == self.index
-            && CARS.contains(&self.car.as_str())
+            && CARS.iter().any(|c| c.id == self.car)
             && self.results.iter().all(|r| r.iter().any(|x| x.id == YOU) && r.iter().all(lines))
             && TYRES.get(&self.tyre).is_some();
         self.stops = if fine { stops(&self.legs) } else { vec![] };
@@ -475,8 +567,7 @@ impl Rally {
         } else {
             hash(&[&format!("{}-{}", road(leg), leg.light)]) % 97 + 100
         };
-        let table = times(leg);
-        let times = |car: &str| table[car][suggested(&leg.course, &leg.light)];
+        let times = |car: &str| times(leg, car)[suggested(&leg.course, &leg.light)];
         let own = times(&self.car);
         let x: Vec<f64> = [0.0].into_iter().chain(own[1..].iter().map(|s| s / own[0])).chain([1.0]).collect();
         let out = self.out(self.index);

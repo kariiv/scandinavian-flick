@@ -295,7 +295,7 @@ impl Director {
                     SolidKind::Rock => Rock,
                     SolidKind::Tree(_) => Wood,
                 };
-                (m, s.mass)
+                (m, s.heft())
             })
         };
         match &ev.kind {

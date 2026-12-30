@@ -28,8 +28,8 @@ if(process.argv[2]===undefined){
 }else{
  const [c,rev,car,damage,s,v0,amp,rate,secs]=runs[+process.argv[2]];
  const st=R.ix(c,{reverse:rev}),spec=R.Rs.find(x=>x.id===car);
- const json=JSON.parse(fs.readFileSync(path.join(__dirname,`../data/${car}.damage.json`)));
- const fresh=()=>{const v=new R.Rl(spec,st,{...base,damage},json);v.dmg.fit(R.N2(require('zlib').brotliDecompressSync(fs.readFileSync(path.join(__dirname,`../assets/cars/${car}.skin.bin.br`)))),['lamp_pod']);v.setTyre(R.Ml.gravelMedium);return v};
+ const json=JSON.parse(require('zlib').brotliDecompressSync(fs.readFileSync(path.join(__dirname,`../assets/cars/${car}/damage.json.br`))));
+ const fresh=()=>{const v=new R.Rl(spec,st,{...base,damage},json);v.dmg.fit(R.N2(require('zlib').brotliDecompressSync(fs.readFileSync(path.join(__dirname,`../assets/cars/${car}/skin.bin.br`)))),['lamp_pod']);v.setTyre(R.Ml.gravelMedium);return v};
  const v=fresh();v.reset(s,0);
  const q=v.q;v.v[0]=2*(q[0]*q[2]+q[3]*q[1])*v0;v.v[1]=2*(q[1]*q[2]-q[3]*q[0])*v0;v.v[2]=(1-2*(q[0]*q[0]+q[1]*q[1]))*v0;for(let i=0;i<4;i++)v.om[i]=v0/spec.wheel.radius;v.gear=3;
  for(let t=0;t<120*secs;t++){const T=t/120;v.step(1/120,{steer:amp*Math.sin(T*rate)+.15*Math.sin(T*7),throttle:1,brake:0,handbrake:0,analog:true});v.events.length=0}

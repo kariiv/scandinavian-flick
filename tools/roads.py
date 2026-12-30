@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turns open map data into the road files of the game (data/roads/*.road).
+"""Turns open map data into the road files of the game (assets/roads/ROAD/land.road).
 
     python3 -I tools/roads.py CACHE_FOLDER OUTPUT_FOLDER [road ...]
 
@@ -553,7 +553,10 @@ def make(job):
         out += struct.pack('<If3I', s, half, rank, hard, len(p)) + b''.join(struct.pack('<2f', *q) for q in p)
     for v in homes: out += struct.pack('<Bf', *v[4:])   # what it is, and its longest wall
     if parts: out += struct.pack('<I', len(parts)) + b''.join(struct.pack('<If4B', *v) for v in parts)
-    with open(os.path.join(folder, id + '.road'), 'wb') as f: f.write(out)
+    os.makedirs(os.path.join(folder, id), exist_ok=True)
+    with open(os.path.join(folder, id, 'land.road'), 'wb') as f: f.write(out)
+    # The packed one was made from the last map.
+    if os.path.exists(os.path.join(folder, id, 'land.road.br')): os.remove(os.path.join(folder, id, 'land.road.br'))
 
     close = min((math.dist(road[i], road[j]) for i in range(0, len(road), 4) for j in range(i + 48, min(len(road), i + 500), 3)), default=99)
     bend = [0.0] * len(road)

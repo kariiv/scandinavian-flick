@@ -4,7 +4,7 @@ use flick::stage::{roads::ROADS, soil, surf, Course, Kind, Stage};
 #[test]
 fn shares() {
     std::thread::scope(|sc| {
-        for r in ROADS.iter() {
+        for r in ROADS.iter().copied() {
             sc.spawn(move || {
                 let t = std::time::Instant::now();
                 let st = Stage::build(Course::Real(r), false, false);

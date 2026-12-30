@@ -1,6 +1,6 @@
 //! Compares generated stages with ones produced by the original JavaScript
 //! (`node tools/stage_ref.cjs`).
-use flick::stage::{Course, FeatKind, Stage};
+use flick::stage::{Course, FeatKind, Solid, SolidKind, Stage};
 use serde_json::Value;
 
 struct Diff(&'static str, f64, usize, usize);
@@ -96,7 +96,11 @@ fn check(course: Course, reverse: bool) {
     let mut d = diff("tree sum");
     d.add(flat.iter().map(|v| *v as f64).sum(), &r["treeSum"]);
     d.check(1.0);
-    assert_eq!(s.solids.len(), int("nsolids"));
+    // Rails are one beam here, sixteen pieces each; in the original only their four posts are solid.
+    let rail = |c: &Solid| matches!(c.kind, SolidKind::Prop(i) if s.items[i].name == "guardrail");
+    let rails = s.items.iter().filter(|i| i.name == "guardrail").count();
+    assert_eq!(s.solids.iter().filter(|c| rail(c)).count(), rails * 16);
+    assert_eq!(s.solids.len(), int("nsolids") + rails * 12);
     let mut d = diff("ground");
     let mut h = diff("solids");
     for p in &list("probes") {
@@ -106,8 +110,12 @@ fn check(course: Course, reverse: bool) {
             d.add(v, &p[k + 2]);
         }
         let mut hits = vec![];
-        s.solids_near(x, z, 4.0, |_, c| hits.push([c.x, c.z, c.y, c.r, c.h, c.mass]));
-        let want = p[9].as_array().unwrap();
+        s.solids_near(x, z, 4.0, |_, c| {
+            if !rail(c) {
+                hits.push([c.x, c.z, c.y, c.r, c.h, c.mass]);
+            }
+        });
+        let want: Vec<&Value> = p[9].as_array().unwrap().iter().filter(|b| b[3] != 0.15 || b[4] != 0.76).collect();
         assert_eq!(hits.len(), want.len());
         for (a, b) in hits.iter().zip(want) {
             for k in 0..6 {

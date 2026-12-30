@@ -1,4 +1,5 @@
-//! Tables exported from the original game by `tools/export.cjs`.
+//! Tables exported from the original game by `tools/export.cjs`, and the cars.
+use crate::asset::Asset;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -7,6 +8,9 @@ use std::sync::LazyLock;
 pub struct PropDef {
     /// Mass in kg; zero is immovable.
     pub m: f64,
+    /// Work it takes to bend its post and tear it out of the ground, in kJ.
+    #[serde(default)]
+    pub hold: f64,
     pub h: f64,
     /// Collision cylinders: x, z, radius.
     pub s: Vec<[f64; 3]>,
@@ -191,7 +195,11 @@ pub struct Stats {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Car {
+    /// The name of its folder.
+    #[serde(skip)]
     pub id: String,
+    /// Its place in the garage; steps of ten leave room between.
+    pub order: u32,
     pub name: String,
     pub year: String,
     pub stats: Stats,
@@ -271,13 +279,137 @@ pub struct Surfaces {
     pub model: [TyreModel; 8],
     pub base: [SurfaceBase; 8],
 }
-table!(CARS, Vec<Car>, "cars.json");
 table!(TYRES, HashMap<String, TyreSet>, "tyres.json");
 table!(SURFACES, Surfaces, "surfaces.json");
 
+/// Everything that belongs to a car, from its folder in `assets/cars`.
+pub struct Kit {
+    pub car: Car,
+    pub style: Style,
+    pub sound: crate::audio::engine::Spec,
+    pub structure: Structure,
+    /// The computer's times with it, by road (`braus-fwd`, `braus-rev-rain`) and tyre, where the road has none.
+    pub times: HashMap<String, HashMap<String, [f64; 4]>>,
+    asset: &'static Asset,
+}
+impl Kit {
+    fn new(asset: &'static Asset) -> Result<Kit, String> {
+        asset.needs(&crate::asset::CAR)?;
+        let mut car: Car = asset.json("car.json")?;
+        car.id = asset.id.clone();
+        let style: Style = asset.json("look.json")?;
+        style.paint.check()?;
+        let times = if asset.has("times.json") { asset.json("times.json")? } else { HashMap::new() };
+        Ok(Kit { car, style, sound: asset.json("engine.json")?, structure: asset.json("damage.json")?, times, asset })
+    }
+    /// The large files, read when they are needed.
+    pub fn read(&self, name: &str) -> Vec<u8> {
+        self.asset.read(name).unwrap_or_else(|e| panic!("{}: {e}", self.car.id))
+    }
+    pub fn body(&self) -> crate::render::glb::Model {
+        crate::render::glb::Model::read(&self.read("body.model"))
+    }
+}
+/// The complete cars of a folder, in order.
+pub fn cars_in(dir: &std::path::Path) -> Vec<Kit> {
+    let mut all = crate::asset::all(dir, Kit::new);
+    all.sort_by(|a, b| (a.car.order, &a.car.id).cmp(&(b.car.order, &b.car.id)));
+    all
+}
+static GARAGE: LazyLock<Vec<Kit>> = LazyLock::new(|| {
+    let all = cars_in("assets/cars".as_ref());
+    assert!(!all.is_empty(), "no complete car in assets/cars");
+    all
+});
+pub static CARS: LazyLock<Vec<&'static Car>> = LazyLock::new(|| GARAGE.iter().map(|k| &k.car).collect());
+
 /// Looks a car up by id, falling back to the first.
+pub fn kit(id: &str) -> &'static Kit {
+    GARAGE.iter().find(|k| k.car.id == id).unwrap_or(&GARAGE[0])
+}
 pub fn car(id: &str) -> &'static Car {
-    CARS.iter().find(|c| c.id == id).unwrap_or(&CARS[0])
+    &kit(id).car
+}
+pub fn style(id: &str) -> &'static Style {
+    &kit(id).style
+}
+
+/// A colour, written `#rrggbb`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Rgb(pub u32);
+impl TryFrom<String> for Rgb {
+    type Error = String;
+    fn try_from(s: String) -> Result<Rgb, String> {
+        let n = s.strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok());
+        n.map(Rgb).ok_or(format!("{s} is no colour like #c21d02"))
+    }
+}
+impl Rgb {
+    pub fn parts(self) -> [u8; 3] {
+        [(self.0 >> 16) as u8, (self.0 >> 8) as u8, self.0 as u8]
+    }
+}
+/// How a car looks, and what the pictures and views of it need to know.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Style {
+    pub paint: crate::livery::Paint,
+    pub cockpit: Cockpit,
+    pub bonnet: [f64; 3],
+    pub glass: Glass,
+    /// For each wiper the middles of its arm and its blade in the model.
+    pub wipers: Vec<[[f32; 3]; 2]>,
+    pub pod: Lamps,
+    /// Of the brake lamps.
+    pub tail_height: f32,
+    /// The tail lamps get brighter too when it brakes.
+    pub brake_in_tail: bool,
+    /// Compression after which the drawn suspension gives less, metres.
+    pub bump: f32,
+    pub shell: Rgb,
+    /// Of the paint that flies off in a crash.
+    pub chips: [Rgb; 2],
+    /// Its picture's size, and whether it has a trip meter; none has no drawn dashboard.
+    pub dash: Option<Panel>,
+    /// How far the driver's elbows stand out.
+    pub shoulder: f32,
+    pub needles: Needles,
+    /// Size of the flames from the exhaust.
+    pub backfire: f32,
+}
+#[derive(Deserialize)]
+pub struct Cockpit {
+    pub eye: [f64; 3],
+    /// Height, length and pitch for the seat.
+    pub seat: [f64; 3],
+}
+/// Foot of the windscreen, and how high it goes for each metre along the glass.
+#[derive(Deserialize)]
+pub struct Glass {
+    pub foot: f32,
+    pub high: f32,
+}
+/// When it carries its extra lamps.
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lamps {
+    Always,
+    Night,
+}
+#[derive(Deserialize)]
+pub struct Panel {
+    pub size: [u32; 2],
+    pub tripmeter: bool,
+}
+#[derive(Deserialize)]
+pub struct Needles {
+    /// Angle at nothing, how far they go from there, and how much more at most.
+    pub first: f32,
+    pub sweep: f32,
+    pub past: f32,
+    /// Each lies turned in the model by an angle of its own.
+    pub own: bool,
 }
 
 /// A box in car axes: x left, y up, z forward.
@@ -362,15 +494,5 @@ pub struct Structure {
     pub susp: HashMap<String, SuspDef>,
 }
 pub fn structure(id: &str) -> &'static Structure {
-    static ALL: LazyLock<HashMap<&str, Structure>> = LazyLock::new(|| {
-        [
-            ("halden", crate::built_in!("halden.damage.json")),
-            ("tarn", crate::built_in!("tarn.damage.json")),
-            ("vesper", crate::built_in!("vesper.damage.json")),
-        ]
-        .into_iter()
-        .map(|(id, s)| (id, serde_json::from_slice(&s).expect(id)))
-        .collect()
-    });
-    &ALL[id]
+    &kit(id).structure
 }

@@ -5,23 +5,6 @@ use super::glb::Model;
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;
 
-/// Pieces are told apart by the middle of their box: for each wiper its arm and its blade.
-fn pieces(car: &str) -> &'static [[Vec3; 2]] {
-    const HALDEN: [[Vec3; 2]; 1] = [[Vec3::new(0.075, 1.06, 0.682), Vec3::new(0.1, 1.105, 0.55)]];
-    const VESPER: [[Vec3; 2]; 2] = [
-        [Vec3::new(0.388, 0.948, 0.937), Vec3::new(0.273, 0.961, 0.898)],
-        [Vec3::new(-0.161, 0.948, 0.962), Vec3::new(-0.262, 0.961, 0.9)],
-    ];
-    const TARN: [[Vec3; 2]; 2] = [
-        [Vec3::new(0.373, 0.966, 0.553), Vec3::new(0.246, 0.983, 0.521)],
-        [Vec3::new(-0.106, 0.985, 0.591), Vec3::new(-0.231, 0.983, 0.523)],
-    ];
-    match car {
-        "halden" => &HALDEN,
-        "vesper" => &VESPER,
-        _ => &TARN,
-    }
-}
 /// `kind[3]` of a vertex of the first wiper's arm; its blade, then the second's arm and blade follow.
 pub const ARM: u8 = 20;
 
@@ -46,7 +29,8 @@ pub struct Wipers {
 pub fn find(m: &Model, car: &str, foot: f32, high: f32) -> (HashMap<(usize, usize), Vec<(usize, u8)>>, Wipers) {
     let mut marks: HashMap<(usize, usize), Vec<(usize, u8)>> = HashMap::new();
     let flat = |p: &Vec3| Vec2::new(p.x, (p.y - foot) / high);
-    let want = pieces(car);
+    // Pieces are told apart by the middle of their box: for each wiper its arm and its blade.
+    let want: Vec<[Vec3; 2]> = crate::data::style(car).wipers.iter().map(|w| w.map(Vec3::from)).collect();
     let mut got: Vec<[Vec<Vec2>; 2]> = vec![Default::default(); want.len()];
     let mut glass = vec![];
     for (i, node) in m.nodes.iter().enumerate() {
@@ -173,9 +157,10 @@ mod tests {
     use super::*;
     #[test]
     fn found() {
-        for (car, foot, high, n) in [("halden", 0.93, 0.5, 1), ("vesper", 0.93, 0.62, 2), ("tarn", 0.9, 0.62, 2)] {
-            let m = Model::load(format!("assets/cars/{car}.model"));
-            let (marks, w) = find(&m, car, foot, high);
+        for c in crate::data::CARS.iter() {
+            let (car, kit) = (&c.id, crate::data::kit(&c.id));
+            let (g, n) = (&kit.style.glass, kit.style.wipers.len());
+            let (marks, w) = find(&kit.body(), car, g.foot, g.high);
             println!("{car}: {} points, {w:?}", marks.values().map(|v| v.len()).sum::<usize>());
             assert_eq!(w.all.len(), n, "{car}");
             for w in &w.all {

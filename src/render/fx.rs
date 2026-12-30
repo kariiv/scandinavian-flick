@@ -782,11 +782,7 @@ impl Fx {
     fn pop(&mut self, car: &Vehicle, exhausts: &[Vec3], k: f32) {
         let q = Quat::from_array(car.quat.map(|x| x as f32));
         let (body, still) = (f3(car.pos), f3(car.vel));
-        let power = match car.car.id.as_str() {
-            "halden" => 1.0,
-            "vesper" => 0.85,
-            _ => 0.5,
-        };
+        let power = crate::data::style(&car.car.id).backfire;
         for (i, e) in exhausts.iter().enumerate() {
             let g = &mut self.rng;
             if e.z > -1.0 && g.next() < 0.35 {

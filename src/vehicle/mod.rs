@@ -2179,6 +2179,10 @@ impl Vehicle {
             let mut imp = -(1.0 + bounce) * z / (inv + if topple { 1.0 / t.mass } else { 0.0 });
             if topple {
                 imp += t.mass.min(400.0) * 1.2;
+                // A steel post in the ground takes its work out of the car's motion: much of a slow
+                // car's speed and little of a fast one's.
+                let v = f64::max(0.0, -z - imp * inv);
+                imp += (v - f64::max(0.0, v * v - 2.0 * t.hold * inv).sqrt()) / inv;
                 imp = imp.min(-z / inv);
             }
             let s: [f64; 3] = std::array::from_fn(|i| at[i] - z * n[i]);
@@ -2194,14 +2198,16 @@ impl Vehicle {
             let world = [self.cg[0] + p[0], self.cg[1] + p[1], self.cg[2] + p[2]];
             if topple {
                 t.down.set(true);
-                let keep = f64::min(1.15, 0.65 + 60.0 / (t.mass + 60.0));
-                let hop = 1.2 + f64::min(-z, 25.0) * 0.12 * (0.6 + 0.8 * self.rand());
-                let spin = [at[2] * 0.5, (self.rand() - 0.5) * 8.0, -at[0] * 0.5];
+                // Torn out it flies less far than one that only stood there.
+                let free = 1.0 / (1.0 + t.hold / 5000.0);
+                let keep = f64::min(1.15, 0.65 + 60.0 / (t.mass + 60.0)) * (0.3 + 0.7 * free);
+                let hop = (1.2 + f64::min(-z, 25.0) * 0.12 * (0.6 + 0.8 * self.rand())) * free;
+                let spin = [at[2] * 0.5, (self.rand() - 0.5) * 8.0 * free, -at[0] * 0.5];
                 let kind = EventKind::Hit {
                     solid: Some(id), dv, speed: -z, surf: None, launch: Some([at[0] * keep, hop, at[2] * keep]), spin,
                     by: Blow::Body,
                 };
-                self.emit(kind, clamp(-z / 28.0 * f64::min(1.0, 0.35 + t.mass / 120.0), 0.05, 1.0), world, n);
+                self.emit(kind, clamp(-z / 28.0 * f64::min(1.0, 0.35 + t.heft() / 120.0), 0.05, 1.0), world, n);
                 let reach = hit.depth + 0.1;
                 self.dmg().post(id, t, at[0] * reach / -z, at[2] * reach / -z);
             } else if dv > 0.5 {

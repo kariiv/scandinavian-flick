@@ -165,11 +165,7 @@ impl Sound {
             clock,
             sr,
             volumes: Volumes::default(),
-            car: match car.id.as_str() {
-                "vesper" => (0.8, 1.0, 0.72),
-                "tarn" => (0.72, 1.18, 0.8),
-                _ => (0.8, 0.95, 0.85),
-            },
+            car: crate::data::kit(&car.id).sound.mix.into(),
             ratios: car.gears.ratios,
             final_drive: car.gears.final_drive,
             snow,

@@ -28,7 +28,7 @@ impl App {
         let mut l = self.store.data.look_of(&self.store.data.plan.car);
         let all = flick::livery::liveries(&l.car);
         let i = all.iter().position(|x| x.id == l.livery).unwrap_or(0);
-        l.livery = all[(i + 1) % all.len()].id.into();
+        l.livery = all[(i + 1) % all.len()].id.clone();
         l.number = if l.number < 99 { l.number + 1 } else { 16 };
         l
     }
@@ -148,7 +148,7 @@ impl App {
                 match p {
                     Press::Y => self.next_camera(i),
                     Press::Up => self.lamps_two(),
-                    Press::Down => self.drive_key(KeyCode::KeyH),
+                    Press::X => self.drive_key(KeyCode::KeyH),
                     Press::Start => return self.pause(),
                     _ => {}
                 }
@@ -282,7 +282,9 @@ impl App {
         for i in 0..2 {
             let g = &mut *gs[i];
             g.mates = vec![seen[1 - i].clone()];
-            g.cam.look_back = keys(i).is_some_and(|k| k.behind);
+            let mut to = hands[i].glance;
+            keys(i).iter().for_each(|k| (0..3).for_each(|n| to[n] |= k.look[n]));
+            g.cam.snap = if driving { snap(to) } else { None };
             g.cam.look = if driving { [hands[i].sticks[2], hands[i].sticks[3]] } else { [0.0; 2] };
             let [_, _, a, b] = parts[i];
             views[i] = g.cam.update(&g.stage, &g.v, run).fit(a as f32 / b as f32);
@@ -373,7 +375,8 @@ impl App {
 /// What one player does with the keyboard.
 struct Keys {
     drive: Input,
-    behind: bool,
+    /// Left, back, right; two at one keyboard have only back.
+    look: [bool; 3],
     back: bool,
 }
 impl Keys {
@@ -393,7 +396,7 @@ impl Keys {
                 gear_down: two(&[KeyQ], &[Comma]),
                 ..Input::default()
             },
-            behind: two(&[KeyB], &[KeyN]),
+            look: if half.is_none() { [KeyV, KeyB, KeyN].map(|k| keys.contains(&k)) } else { [false, two(&[KeyB], &[KeyN]), false] },
             back: two(&[KeyR], &[Enter]),
         }
     }

@@ -15,7 +15,8 @@ use std::cell::Cell;
 use std::collections::HashMap;
 
 /// What the road is made of.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Kind {
     Gravel,
     Snow,
@@ -51,7 +52,7 @@ impl Course {
         match id {
             "forest" => Some(Course::Forest),
             "snow" => Some(Course::Snow),
-            _ => roads::ROADS.iter().find(|r| r.id == id).map(Course::Real),
+            _ => roads::ROADS.iter().find(|r| r.id == id).map(|r| Course::Real(r)),
         }
     }
     pub fn kind(self) -> Kind {
@@ -261,8 +262,16 @@ pub struct Solid {
     pub r: f64,
     pub h: f64,
     pub mass: f64,
+    /// Work in joules that tears it out of the ground.
+    pub hold: f64,
     pub kind: SolidKind,
     pub down: Cell<bool>,
+}
+impl Solid {
+    /// How heavy it feels: a post in the ground is more than what it weighs.
+    pub fn heft(&self) -> f64 {
+        self.mass + self.hold / 250.0
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SolidKind {
@@ -639,7 +648,7 @@ impl Stage {
         let slippery: &[f64] = match course {
             Course::Forest => &[],
             Course::Snow => &[0.1, 0.24, 0.38, 0.55, 0.66, 0.79, 0.91],
-            Course::Real(r) => r.ice,
+            Course::Real(r) => &r.ice,
         };
         if let Course::Real(r) = course {
             let (run, fall) = if snow { (40, 26.0) } else { (46, 30.0) };
@@ -647,7 +656,7 @@ impl Stage {
                 feats.push(Feat { i, kind: FeatKind::Jump });
                 ramp(&mut c, i, height, run, fall);
             }
-            for (at, height) in r.jumps {
+            for (at, height) in &r.jumps {
                 let i = straight(&feats, *at, 80, 110, 240);
                 feats.push(Feat { i, kind: FeatKind::Jump });
                 ramp(&mut c, i, *height, run, fall);

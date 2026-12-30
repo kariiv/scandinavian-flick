@@ -2,6 +2,26 @@
 use base64::Engine;
 use std::io::Read;
 
+/// Where the game keeps the packed form of a file.
+#[allow(dead_code)]
+pub fn place(name: &str) -> String {
+    let name = match name.strip_prefix("cars/") {
+        Some(n) => {
+            let (car, n) = n.split_once('.').unwrap();
+            match (car.strip_suffix("_low"), n) {
+                (Some(car), _) => format!("cars/{car}/low.glb"),
+                (None, "glb") => format!("cars/{car}/body.glb"),
+                (None, n) => format!("cars/{car}/{n}"),
+            }
+        }
+        None => name.into(),
+    };
+    match name.strip_suffix(".glb") {
+        Some(n) => format!("assets/{n}.model"),
+        None => format!("assets/{name}.br"),
+    }
+}
+
 /// Models and tables: name such as `cars/halden.glb`, and contents.
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/scandinavian-flick.html")).unwrap();

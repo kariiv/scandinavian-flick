@@ -1,4 +1,5 @@
 //! Scandinavian Flick: native Rust port of the browser game.
+pub mod asset;
 pub mod data;
 pub mod jsmath;
 pub mod ai;

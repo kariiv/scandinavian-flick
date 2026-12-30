@@ -10,6 +10,13 @@ pub fn open(b: &[u8]) -> io::Result<Vec<u8>> {
     brotli_decompressor::BrotliDecompress(&mut &b[..], &mut to)?;
     Ok(to)
 }
+/// The same, but gives up when it gets larger than `most`.
+pub fn open_most(b: &[u8], most: usize) -> io::Result<Vec<u8>> {
+    use io::Read;
+    let mut to = Vec::with_capacity(most.min(b.len() * 4));
+    brotli_decompressor::Decompressor::new(b, 1 << 16).take(most as u64 + 1).read_to_end(&mut to)?;
+    if to.len() > most { Err(io::Error::other("too large")) } else { Ok(to) }
+}
 /// Reads `path` from the packed file `path.br`.
 pub fn read(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
     let mut p = path.as_ref().as_os_str().to_owned();

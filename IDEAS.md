@@ -4,9 +4,8 @@ Small and large things that could make the rally feel better. Nothing here is pr
 
 ## Next
 
-1. **A car with rear-wheel drive.**
-2. **A rally in Spain**, and the new Estonian stages in the rally of Estonia.
-3. **Bridges and painted lines on the older stages**, where the map has them.
+1. **A rally in Spain**, and the new Estonian stages in the rally of Estonia.
+2. **Bridges and painted lines on the older stages**, where the map has them.
 
 ## Roads
 
@@ -65,7 +64,9 @@ Done, but for what comes last in this list.
 
 ## Cars
 
-- A light car with front-wheel drive and an old one with rear-wheel drive would feel most different from the three there are.
+- Done: the Strale 2000 K, early 1980s, rear-wheel drive with the engine behind the seats.
+- A light car with front-wheel drive would feel most different from the four there are.
+- A rival who drives the Strale; now they all drive the other three.
 - More cars in each class; then the class can be chosen in multiplayer.
 
 ## People and life
@@ -90,5 +91,6 @@ Done, but for what comes last in this list.
 
 ## Multiplayer
 
+- The host sends a car or road that a guest lacks, as one bundle (`src/asset.rs` makes and checks them already).
 - Solid cars that can touch, as a choice of the host.
 - Choice of a car from a class.

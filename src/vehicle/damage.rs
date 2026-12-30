@@ -400,7 +400,7 @@ impl Damage {
             z: t.z + i,
             r: t.r + 0.04,
             h: if t.h != 0.0 { t.h } else { 2.0 },
-            mass: clamp(t.mass * 0.35, 1.0, 120.0),
+            mass: clamp(t.heft() * 0.35, 1.0, 120.0),
             vx: 0.0,
             vz: 0.0,
             ux: if r > 1e-6 { e / r } else { 0.0 },

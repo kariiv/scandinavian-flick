@@ -3,7 +3,7 @@
 use super::*;
 use crate::livery::livery;
 use crate::map;
-use crate::store::CARS;
+use crate::data::CARS;
 use crate::rally::{self, level};
 use crate::stage::Kind;
 use crate::store::Plan;
@@ -128,13 +128,13 @@ pub(super) fn rows(page: Page, d: &Saved) -> Vec<Row> {
             info("controls", "Controls", "Keyboard, gamepad and steering wheel"),
             info("quit", "Quit", "Until the next stage"),
         ],
-        Page::Garage => vec![
-            v("livery", "Livery", livery(&p.car, &d.look().livery).name, String::new()),
+        Page::Garage => [
+            v("livery", "Livery", &livery(&p.car, &d.look().livery).name, String::new()),
             v("number", "Start number", "", String::new()),
-            row("car0", ""),
-            row("car1", ""),
-            row("car2", ""),
-        ],
+        ]
+        .into_iter()
+        .chain(CARS.iter().map(|_| row("pick", "")))
+        .collect(),
         _ => {
             let tyre = &TYRES[&p.tyre];
             let rivals = level(&d.level);
@@ -320,7 +320,7 @@ impl Menu {
                 let from = 48.0 + ui.width(&r.name, &style(25.0, 500.0));
                 let x = (from + w - 48.0 - vw - 27.0) / 2.0 - 49.0;
                 for (k, c) in look.colours.iter().enumerate() {
-                    ui.framed([x + k as f32 * 35.0, y + 16.0, 28.0, 28.0], 5.0, Color(*c, 1.0), 3.0, INK);
+                    ui.framed([x + k as f32 * 35.0, y + 16.0, 28.0, 28.0], 5.0, Color(c.0, 1.0), 3.0, INK);
                 }
             } else {
                 plate(ui, w - 48.0 - 46.0, y + 13.0, d.number.0);
@@ -331,20 +331,19 @@ impl Menu {
         hints(ui, 0.0, w, h, 48.0, 30.0, &[(&["Q", "E"], "Car"), (&["←", "→"], "Change"), (&["Esc"], "Back")]);
         // The cars, below on the right.
         let s = style(25.0, 700.0);
-        let names = CARS.map(|c| car(c).name.as_str());
-        let wide = names.map(|n| 28.0 + 27.0 + ui.width(n, &s) + 28.0);
+        let wide: Vec<f32> = CARS.iter().map(|c| 28.0 + 27.0 + ui.width(&c.name, &s) + 28.0).collect();
         let all: f32 = wide.iter().sum::<f32>() + 6.0;
         let (mut x, y) = (page[0] - 48.0 - 5.0 - all, h - 48.0 - 69.0);
         ui.framed([x - 5.0, y - 5.0, all + 10.0, 74.0], 8.0, PAPER, 5.0, INK);
-        for (i, n) in names.iter().enumerate() {
-            let (sel, on) = (CARS[i] == d.plan.car, self.at == i + 2);
+        for (i, c) in CARS.iter().enumerate() {
+            let (sel, on) = (c.id == d.plan.car, self.at == i + 2);
             let (bg, fg) = if on { (YELLOW, INK) } else if sel { (INK, PAPER) } else { (PAPER, INK) };
             ui.fill([x, y, wide[i], 64.0], if sel || on { 3.0 } else { 0.0 }, bg);
             ui.text(&(i + 1).to_string(), x + 28.0, y, 64.0, style(25.0, 600.0).wide(76.0), Left, fg);
-            ui.text(n, x + 55.0, y, 64.0, s, Left, fg);
+            ui.text(&c.name, x + 55.0, y, 64.0, s, Left, fg);
             self.spots.push([x, y, wide[i], 64.0]);
             x += wide[i];
-            if i < 2 {
+            if i + 1 < CARS.len() {
                 ui.fill([x, y, 3.0, 64.0], 0.0, INK);
                 x += 3.0;
             }

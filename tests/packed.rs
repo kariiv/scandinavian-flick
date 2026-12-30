@@ -9,14 +9,14 @@ fn like_the_page() {
     std::thread::scope(|s| {
         for (name, b) in &files {
             s.spawn(move || match name.strip_suffix(".glb") {
-                Some(n) => same(n, b),
-                None => assert!(*b == flick::pack::read(format!("assets/{name}")).unwrap(), "{name}"),
+                Some(_) => same(name, b),
+                None => assert!(*b == flick::pack::open(&std::fs::read(page::place(name)).unwrap()).unwrap(), "{name}"),
             });
         }
     });
 }
 fn same(name: &str, b: &[u8]) {
-    let [a, b] = [Model::read(b), Model::load(format!("assets/{name}.model"))];
+    let [a, b] = [Model::read(b), Model::load(page::place(name))];
     let nodes = |m: &Model| m.nodes.iter().map(|n| (n.name.clone(), n.parent, n.world, n.mesh)).collect::<Vec<_>>();
     assert_eq!(nodes(&a), nodes(&b), "{name}");
     let mats = |m: &Model| m.mats.iter().map(|m| (m.name.clone(), m.color, m.base, m.normal, m.blend)).collect::<Vec<_>>();

@@ -8,7 +8,11 @@ const at = code.indexOf('_s={halden') + 3;
 let depth = 0, i = at;
 do { if (code[i] === '{') depth++; if (code[i] === '}') depth--; i++; } while (depth);
 const cars = eval('(' + code.slice(at, i) + ')');
-fs.writeFileSync(__dirname + '/../data/engines.json', JSON.stringify(cars));
+// `mix`, how loud each part is, is the game's own.
+for (const [car, v] of Object.entries(cars)) {
+  const f = `${__dirname}/../assets/cars/${car}/engine.json.br`, z = require('zlib');
+  fs.writeFileSync(f, z.brotliCompressSync(JSON.stringify({ mix: JSON.parse(z.brotliDecompressSync(fs.readFileSync(f))).mix, ...v }, null, 1) + '\n'));
+}
 (0, eval)(code);
 const { EngineCore } = globalThis.__rallyCores;
 const SR = 48000, N = 128, BLOCKS = 1500, THIN = 16;

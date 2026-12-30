@@ -2,7 +2,7 @@
 use crate::data::PropDef;
 use std::sync::LazyLock;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize)]
 pub enum Country {
     Estonia,
     Finland,
@@ -167,6 +167,6 @@ impl Home {
         }
         // Row ends that meet are there once.
         s.dedup_by(|a, b| a == b);
-        PropDef { m, h: self.high * 0.8, s }
+        PropDef { m, hold: 0.0, h: self.high * 0.8, s }
     }
 }

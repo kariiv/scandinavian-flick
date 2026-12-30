@@ -6,13 +6,13 @@
 use super::dsp::{both, one, Bank};
 use libm::{cos, exp, pow, sin};
 use serde::Deserialize;
-use std::collections::BTreeMap;
 use std::f64::consts::PI;
-use std::sync::LazyLock;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Spec {
+    /// Loudness of exhaust, engine bay and gearbox.
+    pub mix: [f64; 3],
     vd: f64,
     cr: f64,
     order: [f64; 4],
@@ -56,6 +56,8 @@ pub struct Spec {
     mech: f64,
     mech_tone: Option<f64>,
     turbo: Option<Turbo>,
+    #[serde(default)]
+    blower: Option<Blower>,
     als: f64,
     pops: f64,
     fuel_cut: f64,
@@ -64,6 +66,12 @@ pub struct Spec {
     g_ex: f64,
     g_bay: f64,
     g_gear: f64,
+}
+/// A compressor driven by the engine: how often its lobes pass in one turn, and how loud.
+#[derive(Deserialize)]
+struct Blower {
+    lobes: f64,
+    gain: f64,
 }
 #[derive(Deserialize)]
 struct Turbine {
@@ -92,9 +100,6 @@ struct Gears {
     level: f64,
     prim: f64,
 }
-static SPECS: LazyLock<BTreeMap<String, Spec>> =
-    LazyLock::new(|| serde_json::from_slice(&crate::built_in!("engines.json")).expect("engines.json"));
-
 /// What the car is doing, sent many times a second. Flags are 0 to 1.
 #[derive(Clone, Copy, Debug)]
 pub struct State {
@@ -201,7 +206,7 @@ pub struct Engine {
     dcx: f64, dcy: f64, jet_e: f64, lj: f64, lj2: f64, n_in1: f64, n_in2: f64, in_env: f64,
     sb: Bank, mb: Bank, cb: Bank, kb: Bank, fb: Bank, d_pl: [f64; 4],
     mech_x: f64, fuel: f64, e1: f64, e2: f64, e3: f64, ke1: f64, ke2: f64, ke3: f64,
-    lim_t: f64, cut_n: bool, cut_ph: f64, was_thr: f64, lift: f64, spool: f64, tph: f64, tfm: f64,
+    lim_t: f64, cut_n: bool, cut_ph: f64, was_thr: f64, lift: f64, spool: f64, tph: f64, bph: f64, tfm: f64,
     fl: f64, fl_ph: f64, fl_b1: f64, fl_b2: f64, bov: f64, bv1: f64, bv2: f64, rush1: f64, rush2: f64,
     g1: f64, g2: f64, g3: f64, g_in: f64, g_out: f64, shaft: f64, g_load: f64, gj: f64, gl1: f64,
     gate: f64, wob: f64, wob2: f64, kx: f64, kl: f64, fx: f64, fz: f64, fan_p: f64, fan_v: f64, fan_a: f64,
@@ -212,7 +217,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(sr: f64, car: &str) -> Engine {
-        let t = &SPECS[car];
+        let t = &crate::data::kit(car).sound;
         let u = t.vd / (t.cr - 1.0);
         let l = 0.29;
         let lift = |x: usize, a: f64, z: f64| {
@@ -277,7 +282,7 @@ impl Engine {
             d_pl: [0.0; 4],
             mech_x: 0.0, fuel: 0.0, e1: 0.0, e2: 0.0, e3: 0.0,
             ke1: exp(-1.0 / (sr * 12e-5)), ke2: exp(-1.0 / (sr * 0.0011)), ke3: exp(-1.0 / (sr * 0.007)),
-            lim_t: 0.0, cut_n: false, cut_ph: 0.0, was_thr: 0.0, lift: 0.0, spool: 0.0, tph: 0.0, tfm: 0.0,
+            lim_t: 0.0, cut_n: false, cut_ph: 0.0, was_thr: 0.0, lift: 0.0, spool: 0.0, tph: 0.0, bph: 0.0, tfm: 0.0,
             fl: 0.0, fl_ph: 0.0, fl_b1: 0.0, fl_b2: 0.0, bov: 0.0, bv1: 0.0, bv2: 0.0, rush1: 0.0, rush2: 0.0,
             g1: 0.0, g2: 0.0, g3: 0.0, g_in: 0.0, g_out: 0.0, shaft: 0.0, g_load: 0.0, gj: 0.0, gl1: 0.0,
             gate: 0.0, wob: 0.0, wob2: 0.0, kx: 0.0, kl: 0.0, fx: 0.0, fz: 0.0, fan_p: 0.0, fan_v: 0.0, fan_a: 0.0,
@@ -853,6 +858,12 @@ impl Engine {
                     turbo += self.bv1 * self.bov * 0.42 * q.blow_gain;
                     self.bov *= 1.0 - 7.5 * y;
                 }
+            }
+            if let Some(b) = &l.blower {
+                self.bph += self.rpm / 60.0 * b.lobes * mt;
+                wrap(&mut self.bph);
+                let p = self.bph;
+                turbo += (sin(p) + 0.45 * sin(2.0 * p + 0.4) + 0.2 * sin(3.0 * p + 1.1)) * b.gain * st * (0.3 + 0.7 * rt) * (1.0 + 0.25 * z);
             }
             let inlet = (rh + hiss) * l.in_gain;
             let mut kt = inlet + block * 11.0 + valves * 2.6 + turbo;

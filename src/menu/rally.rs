@@ -305,7 +305,7 @@ impl Menu {
     /// The stages of the weekend.
     fn plan(&mut self, ui: &mut Ui, page: [f32; 2], d: &Saved, r: Option<&Rally>) {
         let (w, h) = (1285.0, page[1]);
-        let all = r.map_or_else(|| rally::stops(rally::event(&d.event).legs()), |r| r.stops.clone());
+        let all = r.map_or_else(|| rally::stops(&rally::event(&d.event).legs), |r| r.stops.clone());
         sheet(ui, w, h);
         let long: f64 = all.iter().map(|s| s.length).sum();
         let facts = [
@@ -793,7 +793,7 @@ impl Menu {
         }
         if jobs > 0 {
             hints(ui, 0.0, w, h, 48.0, 30.0, &[(&["Enter"], "Repair"), (&["X"], "Best plan"), (&["→"], "Tyres, setup")]);
-            self.damage(ui, [w + 5.0, h], page[0] - 680.0 - w - 5.0);
+            self.damage(ui, [w + 5.0, h], page[0] - 680.0 - w - 5.0, &r.car);
         }
 
         // The car, on the right.
@@ -900,7 +900,7 @@ impl Menu {
     }
 
     /// The car from above with what is broken.
-    fn damage(&self, ui: &mut Ui, [x, h]: [f32; 2], w: f32) {
+    fn damage(&self, ui: &mut Ui, [x, h]: [f32; 2], w: f32, id: &str) {
         let mw = (w - 36.0).min(800.0);
         let mh = mw * 228.0 / 440.0;
         let y = h - mh - 79.0;
@@ -911,7 +911,17 @@ impl Menu {
         let hull = r#"<path d="M58 49H392Q420 53 424 84V156Q420 187 392 191H58Q22 189 17 156V84Q22 51 58 49z"/>"#;
         ui.icon(&format!(r#"<g fill="currentColor">{hull}</g>"#), view, at, WHITE);
         ui.icon(&edge(hull, 3.0), view, at, INK);
+        // With the engine behind the seats it is drawn there, and the tank in front.
+        let behind = crate::data::structure(id).parts.get("engine").is_some_and(|e| e.bounds.min[2] < 0.0);
         for (id, shape, wire) in PARTS {
+            let aside = match id {
+                "engine" | "airbox" | "gearbox" if behind => 200,
+                "fuel_cell" if behind => -272,
+                _ => 0,
+            };
+            let moved = format!(r#"<g transform="translate({aside} 0)">{shape}</g>"#);
+            let shape = if aside == 0 { shape } else { moved.as_str() };
+            let wire = if behind && id == "driveline" { "" } else { wire };
             let job = self.work.items.iter().enumerate().find(|j| j.1.id == id);
             let fixed = job.is_some_and(|j| self.work.repairs.contains(&j.1.id));
             let here = job.is_some_and(|j| j.0 == self.at);

@@ -14,7 +14,7 @@ use table::Table;
 use wire::{Bad, Keys, Kind, Pose};
 
 /// Raise it when packets, stages or the way cars drive change: only equal games can play together.
-pub const PROTO: u8 = 10;
+pub const PROTO: u8 = 11;
 /// Players with the host.
 pub const MOST: usize = 8;
 /// Seconds from the last player being ready to the first start: a word from the co-driver and the countdown.

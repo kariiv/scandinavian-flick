@@ -196,6 +196,8 @@ pub struct Hands {
     pub triggers: [f64; 2],
     /// Held.
     pub view: bool,
+    /// Left, down and right of the direction pad, held: to look that way.
+    pub glance: [bool; 3],
     /// Something was touched.
     pub used: bool,
     /// The device in use went away.
@@ -211,6 +213,28 @@ fn trigger(v: f64) -> f64 {
     ((v - 0.05) / 0.95).clamp(0.0, 1.0)
 }
 
+/// Up, down, left and right of the direction pad. Some gamepads have buttons there, others two axes.
+fn cross(p: &gilrs::Gamepad) -> [bool; 4] {
+    let [x, y] = [Axis::DPadX, Axis::DPadY].map(|a| p.value(a));
+    let button = [Button::DPadUp, Button::DPadDown, Button::DPadLeft, Button::DPadRight].map(|b| p.is_pressed(b));
+    let axis = [y > 0.5, y < -0.5, x < -0.5, x > 0.5];
+    std::array::from_fn(|i| button[i] || axis[i])
+}
+/// What an axis of the direction pad presses when it goes from one value to another.
+fn pushed(a: Axis, was: f64, now: f64) -> Option<Press> {
+    let way = |v: f64| if v.abs() > 0.5 { v.signum() as i8 } else { 0 };
+    if way(was) == way(now) {
+        return None;
+    }
+    match (a, way(now)) {
+        (Axis::DPadY, 1) => Some(Press::Up),
+        (Axis::DPadY, -1) => Some(Press::Down),
+        (Axis::DPadX, -1) => Some(Press::Left),
+        (Axis::DPadX, 1) => Some(Press::Right),
+        _ => None,
+    }
+}
+
 /// How a gamepad is held now.
 fn read(p: &gilrs::Gamepad) -> Hands {
     let axis = |a: Axis| p.value(a) as f64;
@@ -219,11 +243,13 @@ fn read(p: &gilrs::Gamepad) -> Hands {
         trigger(v.max(axis(z)))
     };
     let down = |b: Button| p.is_pressed(b);
+    let [_, back, left, right] = cross(p);
     let triggers = [trig(Button::LeftTrigger2, Axis::LeftZ), trig(Button::RightTrigger2, Axis::RightZ)];
     Hands {
         sticks: [Axis::LeftStickX, Axis::LeftStickY, Axis::RightStickX, Axis::RightStickY].map(|a| stick(axis(a))),
         triggers,
         view: down(Button::Select),
+        glance: [left, back, right],
         drive: Input {
             throttle: triggers[1],
             brake: triggers[0],
@@ -280,21 +306,26 @@ impl Pads {
                     format!("{} {u}", p.os_name())
                 });
                 let mut set = |c: gilrs::ev::Code, v: f32| {
-                    self.raw.insert((name.clone(), c.into_u32()), v as f64);
+                    self.raw.insert((name.clone(), c.into_u32()), v as f64).unwrap_or(0.0)
                 };
                 match e.event {
                     EventType::ButtonPressed(b, c) => {
-                        set(c, 1.0);
+                        _ = set(c, 1.0);
                         self.active = Some(e.id);
                         h.used = true;
                         let p = BUTTONS.iter().find(|x| x.0 == b).map(|x| x.1);
                         h.pressed.extend(p);
                         self.said.extend(p.map(|p| (id, p)));
                     }
-                    EventType::ButtonReleased(_, c) => set(c, 0.0),
-                    EventType::ButtonChanged(_, v, c) => set(c, v),
-                    EventType::AxisChanged(_, v, c) => {
-                        set(c, v);
+                    EventType::ButtonReleased(_, c) => _ = set(c, 0.0),
+                    EventType::ButtonChanged(_, v, c) => _ = set(c, v),
+                    EventType::AxisChanged(a, v, c) => {
+                        if let Some(p) = pushed(a, set(c, v), v as f64) {
+                            self.active = Some(e.id);
+                            h.used = true;
+                            h.pressed.push(p);
+                            self.said.push((id, p));
+                        }
                         if v.abs() > 0.4 && g.gamepad(e.id).mapping_source() != gilrs::MappingSource::None {
                             self.active = Some(e.id);
                         }
@@ -322,11 +353,10 @@ impl Pads {
         let pad = self.g.as_ref().zip(self.active).and_then(|(g, id)| g.connected_gamepad(id));
         if let Some(p) = pad {
             let r = read(&p);
-            (h.sticks, h.triggers, h.view, h.drive) = (r.sticks, r.triggers, r.view, r.drive);
+            (h.sticks, h.triggers, h.view, h.glance, h.drive) = (r.sticks, r.triggers, r.view, r.glance, r.drive);
             let axis = |a: Axis| p.value(a) as f64;
-            let down = |b: Button| p.is_pressed(b);
-            let held = BUTTONS[..4].iter().find(|b| down(b.0)).map(|b| b.1);
-            let pushed = || {
+            let held = cross(&p).iter().zip(&BUTTONS).find(|c| *c.0).map(|c| c.1 .1);
+            let leant = || {
                 let [x, y] = [axis(Axis::LeftStickX), axis(Axis::LeftStickY)];
                 if x.abs().max(y.abs()) < 0.5 {
                     None
@@ -337,7 +367,7 @@ impl Pads {
                 }
             };
             by_stick = held.is_none();
-            push_now = held.or_else(|| if push { pushed() } else { None }).filter(|_| menu);
+            push_now = held.or_else(|| if push { leant() } else { None }).filter(|_| menu);
         }
         let gamepad = pad.is_some_and(|p| {
             let name = self.names.get(&p.id().into());
@@ -414,6 +444,16 @@ mod tests {
 
     fn raw(v: &[(&str, u32, f64)]) -> Raw {
         v.iter().map(|(d, c, v)| ((d.to_string(), *c), *v)).collect()
+    }
+
+    /// A direction pad made of two axes, which tell their values again and again.
+    #[test]
+    fn cross_of_axes() {
+        use Axis::{DPadX, DPadY, LeftStickX};
+        let say = |a, l: &[f64]| l.windows(2).map(|w| pushed(a, w[0], w[1])).collect::<Vec<_>>();
+        assert_eq!(say(DPadX, &[0.0, -1.0, -1.0, 1.0, 0.0]), [Some(Press::Left), None, Some(Press::Right), None]);
+        assert_eq!(say(DPadY, &[0.0, 1.0, 0.0, -1.0]), [Some(Press::Up), None, Some(Press::Down)]);
+        assert_eq!(say(LeftStickX, &[0.0, 1.0]), [None]);
     }
 
     /// A wheel with its pedals on a box of their own, as they come from the factory: resting at

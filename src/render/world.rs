@@ -249,7 +249,7 @@ impl Tailor {
 }
 impl Dressed {
     fn new(dev: &wgpu::Device, q: &wgpu::Queue, look: &Look) -> Dressed {
-        let mut model = Model::load(format!("assets/cars/{}.model", look.car));
+        let mut model = crate::data::kit(&look.car).body();
         if let Some(i) = model.mats.iter().find(|m| m.name == "paint").and_then(|m| m.base) {
             look.paint(&mut model.images[i]);
         }
@@ -270,7 +270,7 @@ pub struct Paint {
 }
 impl Paint {
     fn new(dev: &wgpu::Device, q: &wgpu::Queue, look: &Look) -> Paint {
-        let mut model = Model::load(format!("assets/cars/{}.model", look.car));
+        let mut model = crate::data::kit(&look.car).body();
         let i = model.mats.iter().find(|m| m.name == "paint").and_then(|m| m.base);
         let view = i.map(|i| {
             let mut i = model.images.swap_remove(i);

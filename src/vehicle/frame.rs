@@ -673,8 +673,10 @@ impl Frame {
         }
         for r in &mut solids {
             const N: f64 = 0.02;
+            // The end of the car it sits in.
+            let end = if r.z[0] > 0.0 { zone::FRONT } else { zone::REAR };
             for (k, q) in b.i.iter().enumerate() {
-                if q.kind != kind::FREE || q.zone != zone::FRONT {
+                if q.kind != kind::FREE || q.zone != end {
                     continue;
                 }
                 let side = (q.z > r.z[r.z.len() - 1] + N) as u8

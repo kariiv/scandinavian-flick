@@ -1,6 +1,6 @@
 # Scandinavian Flick
 
-A rally game in Rust: five rallies against fourteen rivals, fifteen stages (thirteen on real roads), three cars, damage, a co-driver, ghosts, replays, a photo mode and multiplayer.
+A rally game in Rust: five rallies against fourteen rivals, fifteen stages (thirteen on real roads), four cars, damage, a co-driver, ghosts, replays, a photo mode and multiplayer.
 It draws with [wgpu](https://wgpu.rs) and is a native program; no browser is involved.
 
 | System | State |
@@ -120,7 +120,7 @@ The rally is saved after every stage and service, so you can leave and continue 
 | Monte Carlo | Col de Braus, Col de Turini | Asphalt with patches of ice |
 | Estonia | Prangli, Nõuni, Postitee | Fast gravel, and asphalt on the old Tartu–Võru post road |
 
-The lists of stages are in `data/rallies.json` (Northland: `data/rally.json`); rebuild after changing them.
+Each rally is a file in `assets/rallies` with its stages; the game reads it at the start. A rally that needs a road which is not there is left out.
 
 Under Single stage the stages are sorted by country; the two invented ones are under "Other".
 
@@ -170,26 +170,65 @@ The stages lie on roads known from rallies or typical of the country; start and 
 
 Credits:
 
-- Roads, land and buildings: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, Open Database License (ODbL). The files in `data/roads` are made from this data and fall under the same licence.
+- Roads, land and buildings: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, Open Database License (ODbL). The files `assets/roads/*/land.road.br` are made from this data and fall under the same licence.
 - Heights: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS, by Mapzen/Tilezen, from [several public sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
 
 ### Add a road
 
-The game does not need this; the finished files are in `data/roads`.
+The game does not need this; the finished files are in `assets/roads`.
 
 1. Add the road to `ROADS` in `tools/roads.py`: a few places it passes, as latitude and longitude.
 2. Save two answers of the [Overpass API](https://overpass-turbo.eu) as JSON in a folder, here `map`. `S,W,N,E` is a box reaching at least 1 km beyond the road:
    - `map/all_NAME.json`: `[out:json];(way(S,W,N,E)[highway];way(S,W,N,E)[natural];way(S,W,N,E)[landuse];way(S,W,N,E)[building];);out tags geom(S,W,N,E);`
    - `map/rel_NAME.json`: `[out:json];relation(S,W,N,E)[~"^(natural|landuse)$"~"."];out tags geom;`
-3. Run `python3 -I tools/roads.py map data/roads NAME`. It fetches the heights itself.
-4. Describe the road in `src/stage/roads.rs` and `data/courses.json`, and put it in a rally in `data/rallies.json`.
+3. Run `python3 -I tools/roads.py map assets/roads NAME`. It fetches the heights itself and writes `assets/roads/NAME/land.road`.
+4. Describe the road in `assets/roads/NAME/road.json`; copy that of a similar road (open it first, see below) and change it (`Road` in `src/stage/roads.rs` explains the values). To use it in a rally, add it to a file in `assets/rallies`.
 5. Let the computer drive it for the times of the rivals, then check everything:
 
    ```sh
-   cargo test --release --test roads times -- --ignored --nocapture > times.txt
+   FLICK_UNTIMED=1 FLICK_ROADS=NAME cargo test --release --test roads times -- --ignored --nocapture > times.txt
    python3 tools/times.py times.txt
+   cargo run --release --example bundle -- pack
    cargo test --test roads
    ```
+
+## Cars and roads are folders
+
+All that belongs to a car or road lies in one folder. The game finds the folders by itself: no list names them, and adding one changes no other file.
+
+| `assets/cars/NAME` | |
+| --- | --- |
+| `car.json` | Name, weight, engine power, gears, springs; `order` is its place in the garage |
+| `look.json` | Paint, start numbers, cockpit, lamps, wipers, colour of flying paint |
+| `engine.json` | Its sound |
+| `damage.json`, `skin.bin.br` | What can bend and break |
+| `body.model` | The model |
+| `times.json` | Only for a car made after the roads: the rivals' times with it. Where a time is missing, the game estimates it |
+
+| `assets/roads/NAME` | |
+| --- | --- |
+| `road.json` | Name, country, weather to choose from, place and date for the sun, and how the road is built |
+| `times.json` | The rivals' times |
+| `land.road.br` | Line, heights, woods, lakes and houses. Forest and Snow have none: the program makes their land |
+
+If a file is missing or damaged, that car or road is left out and the game says which file it was (in the terminal). Tables are read at the start; models and land only when they are needed. Any file may be plain or packed (`NAME.br`), but not both.
+
+In the project the tables are packed, as `car.json.br` and so on. To change one, open its folder, edit the `.json` files, try them in the game as they are, and pack the folder again:
+
+```sh
+cargo run --release --example bundle -- open assets/cars/tarn
+cargo run --release --example bundle -- pack assets/cars/tarn
+```
+
+Without a folder both do it for all cars and roads. The rallies in `assets/rallies` stay plain. `low.model` is not read by the game, only by a test.
+
+A whole folder can also be one packed file, which works in place of the folder:
+
+```sh
+cargo run --release --example bundle -- cars strale strale.bundle
+```
+
+Every bundle carries a checksum, and only the files named above can be in it. The game does not send bundles in multiplayer yet.
 
 ## Controls
 
@@ -199,7 +238,7 @@ The game does not need this; the finished files are in `data/roads`.
 | Space | Handbrake |
 | Q / E | Gear down / up |
 | C | Next camera |
-| B | Look back |
+| V / B / N | Look left / back / right, as long as it is held; two together look between them |
 | L | Lamps |
 | R (hold) | Back on the road, +10 s |
 | H | Display |
@@ -211,15 +250,17 @@ The game does not need this; the finished files are in `data/roads`.
 
 **From road to road:** Kintsli, Põlgaste and Las Ramblas turn off at real crossings, between gravel, narrow lanes, grey asphalt and black tarmac with painted lines. `turns` in `tools/roads.py` writes into the road file what each part is: width, surface, lines and bridges. Kintsli and Põlgaste each cross a bridge.
 
-**Desert:** Tabernas and Las Ramblas lie in the dry south-east of Spain: sand and stones, dry bushes, agaves and dead trunks. `desert` in `src/stage/roads.rs` turns this on for a stage.
+**Desert:** Tabernas and Las Ramblas lie in the dry south-east of Spain: sand and stones, dry bushes, agaves and dead trunks. `desert` in a stage's `road.json` turns this on for a stage.
 
 **Mixed ground:** on the real roads every spot is a mixture of kinds: sand on dry rises, mud in hollows and beside lakes, clay in the fields, grass in the middle of the road, stones where cars cut corners or side roads join, bare patches in worn snow. The same mixture sets the look, the grip, the dust, the dirt on the car and the sound. The two made-up stages keep the ground of the original. `src/stage/soil.rs` lays it out, and `cargo run --release --example ground nouni` prints what a road is made of.
 
-**Weather:** clear, cloudy, mist, rain and snowfall, chosen under **Conditions**. Each stage offers those that suit it (`data/courses.json`). The weather and the start time are chosen separately, and neither changes the other.
+**Weather:** clear, cloudy, mist, rain and snowfall, chosen under **Conditions**. Each stage offers those that suit it (`road.json`). The weather and the start time are chosen separately, and neither changes the other.
 
 **Asphalt:** these tyres grip best at a small angle, so with keys or a stick the steering stops close to it, and a corner taken with the key held down is not a slide. The handbrake still starts one, with either gearbox. Black marks stay only where a tyre really slides (over 4 m/s), so not from rolling, turning or braking with ABS. Ice on the passes is pale all over, exactly where it is slippery. `tests/asphalt.rs` holds all this, `cargo run --release --example asphalt` compares the hard and soft tyres with the earlier ones, and `cargo run --release --example grip FILE.replay 1` prints what the tyres did in a saved drive, second by second.
 
 **Kinds of road:** the map of a stage tells how many percent of it are gravel, asphalt, tarmac with lines, snow or ice (`ground` in `src/map.rs`).
+
+**Strale 2000 K:** a rear-wheel-drive car of the early 1980s with a supercharged engine behind the seats, 305 hp and 1000 kg. It puts its power down better than the Tarn and turns in when you lift off. The original game has no such car: `tools/strale.py` makes its body, paint, crash cloth and crash structure from the Tarn's in Blender (the commands are at the top of that file). `tests/strale.rs` checks that it stays whole on the road and that its engine suffers when the tail is hit, not the nose.
 
 **Rain:** on gravel and asphalt. Asphalt loses about a quarter of its grip and gravel a tenth; soft tyres cope best, hard ones worst (`rain` in `data/tyres.json`, the ground in `TyreSet::on`). The computer drives to suit, and rivals have their own times for the wet. One stage each in Finland, Monte Carlo and Estonia is wet. Puddles lie in the ruts, at the edges and in hollows (`src/stage/pools.rs`). The car, the computer and the picture use the same depths: a wheel in a puddle is held back and pulls the car to that side, and at speed the tyres ride up on the water. After a change to grip or puddles, `FLICK_RAIN=1` before the command in `tools/times.py` measures those times again.
 
@@ -231,7 +272,7 @@ The game does not need this; the finished files are in `data/roads`.
 
 In the menus: arrows and Enter, Esc to go back, or the mouse. In the garage Q / E change the car, and the mouse or the right stick turns the camera round it. H hides the page to show only the car.
 
-Gamepads work when plugged in. Steering wheels are set up in the game under Controls.
+Gamepads work when plugged in: left, down and right on the direction pad look that way at once, the right stick looks around freely, up is the lamps and X hides the display. Photo mode is in the pause menu. Steering wheels are set up in the game under Controls.
 
 ## Options
 
@@ -244,7 +285,7 @@ cargo run --release -- --stage snow --car vesper --camera cockpit
 | Option | Values |
 | --- | --- |
 | `--stage` | `forest`, `snow`, `ouninpohja`, `lankamaa`, `vargasen`, `ransby`, `turini`, `braus`, `prangli`, `nouni`, `postitee`, `kintsli`, `polgaste`, `tabernas`, `rambla` |
-| `--car` | `halden`, `vesper`, `tarn` |
+| `--car` | `halden`, `vesper`, `tarn`, `strale` |
 | `--light` | Weather: `evening` (clear), `cloudy`, `mist`, `rain` on gravel; `clear`, `cloudy`, `night` (snowfall) on snow; `clear`, `cloudy`, `mist`, `rain` on asphalt |
 | `--clock 21:30` | Time of day at the start; the sun stands where it really would |
 | `--camera` | `chase`, `far`, `bonnet`, `cockpit`, `bumper` |
@@ -310,7 +351,7 @@ Two tests use the real Internet and so run only when asked:
 cargo test --test net_live -- --ignored --nocapture
 ```
 
-Several tests compare the driving, damage and sound with numbers recorded from the original game.
+Several tests compare the driving, damage and sound with numbers recorded from the original game. Three things differ on purpose, on every stage: a guardrail is solid along its whole length, a post that falls no longer drags the bodywork from where an earlier one lay, and signs stand on steel posts in the ground, which take some speed from the car when it tears them out (`hold` in `data/props.json`, in kJ). The car, its damage and its handling follow the same rules on all stages; a stage only brings its road, ground and objects.
 They have only been run on macOS. Tiny rounding differences on Windows could make some of them fail
 without anything being wrong with the game.
 
@@ -319,9 +360,10 @@ without anything being wrong with the game.
 | Folder | Contents |
 | --- | --- |
 | `src` | The game; `src/render` draws, `src/vehicle` is the car, `src/audio` the sound |
-| `assets` | Models, pictures and sounds, packed; needed to play |
-| `data` | Cars, tyres, stages and other numbers; packed and built into the program by `build.rs` |
+| `assets` | Cars, roads, rallies, models, pictures and sounds; needed to play |
+| `data` | Tyres, surfaces, drivers and other numbers shared by all cars and roads; packed and built into the program by `build.rs` |
 | `tests` | Tests and the recorded numbers they compare with |
+| `tools/strale.py`, `tools/shape.py`, `examples/car.rs` | Make the Strale's model with Blender |
 | `tools/roads.py`, `tools/times.py` | Make the real roads and the rivals' times |
 | `src/stage/homes.rs`, `src/stage/scatter/farms.rs`, `src/render/homes.rs` | Buildings of a country: their sizes and what can be hit; where they stand; their shapes and surfaces, made in code when a stage loads. For all real roads |
 | The rest of `tools`, `reference`, `scandinavian-flick.html` | The original browser game and scripts that took data from it; needed for packing and its test, not to build or play |

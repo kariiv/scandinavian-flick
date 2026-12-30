@@ -48,7 +48,7 @@ fn key_held() {
 #[test]
 fn abs() {
     let st = braus();
-    for c in CARS.iter() {
+    for c in CARS.iter().copied() {
         let tyre = &TYRES["tarHard"];
         let mut v = Vehicle::new(c, &st, Default::default());
         v.settings.damage = 0.0;
@@ -85,7 +85,7 @@ fn abs() {
 fn ice() {
     let st = braus();
     let at = st.ice.iter().position(|v| *v > 0.9).unwrap();
-    for c in CARS.iter() {
+    for c in CARS.iter().copied() {
         for tyre in ["tarSoft", "tarHard"] {
             let mut v = rolling(&st, &c.id, tyre, at, 40.0);
             let (p, mut t) = (v.pos, 0.0);

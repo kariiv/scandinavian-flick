@@ -3,7 +3,7 @@
 use super::glb::Model;
 use super::tex::{self, Img};
 use super::world::Inst;
-use crate::data::{car, structure};
+use crate::data::{car, structure, style, Lamps};
 use crate::stage::pools::FILM;
 use crate::vehicle::skin::SkinData;
 use crate::vehicle::Vehicle;
@@ -77,15 +77,6 @@ struct Seat {
 }
 const TRIM: u8 = 127;
 const MOVING: u8 = 128;
-/// Compression after which the drawn suspension gives less, metres.
-fn bump(id: &str) -> f32 {
-    match id {
-        "halden" => 0.085,
-        "vesper" => 0.06,
-        _ => 0.042,
-    }
-}
-
 /// Which model vertices follow which nodes.
 struct Binder {
     d: &'static SkinData,
@@ -304,16 +295,9 @@ pub const PALE: [f32; 3] = [0.45, 0.8, 1.0];
 
 pub const NODE_SIZE: usize = 48;
 
-/// Foot of the windscreen, and how high it goes for each metre along the glass.
-fn foot(car: &str) -> f32 {
-    if car == "tarn" { 0.9 } else { 0.93 }
-}
-fn height(car: &str) -> f32 {
-    if car == "halden" { 0.5 } else { 0.62 }
-}
 /// Whether the car carries its extra lamps.
 pub fn pod(car: &str, night: bool) -> bool {
-    car != "vesper" || night
+    style(car).pod == Lamps::Always || night
 }
 
 impl Body {
@@ -332,7 +316,7 @@ impl Body {
         let prims: BTreeMap<(usize, usize), (usize, usize)> =
             data.prims.iter().map(|p| ((p[0], p[1]), (p[2], p[3]))).collect();
         let at = |n: &str| m.find(n).map_or(Vec3::ZERO, |i| m.nodes[i].world.w_axis.truncate());
-        let (marks, wipers) = super::wiper::find(m, id, foot(id), height(id));
+        let (marks, wipers) = super::wiper::find(m, id, style(id).glass.foot, style(id).glass.high);
         // Pieces inside that move by themselves and are not part of the bodywork.
         let apart = |n: &str| {
             n.starts_with("needle_")
@@ -504,11 +488,7 @@ impl Body {
         };
         // The brake lamps' middles, moved to the back of the car.
         let (w, l) = (car(id).body.w as f32, car(id).body.l as f32);
-        let high = match id {
-            "halden" => 0.82,
-            "vesper" => 0.8,
-            _ => 0.62,
-        };
+        let high = style(id).tail_height;
         let tails = [1.0, -1.0].map(|s| Vec3::new(s * w * 0.38, high, 0.02 - l / 2.0));
         let mut pods: Vec<_> = m.nodes.iter().filter(|n| n.name.starts_with("pod_")).collect();
         pods.sort_by(|a, b| a.name.cmp(&b.name));
@@ -562,7 +542,7 @@ impl Body {
         let still = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
         let mut t = hurt.map_or(vec![still; self.names.len()], |(_, p)| p.t.clone());
         let mut inst = [Inst { m: super::plants::rows(&body), ex: [0.0; 4] }; 9];
-        let top = bump(&self.id);
+        let top = style(&self.id).bump;
         self.shown = [true; 9];
         for i in 0..4 {
             let w = &v.wheels[i];
@@ -644,7 +624,7 @@ impl Body {
             self.seen.fill(u32::MAX);
         }
         self.bent = bent.is_some();
-        let high = height(&self.id);
+        let high = style(&self.id).glass.high;
         let soil: [f32; 3] = if snow { [0.83, 0.87, 0.93] } else { [0.43, 0.345, 0.25] };
         use crate::vehicle::faults::LAMP_HL;
         // Lamps are as bright in the picture at night as by day: strengths are over the exposure.
@@ -672,8 +652,8 @@ impl Body {
             (true, false) => 26.0,
             _ => 7.0,
         };
-        // On one car the brake lamps are separate; on the others the tail lamps get brighter too.
-        let tail = if on.on { 1.5 } else { 0.0 } + if self.id == "tarn" { 0.0 } else { brake * 3.0 };
+        // On some cars the brake lamps are separate; on others the tail lamps get brighter too.
+        let tail = if on.on { 1.5 } else { 0.0 } + if style(&self.id).brake_in_tail { brake * 3.0 } else { 0.0 };
         let pod_ok = self.names.get("lamp_pod").is_none_or(|p| t[*p][3] > 0.5) as u8 as f32;
         let pod = if on.on && self.pod { if on.night { 40.0 } else { 20.0 } } else { 0.0 };
         let mut lamp = [[0.0; 4]; 9];
@@ -710,11 +690,8 @@ impl Body {
             let l = lamp[8].map(|x| x * bright * 0.09);
             shine(*p, "lamp_pod", [l[0], l[1], l[2]], 1.0);
         }
-        let shell = match self.id.as_str() {
-            "halden" => [243.0, 244.0, 241.0, 255.0],
-            "vesper" => [249.0, 178.0, 0.0, 255.0],
-            _ => [200.0, 76.0, 11.0, 255.0],
-        };
+        let [r, g, b] = style(&self.id).shell.parts().map(f32::from);
+        let shell = [r, g, b, 255.0];
         let sweep = if self.wipers.all.len() == 1 { [-1.42, 1.3, 0.0, 0.0] } else { [-1.4, 0.15, -1.4, 0.15] };
         let (mut wipe, mut rest) = ([[0.0, 0.0, 0.0, -1.0]; 2], [[0.0; 4]; 2]);
         for (i, w) in self.wipers.all.iter().enumerate() {
@@ -739,7 +716,7 @@ impl Body {
             crack: hurt.map_or([[0.0; 4]; 3], |(_, p)| p.crack),
             soil: [soil[0], soil[1], soil[2], 0.0],
             dirt: { let [d, m, s] = if on.dirt { v.dirt } else { [0.0; 3] }; [d, m, s, v.car.wheelbase / 2.0].map(|x| x as f32) },
-            size: [v.car.body.l as f32 / 2.0, foot(&self.id), on.inside as u8 as f32, self.splash],
+            size: [v.car.body.l as f32 / 2.0, style(&self.id).glass.foot, on.inside as u8 as f32, self.splash],
             wipe,
             sweep,
             rest,
@@ -779,12 +756,12 @@ impl Body {
         for (n, to) in s.needles.iter_mut().zip(shown) {
             *n += (to - *n) * near(22.0);
         }
-        let s = *s;
+        let (s, style) = (*s, style(&self.id));
         for (k, j) in self.joints.iter().enumerate() {
             let q = match k {
                 0 => Quat::from_axis_angle(j.axis, s.wheel),
                 1 | 2 => {
-                    out[k + 1] = [j.at.extend(if self.id == "vesper" { 0.05 } else { 0.3 }).to_array(), j.hand.extend(0.0).to_array()];
+                    out[k + 1] = [j.at.extend(style.shoulder).to_array(), j.hand.extend(0.0).to_array()];
                     continue;
                 }
                 3 => Quat::IDENTITY,
@@ -793,11 +770,8 @@ impl Body {
                 _ => {
                     let (x, [lo, hi]) = (s.needles[k - 5], DIALS[k - 5]);
                     let part = (x - lo) / (hi - lo);
-                    let a = if self.id == "vesper" {
-                        2.35619 - 4.71238 * part.clamp(0.0, 1.02) - j.turned
-                    } else {
-                        -4.712389 * part.clamp(0.0, 1.03)
-                    };
+                    let n = &style.needles;
+                    let a = n.first + n.sweep * part.clamp(0.0, n.past) - if n.own { j.turned } else { 0.0 };
                     Quat::from_axis_angle(j.axis, a)
                 }
             };

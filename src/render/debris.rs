@@ -362,11 +362,7 @@ impl Wreck {
             live: 0,
             spot_head: 0,
             jobs: vec![],
-            paint: match car {
-                "halden" => [0xc21d02, 0x092231],
-                "vesper" => [0xf9b200, 0x1e1b60],
-                _ => [0xc84c0b, 0xede1be],
-            }
+            paint: crate::data::style(car).chips.map(|c| c.0)
             .map(linear),
             clock: 0.0,
             tick: 0,
@@ -1817,6 +1813,8 @@ fn outlets(car: &Vehicle) -> Vec<Outlet> {
     let g = f64::max(0.35, 1.0 - crush[1] / f64::max(0.6, -tail - 0.9));
     let front = |z: f64| if z > 0.9 { 0.9 + (z - 0.9) * p } else { z };
     let rear = |z: f64| if z < -0.9 { -0.9 + (z + 0.9) * g } else { z };
+    // The engine and the tank may be at either end.
+    let bent = |z: f64| if z > 0.0 { front(z) } else { rear(z) };
     let mut out: Vec<Outlet> = vec![];
     let mut add = |kind, k: f32, x: f64, y: f64, z: f64, r: f64, wheel| {
         if k > 0.01 {
@@ -1850,7 +1848,7 @@ fn outlets(car: &Vehicle) -> Vec<Outlet> {
         add(Leak::Coolant, k, mid(&w, 0) + half_x(&w) * 0.3, w.min[1], front(mid(&w, 2)), half_x(&w) * 0.6, 0);
     }
     let e = place("engine", 0.0, 0.5, axle + 0.1, 0.28);
-    let (eh, ez, er) = (h[faults::ENGINE], front(mid(&e, 2)), half_x(&e));
+    let (eh, ez, er) = (h[faults::ENGINE], bent(mid(&e, 2)), half_x(&e));
     if eh > 0.25 && f.oil > 0.0 {
         let k = ((eh - 0.15) * 1.25).min(1.0) * (f.oil * 4.0).min(1.0);
         add(Leak::Oil, k as f32, mid(&e, 0), e.min[1], ez, er * 0.6, 0);
@@ -1859,7 +1857,7 @@ fn outlets(car: &Vehicle) -> Vec<Outlet> {
     if gh > 0.3 && f.gear_oil > 0.0 {
         let b = place("gearbox", 0.2, 0.4, axle, 0.2);
         let k = gh * 0.6 * (f.gear_oil * 4.0).min(1.0);
-        add(Leak::Oil, k as f32, mid(&b, 0), b.min[1], front(mid(&b, 2)), 0.08, 0);
+        add(Leak::Oil, k as f32, mid(&b, 0), b.min[1], bent(mid(&b, 2)), 0.08, 0);
     }
     if h[faults::DIFF_R] > 0.5 {
         let b = place("diff_R", 0.0, 0.33, -axle, 0.15);
@@ -1880,7 +1878,7 @@ fn outlets(car: &Vehicle) -> Vec<Outlet> {
     if tank > 0.3 && f.fuel > 0.0 {
         let b = place("fuel_cell", 0.0, 0.48, tail + 0.45, 0.36);
         let k = ((tank - 0.2) * 1.2).min(1.0) as f32;
-        add(Leak::Fuel, k, mid(&b, 0), b.min[1], rear(mid(&b, 2)), half_x(&b) * 0.5, 0);
+        add(Leak::Fuel, k, mid(&b, 0), b.min[1], bent(mid(&b, 2)), half_x(&b) * 0.5, 0);
     }
     for i in 0..4 {
         let s = &st.susp[["FL", "FR", "RL", "RR"][i]];

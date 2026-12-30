@@ -136,7 +136,7 @@ pub struct Panel {
     pub heft: f64,
     pub half: f64,
     pub front: bool,
-    rear: bool,
+    pub rear: bool,
     pub far: Option<Far>,
     stiff: bool,
     ride: Vec<Near>,
@@ -178,8 +178,7 @@ impl SkinData {
         if let Some(d) = all.get(id) {
             return d;
         }
-        let p = format!("assets/cars/{id}.skin.bin");
-        let d = Box::leak(Box::new(Self::parse(&crate::pack::read(&p).unwrap_or_else(|e| panic!("{p}: {e}")))));
+        let d = Box::leak(Box::new(Self::parse(&crate::data::kit(id).read("skin.bin"))));
         all.insert(id.to_string(), d);
         d
     }
@@ -293,6 +292,8 @@ pub struct Skin {
     pub no: usize,
     pub o: [f64; OBS * 11],
     ob_id: [Option<(bool, usize)>; OBS],
+    /// When they were last looked at.
+    ob_tick: u32,
     way: f64,
     tyre: [f64; 32],
     tyre0: [f64; 32],
@@ -518,6 +519,7 @@ impl Skin {
             no: 0,
             o: [0.0; OBS * 11],
             ob_id: [None; OBS],
+            ob_tick: 0,
             way: 0.0,
             tyre: [0.0; 32],
             tyre0: [0.0; 32],
@@ -742,6 +744,13 @@ impl Skin {
                     "glass_rear", "battery",
                 ],
             );
+            // With the engine behind the seats, what belongs to it is at the back and the tank in front.
+            let (o, a) = if ["engine", "gearbox", "airbox", "fuel_cell"].contains(&r) {
+                let front = at3(&self.x0, self.panels[part].a * 3)[2] > 0.0;
+                (front, !front)
+            } else {
+                (o, a)
+            };
             let l = r.starts_with("door") || r.contains("quarter");
             let h = !o && !a && !l;
             let n = &mut self.panels[part];
@@ -1455,6 +1464,11 @@ impl Skin {
 
     /// Obstacles and ground in the car's axes.
     fn local(&mut self, t: &Vehicle, n: &Frame, obs: &[Ob]) {
+        // Forget what went away: when it, or another post in its place, comes back,
+        // the bodywork must not be swept along from where it was then.
+        let kept = if t.tick == self.ob_tick.wrapping_add(1) { self.no } else { 0 };
+        self.ob_id[kept..].fill(None);
+        self.ob_tick = t.tick;
         self.no = 0;
         self.way = 0.0;
         if !n.awake {
@@ -1469,7 +1483,7 @@ impl Skin {
             self.no += 1;
             let h = &mut self.o[u * 11..u * 11 + 11];
             let [g, m, d] = [f.x - o[0], f.y - o[1], f.z - o[2]];
-            let id = Some(f.ghost.map_or((false, f.solid), |g| (true, g)));
+            let id = Some((f.ghost.is_some(), f.solid));
             let same = self.ob_id[u] == id;
             self.ob_id[u] = id;
             let x = [

@@ -132,8 +132,8 @@ impl Placer<'_> {
         if !o.ghost {
             if let Some(def) = PROPS.get(name).or_else(|| homes::solid(name)) {
                 let (c, n) = (cos(yaw), sin(yaw));
-                // A rail is one beam: on the real roads nothing gets caught between its posts.
-                let beam: Vec<[f64; 3]> = if name == "guardrail" && self.s.real().is_some() {
+                // A rail is one beam: nothing gets caught between its posts.
+                let beam: Vec<[f64; 3]> = if name == "guardrail" {
                     (0..16).map(|i| [0.0, i as f64 / 4.0 + 0.125, def.s[0][2]]).collect()
                 } else {
                     def.s.clone()
@@ -146,6 +146,7 @@ impl Placer<'_> {
                         r: *r,
                         h: f64::max(0.35, def.h),
                         mass: def.m,
+                        hold: def.hold * 1000.0,
                         kind: SolidKind::Prop(id),
                         down: Cell::new(false),
                     }));
@@ -517,7 +518,7 @@ impl Placer<'_> {
         let kind = self.s.kind();
         let (c, f) = (self.s.start_s, self.s.finish_s);
         if let Course::Real(r) = self.s.course {
-            match r.country {
+            match r.buildings {
                 Country::Estonia => self.estonia(d),
                 Country::Finland => self.finland(d),
                 Country::Sweden => self.sweden(d),
@@ -731,7 +732,7 @@ impl Placer<'_> {
     }
 
     fn add_rock(&mut self, x: f64, y: f64, z: f64, r: f64, h: f64) {
-        self.s.add_solid(Solid { x, y, z, r, h, mass: 0.0, kind: SolidKind::Rock, down: Cell::new(false) });
+        self.s.add_solid(Solid { x, y, z, r, h, mass: 0.0, hold: 0.0, kind: SolidKind::Rock, down: Cell::new(false) });
     }
 
     fn rock(&mut self, name: &'static str, x: f64, z: f64, scale: f64) {
@@ -919,6 +920,7 @@ impl Placer<'_> {
                         r: f64::max(0.05, def.r * scale * if def.sap { 1.2 } else { 1.05 }),
                         h: def.h * scale,
                         mass: if def.sap { 6.0 + 22.0 * def.r * 10.0 * scale } else { 0.0 },
+                        hold: 0.0,
                         kind: SolidKind::Tree(id),
                         down: Cell::new(false),
                     });

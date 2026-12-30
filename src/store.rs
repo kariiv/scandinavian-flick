@@ -1,5 +1,6 @@
 //! What is kept between visits: settings, the last choices and best times.
 use crate::stage::{Course, Kind};
+use crate::data::CARS;
 use crate::livery::{liveries, livery, Look};
 use crate::rally::{self, Rally};
 use crate::tape::Track;
@@ -102,10 +103,14 @@ pub struct Plan {
 impl Default for Plan {
     fn default() -> Plan {
         let s = |s: &str| s.to_string();
-        Plan { stage: s("forest"), reverse: false, light: s("evening"), clock: None, car: s("halden"), tyre: s("gravelMedium") }
+        let mut p = Plan { stage: s("forest"), reverse: false, light: s("evening"), clock: None, car: s("halden"), tyre: s("gravelMedium") };
+        if !rally::PLACES.contains_key("forest") {
+            p.go_to(&rally::PLACES.keys()[0]);
+        }
+        p.car = crate::data::car("halden").id.clone();
+        p
     }
 }
-pub const CARS: [&str; 3] = ["halden", "vesper", "tarn"];
 const GRAVEL: [&str; 3] = ["gravelSoft", "gravelMedium", "gravelHard"];
 const SNOW: [&str; 3] = ["snowStud", "snowShort", "snowSoft"];
 const TARMAC: [&str; 3] = ["tarSoft", "tarHard", "tarWinter"];
@@ -130,7 +135,7 @@ impl Plan {
         self.course().kind()
     }
     pub fn place(&self) -> &'static rally::Place {
-        &rally::PLACES[&self.stage]
+        rally::place(&self.stage)
     }
     fn lights(&self) -> Vec<&'static str> {
         let all = &self.place().conditions;
@@ -178,7 +183,8 @@ impl Plan {
         self.tyre = self.suggested().into();
     }
     pub fn next_car(&mut self, by: i32) {
-        self.car = turn(&CARS, &self.car, by);
+        let all: Vec<_> = CARS.iter().map(|c| c.id.as_str()).collect();
+        self.car = turn(&all, &self.car, by);
     }
     pub fn next_tyre(&mut self, by: i32) {
         self.tyre = turn(tyres(self.kind()), &self.tyre, by);
@@ -193,8 +199,8 @@ impl Plan {
             self.light = self.lights()[0].into();
         }
         self.clock = self.clock.filter(|c| *c < 1440);
-        if !CARS.contains(&self.car.as_str()) {
-            self.car = CARS[0].into();
+        if !CARS.iter().any(|c| c.id == self.car) {
+            self.car = CARS[0].id.clone();
         }
         if !tyres(self.kind()).contains(&self.tyre.as_str()) {
             self.tyre = self.suggested().into();
@@ -291,10 +297,10 @@ impl Saved {
     }
     pub fn look_of(&self, car: &str) -> Look {
         if let Some((_, l)) = self.watched.as_ref().filter(|w| w.1.car == car) {
-            return Look { car: car.into(), livery: livery(car, &l.livery).id.into(), number: l.number };
+            return Look { car: car.into(), livery: livery(car, &l.livery).id.clone(), number: l.number };
         }
         let id = self.livery.get(car).map_or("", |s| s.as_str());
-        Look { car: car.into(), livery: livery(car, id).id.into(), number: self.number.0 }
+        Look { car: car.into(), livery: livery(car, id).id.clone(), number: self.number.0 }
     }
     /// The stage to drive now, with its car and tyres.
     pub fn now(&self) -> Plan {
@@ -327,7 +333,7 @@ impl Saved {
         self.tyres.insert(rally::kind(course).id().into(), tyre.into());
     }
     pub fn next_livery(&mut self, by: i32) {
-        let ids = liveries(&self.plan.car).each_ref().map(|l| l.id);
+        let ids: Vec<_> = liveries(&self.plan.car).iter().map(|l| l.id.as_str()).collect();
         let id = turn(&ids, &self.look().livery, by);
         self.livery.insert(self.plan.car.clone(), id);
     }
@@ -508,7 +514,7 @@ mod tests {
         assert_eq!((p.light.as_str(), p.tyre.as_str()), ("mist", "gravelSoft"));
         p.next_stage(1);
         assert_eq!((p.light.as_str(), p.tyre.as_str()), ("clear", "snowStud"));
-        p.next_car(-1);
+        p.next_car(-2);
         assert_eq!(p.key(), "snow/forward/clear/tarn");
         assert!(Plan { stage: "nouni".into(), ..Plan::default() }.key().ends_with("/soil"));
     }

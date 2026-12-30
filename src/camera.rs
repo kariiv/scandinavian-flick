@@ -97,7 +97,8 @@ pub struct View {
 
 pub struct Camera {
     pub mode: Mode,
-    pub look_back: bool,
+    /// Looks this way at once as long as it is set: radians to the right, a half turn is back.
+    pub snap: Option<f64>,
     /// A stick that looks around the car: right and forward are positive.
     pub look: [f64; 2],
     /// How far it has turned, to the right.
@@ -122,6 +123,12 @@ pub struct Camera {
     shake: [Spring; 3],
     head: [Spring; 6],
     rigid: DQuat,
+}
+
+/// The angle to the right that buttons for left, back and right ask for; two together look between them.
+pub fn snap([left, back, right]: [bool; 3]) -> Option<f64> {
+    let (x, y) = (right as i8 - left as i8, back as i8);
+    (x != 0 || y != 0).then(|| (x as f64).atan2(-y as f64))
 }
 
 /// The angle to the right that a stick asks for: the way it is pushed, less if only a little.
@@ -242,7 +249,7 @@ impl Camera {
     pub fn new(mode: Mode) -> Camera {
         Camera {
             mode,
-            look_back: false,
+            snap: None,
             look: [0.0; 2],
             around: Spring::new(9.0, 1.0),
             cut: true,
@@ -307,7 +314,7 @@ impl Camera {
 
     /// Where the camera is turned to, radians to the left, and how much of a look back that is.
     fn turned(&self) -> (f64, f64) {
-        let a = wrap(if self.look_back { PI } else { 0.0 } - self.around.x);
+        let a = wrap(-self.snap.unwrap_or(self.around.x));
         (a, (1.0 - a.cos()) / 2.0)
     }
 
@@ -511,11 +518,8 @@ impl Camera {
         let (look, back) = self.turned();
         let (mut at, follow, yaw, pitch, roll, fov, near) = match self.mode {
             Mode::Cockpit => {
-                let (eye, seat) = match id {
-                    "vesper" => ([0.36, 1.15, -0.235], [-0.02, 0.02, -0.085]),
-                    "tarn" => ([0.34, 1.105, -0.255], [0.03, -0.02, -0.07]),
-                    _ => ([0.36, 1.115, -0.325], [0.03, 0.12, -0.05]),
-                };
+                let c = &crate::data::style(id).cockpit;
+                let (eye, seat) = (c.eye, c.seat);
                 let s = st.project(v.pos[0], v.pos[2], self.s).0;
                 self.s = Some(s);
                 let k = |a: f64| st.k[clamp(round(s + a), 0.0, (st.n - 1) as f64) as usize] as f64;
@@ -557,11 +561,7 @@ impl Camera {
                 )
             }
             Mode::Bonnet => {
-                let e = match id {
-                    "vesper" => [0.0, 1.115, 0.96],
-                    "tarn" => [0.0, 1.135, 0.6],
-                    _ => [0.0, 1.125, 0.86],
-                };
+                let e = crate::data::style(id).bonnet;
                 let y = e[1] + self.shake[0].x * 0.1;
                 (DVec3::new(e[0], y, e[2]), 0.35, 0.0, -0.03 + self.shake[1].x * 0.05, 0.0, 58.0 + 8.0 * unit(vh, 10.0, 52.0), 0.06)
             }
@@ -625,6 +625,10 @@ mod tests {
         assert!((glance([1.0, 0.0]) - PI / 2.0).abs() < 1e-9 && (glance([-1.0, 0.0]) + PI / 2.0).abs() < 1e-9);
         assert!((glance([0.0, -1.0]).abs() - PI).abs() < 1e-9);
         assert!(glance([0.3, 0.0]) < 0.6);
+        let at = |l, b, r| snap([l, b, r]).map(|a| (a / PI * 4.0).round());
+        assert_eq!([at(false, false, false), at(true, false, true)], [None, None]);
+        assert_eq!([at(true, false, false), at(false, false, true)], [Some(-2.0), Some(2.0)]);
+        assert_eq!([at(false, true, false), at(true, true, false), at(false, true, true)], [Some(4.0), Some(-3.0), Some(3.0)]);
         let st = Stage::build(Course::Forest, false, true);
         let mut v = Vehicle::new(crate::data::car("halden"), &st, Default::default());
         for s in [60.0, 900.0, 2500.0] {

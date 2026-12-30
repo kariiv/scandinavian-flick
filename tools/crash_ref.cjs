@@ -39,8 +39,8 @@ if(!process.argv[2]||process.argv[2]==='--skin'){
  // With bodywork the nudged drives part within a few seconds; no need to go on.
  const secs=SKIN&&nudge?6:all;
  const st=R.ix(c,{reverse:rev}),spec=R.Rs.find(x=>x.id===car);
- const json=JSON.parse(fs.readFileSync(path.join(__dirname,`../data/${car}.damage.json`)));
- const v=new R.Rl(spec,st,{...base,damage},json);if(SKIN)v.dmg.fit(R.N2(require('zlib').brotliDecompressSync(fs.readFileSync(path.join(__dirname,`../assets/cars/${car}.skin.bin.br`)))),['lamp_pod']);v.setTyre(R.Ml.gravelMedium);v.reset(s,0);
+ const json=JSON.parse(require('zlib').brotliDecompressSync(fs.readFileSync(path.join(__dirname,`../assets/cars/${car}/damage.json.br`))));
+ const v=new R.Rl(spec,st,{...base,damage},json);if(SKIN)v.dmg.fit(R.N2(require('zlib').brotliDecompressSync(fs.readFileSync(path.join(__dirname,`../assets/cars/${car}/skin.bin.br`)))),['lamp_pod']);v.setTyre(R.Ml.gravelMedium);v.reset(s,0);
  const f=v.dmg.frame,F=v.dmg.faults,q=v.q;
  const go=()=>{const a=v0+nudge;v.v[0]=2*(q[0]*q[2]+q[3]*q[1])*a;v.v[1]=2*(q[1]*q[2]-q[3]*q[0])*a;v.v[2]=(1-2*(q[0]*q[0]+q[1]*q[1]))*a;for(let i=0;i<4;i++)v.om[i]=a/spec.wheel.radius;v.gear=3};
  go();

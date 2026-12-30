@@ -502,11 +502,14 @@ impl Parts {
     /// Strain on the fixings of solid parts and the exhaust.
     fn solids(&mut self, v: &mut Vehicle, t: &mut Skin, e: &Frame) {
         let i = t.gm;
-        let r = t.find("bonnet").is_none_or(|n| t.panels[n].loose) || e.zone_crush[0] > 0.45;
+        let open = |lid: &str, zone: usize| t.find(lid).is_none_or(|n| t.panels[n].loose) || e.zone_crush[zone] > 0.45;
+        let (r, back) = (open("bonnet", 0), open("boot", 1));
         for n in 0..self.lumps.len() {
             let id = self.lumps[n];
             let a = &t.panels[id];
             let covered = matches!(a.name, "battery" | "airbox" | "intercooler" | "fan" | "radiator");
+            // With the engine behind the seats its filter is under the other lid.
+            let r = if a.name == "airbox" && a.rear { back } else { r };
             if a.loose || (covered && !r) {
                 continue;
             }
