@@ -522,6 +522,9 @@ pub struct Rally {
     pub tune: Tune,
     /// You gave up and have not gone on.
     pub stopped: bool,
+    /// Driven so far by yourself, to every finish and without damage. False for rallies from before this was noted.
+    #[serde(default)]
+    pub clean: bool,
     #[serde(skip)]
     pub stops: Vec<Stop>,
 }
@@ -546,6 +549,7 @@ impl Rally {
             fixed: vec![],
             tune: Tune::default(),
             stopped: false,
+            clean: true,
         }
     }
     pub fn weekend(plan: &Plan, level: &str, number: u8, tyres: &BTreeMap<String, String>, seed: u32) -> Rally {
@@ -561,7 +565,7 @@ impl Rally {
     }
     /// The same stage and rivals once more.
     pub fn again(&self) -> Rally {
-        Rally { index: 0, results: vec![], service: vec![], wreck: None, fixed: vec![], stopped: false, ..self.clone() }
+        Rally { index: 0, results: vec![], service: vec![], wreck: None, fixed: vec![], stopped: false, clean: true, ..self.clone() }
     }
     /// After reading it from a file; None if it makes no sense.
     pub fn check(mut self) -> Option<Rally> {

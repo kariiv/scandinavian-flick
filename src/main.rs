@@ -26,7 +26,8 @@ use flick::rally::{self, Pacer, Rally, Run};
 use flick::codriver::Codriver;
 use flick::data::{car, Car, TYRES};
 use flick::hud::{Hud, Scene};
-use flick::vehicle::faults::STEERING;
+use flick::feats::{self, Facts, Swing};
+use flick::vehicle::faults::{Dead, STEERING};
 use flick::race::{self, Fault, Phase, Race};
 use flick::render::ui::Ui;
 use flick::render::body::Ghost;
@@ -37,7 +38,7 @@ use flick::vehicle::pose::Trail;
 use flick::journal::note;
 use flick::vehicle::wreck::Wreck;
 use flick::vehicle::{Input, Vehicle};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
@@ -261,6 +262,7 @@ fn options() -> Result<Options, String> {
                 "results" => Page::Results,
                 "settings" => Page::Settings,
                 "controls" => Page::Controls,
+                "feats" => Page::Feats,
                 x => return Err(format!("no such page: {x}")),
             }),
             "--livery" => o.livery = v()?,
@@ -382,6 +384,9 @@ struct Game {
     /// The fastest rival on the way, and all of them.
     leader: Option<Pacer>,
     field: Vec<Run>,
+    /// For the achievements.
+    facts: Facts,
+    swing: Swing,
     /// The car as it crossed the finish line.
     worn: Option<Option<Wreck>>,
 }
@@ -437,6 +442,8 @@ impl Game {
             versus: None,
             leader: None,
             field: vec![],
+            facts: Facts::default(),
+            swing: Swing::default(),
             worn: None,
         };
         g.enter(None, false);
@@ -624,6 +631,7 @@ impl Game {
         (self.left, self.aided, self.idle) = (0.0, false, [0.0; 2]);
         (self.waited, self.times, self.s) = (0.0, [None; 4], self.start);
         self.worn = None;
+        (self.facts, self.swing) = (Facts::default(), Swing::new(&self.stage));
         start
     }
 
@@ -698,6 +706,8 @@ impl Game {
                 race::Event::Finish { time, .. } => {
                     self.times[3] = Some(*time);
                     self.worn = Some(self.v.wreck());
+                    let wheels_off = self.v.wheels.iter().filter(|w| w.lost).count();
+                    self.facts = Facts { finished: true, doors_off: self.v.doors_off(), wheels_off, ..self.facts };
                 }
                 _ => {}
             }
@@ -775,6 +785,10 @@ impl Game {
         for e in std::mem::take(&mut self.v.events) {
             self.stage.knock(&e.kind);
             self.tape.event(&e);
+            use flick::vehicle::EventKind::*;
+            if matches!(e.kind, Hit { solid: Some(_), .. } | Scrape { solid: Some(_), .. } | Crunch { .. } | Roll) {
+                self.swing.spoil();
+            }
             if let Some(r) = &mut r {
                 r.event(&self.stage, &self.v, &e);
             }
@@ -792,6 +806,8 @@ impl Game {
         }
         if self.race.phase == Phase::Running {
             self.track.add(self.race.clock, &self.v);
+            self.facts.flick |= self.swing.add(self.s, self.v.beta, self.v.speed);
+            self.facts.dead |= matches!(self.v.damage().faults.dead, Some(Dead::Smashed | Dead::Seized));
         }
         let still = self.race.phase == Phase::Running && self.v.speed < 1.5;
         let since = |t: f64, on: bool| if on && still { t + STEP } else { 0.0 };
@@ -813,6 +829,7 @@ impl Game {
         self.ai.reset();
         let Some(s) = self.race.reset(self.s) else { return };
         self.tape.reset(s);
+        self.swing.spoil();
         self.v.reset(&self.stage, s, 0.0);
         self.trail.snap(&self.v);
         self.s = s;
@@ -1464,6 +1481,8 @@ struct App {
     /// The car whose engine is heard.
     heard: String,
     toast: Option<(String, f64)>,
+    /// Achievements still to be shown, and for how long.
+    won: VecDeque<(&'static feats::Feat, f64)>,
     /// A photograph was asked for.
     snap: bool,
     /// For tests: save the next picture of the window here.
@@ -2132,6 +2151,27 @@ impl App {
         }
     }
 
+    /// Achievements of this drive that are new. The computer cannot earn any.
+    fn reward(&mut self) {
+        let g = &self.game;
+        if g.aided || g.rolling {
+            return;
+        }
+        let had = &self.store.data.feats;
+        let new: Vec<_> = feats::earned(&g.facts, |id| had.contains_key(id)).collect();
+        if new.is_empty() {
+            return;
+        }
+        for f in new {
+            self.store.data.feats.insert(f.id.into(), format!("{}, {}", g.stage.name, g.car.name));
+            self.won.push_back((f, 6.0));
+        }
+        self.store.save();
+        if let Some((snd, _)) = &mut self.game.snd {
+            snd.ui("ui_split");
+        }
+    }
+
     /// The drive is over: keep the time and show how it went.
     fn finished(&mut self, why: Option<&str>) {
         let g = &mut self.game;
@@ -2159,8 +2199,11 @@ impl App {
             return self.stop(Menu::new(Page::Times));
         }
         let Some(r) = &mut self.store.data.rally else { return self.home(Menu::new(Page::Main)) };
+        r.clean &= wreck.is_none() && g.valid().is_some() && self.store.data.settings.damage > 0;
         r.finish(run, wreck);
+        g.facts.spotless = r.weekend && r.clean && r.results.len() == r.legs.len();
         self.keep();
+        self.reward();
         self.stop(Menu::results(record));
     }
 
@@ -2190,6 +2233,13 @@ impl App {
             t.1 -= dt;
         }
         self.toast.take_if(|t| t.1 <= 0.0);
+        if self.driven() && self.duo.is_none() {
+            self.reward();
+        }
+        if let Some(f) = self.won.front_mut() {
+            f.1 -= whole.min(1.0);
+        }
+        self.won.pop_front_if(|f| f.1 <= 0.0);
         self.saving.retain(|s| match s.try_recv() {
             Err(std::sync::mpsc::TryRecvError::Empty) => true,
             r => {
@@ -2255,6 +2305,9 @@ impl App {
             }
             g.hand = if self.typing { "Space" } else if gear.1 { "Handbrake" } else { "A" };
             g.left += if self.fast { 0.5 } else { dt };
+            if g.race.phase == Phase::Running {
+                g.facts.picture(whole);
+            }
             while g.left >= STEP {
                 g.left -= STEP;
                 g.step(&input, Some(&mut sc.r));
@@ -2470,6 +2523,9 @@ impl App {
         if let Some((t, _)) = &self.toast {
             let u = sc.ui.u;
             bar::toast(&mut sc.ui, [w as f32 / u, h as f32 / u], t);
+        } else if let Some((f, _)) = self.won.front() {
+            let u = sc.ui.u;
+            bar::feat(&mut sc.ui, [w as f32 / u, h as f32 / u], f);
         }
         sc.ui.draw(&to);
         if let Some(n) = self.catch.take() {
@@ -3070,6 +3126,7 @@ fn main() {
         view: View { pos: Default::default(), axes: Default::default(), fov: 0.8, near: 0.1, inside: false },
         film: None,
         toast: None,
+        won: Default::default(),
         snap: false,
         catch: None,
         saving: vec![],

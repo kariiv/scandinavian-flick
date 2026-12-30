@@ -861,6 +861,12 @@ impl Vehicle {
         self.with_damage(|d, v| w = d.save(v));
         w
     }
+    /// How many doors have come off.
+    pub fn doors_off(&self) -> usize {
+        let Some(p) = self.damage().parts.as_deref() else { return 0 };
+        let all = skin::SkinData::get(&self.car.id).parts.iter().zip(&p.state);
+        all.filter(|(n, s)| n.0.starts_with("door_") && matches!(s, Some(parts::State::Off))).count()
+    }
     /// Damages the car as it was, except for the jobs that have been done since.
     pub fn set_wreck(&mut self, w: Option<&wreck::Wreck>, fixed: &[String]) {
         self.repair();

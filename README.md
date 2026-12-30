@@ -88,6 +88,7 @@ When copying the project from another computer, leave out `target`. It is severa
 
 - **"The assets folder is missing"**: `assets` must lie beside the `.exe`.
 - **It stops or closes by itself**: the game writes `game-log.txt` beside the `.exe`. It names the graphics card, the free memory at each step, how fast it draws, and the last thing that worked.
+- **Achievements** in the main menu are just for fun: six so far, one of them secret. They do not change the drive. The computer cannot earn them for you, and two players at one computer do not collect any. The list is in `src/feats.rs`; a new one is one more line there.
 - On old graphics cards that only offer OpenGL the game draws without edge smoothing and at first at half the resolution. The first time, it also turns off **Shade in corners** and **Sunbeams** and sets **Scenery** to Light in Settings → Graphics; you can turn them on again.
 - To see the full error, start the game from PowerShell and set `$env:RUST_BACKTRACE = "1"` first.
 

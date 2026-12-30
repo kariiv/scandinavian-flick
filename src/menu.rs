@@ -44,6 +44,8 @@ pub enum Page {
     Split,
     /// Drives kept in files.
     Replays,
+    /// Achievements.
+    Feats,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -361,6 +363,14 @@ impl Menu {
                 r
             }
             Page::Wheel => vec![],
+            Page::Feats => {
+                let one = |f: &crate::feats::Feat| {
+                    let told = !f.secret || d.feats.contains_key(f.id);
+                    let (name, how) = if told { (f.name, f.how) } else { ("Secret", "Nobody tells you how. Keep driving, whatever happens.") };
+                    Row { about: how.into(), ..row("feat", name) }
+                };
+                crate::feats::ALL.iter().map(one).collect()
+            }
             Page::Replays => {
                 let l = self.kept.iter().zip(KEPT);
                 let r = l.map(|([name, time, about], id)| Row { name: name.clone().into(), about: format!("{time}. {about}"), ..row(id, "") });
@@ -466,6 +476,7 @@ impl Menu {
                         return Some(Act::Files);
                     }
                     id if KEPT.contains(&id) => return Some(Act::Open(self.at)),
+                    "feats" => self.open(Page::Feats),
                     "online" => self.open(Page::Online),
                     "pick" => {
                         d.plan.car = CARS[self.at - 2].id.clone();
@@ -614,6 +625,7 @@ impl Menu {
             Page::Online => "Multiplayer",
             Page::Join => "Join a game",
             Page::Replays => "Replays",
+            Page::Feats => "Achievements",
             _ => "Steering wheel",
         };
         ui.text(title, 48.0, 40.0, 52.0, style(40.0, 850.0).wide(125.0).space(-0.03), Left, INK);
@@ -657,7 +669,7 @@ impl Menu {
         }
         for (i, r) in rows.iter().enumerate() {
             let on = i == self.at;
-            let main = i == 0 && r.value.is_none() && !matches!(self.page, Page::Controls | Page::Replays);
+            let main = i == 0 && r.value.is_none() && !matches!(self.page, Page::Controls | Page::Replays | Page::Feats);
             let writes = matches!(r.id, "name" | "code");
             let rh = if main { 84.0 } else { 66.0 };
             let (bg, fg) = match (on, main) {
@@ -670,7 +682,17 @@ impl Menu {
                 ui.fill([0.0, y + rh - 2.0, w, 2.0], 0.0, RULE);
             }
             let s = if main { style(31.0, 750.0).wide(118.0) } else { style(26.0, 550.0) };
-            ui.text(&r.name, 48.0, y, rh - 2.0, s, Left, fg);
+            if self.page == Page::Feats {
+                let won = d.feats.get(crate::feats::ALL[i].id);
+                if let Some(at) = won {
+                    ui.icon(crate::bar::CUP, [0.0, 0.0, 100.0, 100.0], [44.0, y + 13.0, 38.0, 38.0], INK);
+                    ui.text(at, w - 48.0, y, rh - 2.0, style(23.0, 500.0), Right, SOFT);
+                }
+                let (b, c) = if won.is_some() { (750.0, INK) } else { (500.0, SOFT) };
+                ui.text(&r.name, 104.0, y, rh - 2.0, style(26.0, b), Left, c);
+            } else {
+                ui.text(&r.name, 48.0, y, rh - 2.0, s, Left, fg);
+            }
             if let (Some(v), true) = (&r.value, writes) {
                 let s = style(if r.id == "code" { 34.0 } else { 26.0 }, 750.0);
                 ui.text(v, w - 74.0, y, rh - 2.0, s, Right, fg);
@@ -701,6 +723,7 @@ impl Menu {
         let keys: &[(&[&str], &str)] = match self.page {
             Page::Settings => &[(&["↑", "↓", "←", "→"], "Move, change"), (&["Q", "E"], "Page"), (&["X"], "Defaults"), (&["Esc"], "Back")],
             Page::Controls => &[(&["Enter"], "Select"), (&["Esc"], "Back")],
+            Page::Feats => &[(&["↑", "↓"], "Move"), (&["Esc"], "Back")],
             Page::Wheel => &[(&["Enter"], "Done, next"), (&["X"], "Skip"), (&["Esc"], "Stop")],
             _ => &[(&["↑", "↓"], "Move"), (&["Enter"], "Select"), (&["Esc"], "Back")],
         };
@@ -917,6 +940,14 @@ mod tests {
         m.kept = vec![["Road, car".into(), "1:00.0".into(), "Just now".into()]];
         assert_eq!(m.key(Key::Ok, &mut d), Some(Act::Open(0)));
         m.key(Key::Back, &mut d);
+        // Achievements are only looked at.
+        m.key(Key::Down, &mut d);
+        assert_eq!((m.key(Key::Ok, &mut d), m.page), (None, Page::Feats));
+        assert_eq!((m.key(Key::Ok, &mut d), m.key(Key::Left, &mut d), m.page), (None, None, Page::Feats));
+        assert!(m.rows(&d).iter().any(|r| r.name == "Secret"));
+        d.feats.insert("slides".into(), "Kaarnajoki".into());
+        assert!(!m.rows(&d).iter().any(|r| r.name == "Secret"));
+        m.key(Key::Back, &mut d);
         m.key(Key::Down, &mut d);
         m.key(Key::Ok, &mut d);
         assert_eq!(m.page, Page::Settings);
@@ -934,11 +965,11 @@ mod tests {
             m.key(Key::Next, &mut d);
         }
         m.key(Key::Back, &mut d);
-        assert_eq!((m.page, m.at), (Page::Main, 5));
+        assert_eq!((m.page, m.at), (Page::Main, 6));
         // Back in the main menu asks before the game ends; another Back, or No, stays.
         for no in [Key::Back, Key::Ok] {
             assert_eq!((m.key(Key::Back, &mut d), m.asked.is_some()), (None, true));
-            assert_eq!((m.key(no, &mut d), m.asked.is_some(), m.page, m.at), (None, false, Page::Main, 5));
+            assert_eq!((m.key(no, &mut d), m.asked.is_some(), m.page, m.at), (None, false, Page::Main, 6));
         }
         m.key(Key::Back, &mut d);
         m.key(Key::Right, &mut d);

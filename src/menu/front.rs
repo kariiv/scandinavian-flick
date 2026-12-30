@@ -52,6 +52,7 @@ fn symbol(id: &str) -> String {
             "M80 32V6M54 58H18M80 84A26 26 0 1 1 100 42",
             "",
         ),
+        "feats" => tulip("M80 106V84", [80, 78, 0, 80, 106], "", r#"<path d="M58 14h44v26a22 22 0 0 1-44 0zM58 21H40q0 26 22 28M102 21h18q0 26-22 28" fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round"/>"#),
         "controls" => tulip("M80 106V36", [80, 30, 0, 80, 106], "M20 60H140", ""),
         _ => tulip("M80 106V60H36", [28, 60, -90, 80, 106], "M80 60V12M80 60H140", ""),
     }
@@ -124,6 +125,7 @@ pub(super) fn rows(page: Page, d: &Saved) -> Vec<Row> {
             info("online", "Multiplayer", "Two at this computer, or over the network"),
             info("garage", "Garage", &format!("{} is ready", c.name)),
             info("replays", "Replays", "Drives you have saved"),
+            info("feats", "Achievements", &format!("{} of {} earned", crate::feats::ALL.iter().filter(|f| d.feats.contains_key(f.id)).count(), crate::feats::ALL.len())),
             info("settings", "Settings", "Driving, co-driver, picture, sound"),
             info("controls", "Controls", "Keyboard, gamepad and steering wheel"),
             info("quit", "Quit", "Until the next stage"),

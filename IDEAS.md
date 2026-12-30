@@ -7,6 +7,10 @@ Small and large things that could make the rally feel better. Nothing here is pr
 1. **A rally in Spain**, and the new Estonian stages in the rally of Estonia.
 2. **Bridges and painted lines on the older stages**, where the map has them.
 
+## Achievements
+
+- Done: Scandinavian Flick, Who Needs Doors?, Three Is Enough, We're Both Okay, Not a Scratch, and a secret one. More are added as good ones come up.
+
 ## Roads
 
 - Done: stages that turn from road to road at real crossings (Kintsli, Põlgaste, Las Ramblas), with a clean edge where the ground changes.

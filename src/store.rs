@@ -256,6 +256,8 @@ pub struct Saved {
     pub number: Number,
     /// The steering wheel, once it is set up.
     pub wheel: Option<crate::pad::Wheel>,
+    /// Achievements, and where they were earned.
+    pub feats: BTreeMap<String, String>,
     /// How quick the rivals are.
     pub level: String,
     /// The rally chosen for the weekend.

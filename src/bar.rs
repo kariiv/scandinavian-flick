@@ -126,6 +126,20 @@ impl Bar {
         }
     }
 }
+/// A cup, for an achievement.
+pub const CUP: &str = r##"<path d="M30 14h40v24a20 20 0 0 1-40 0zM30 20H14q0 24 20 26M70 20h16q0 24-20 26M50 58v18M32 84h36" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>"##;
+/// Something was achieved: at the top, for a few seconds.
+pub fn feat(ui: &mut Ui, page: [f32; 2], f: &crate::feats::Feat) {
+    let (a, b) = (style(32.0, 800.0).wide(118.0), style(22.0, 500.0));
+    let w = 128.0 + ui.width(f.name, &a).max(ui.width(f.how, &b)) + 36.0;
+    let (x, y) = ((page[0] - w) / 2.0, 40.0);
+    ui.fill([x - 4.0, y - 4.0, w + 8.0, 118.0], 10.0, PAPER);
+    ui.fill([x, y, w, 110.0], 7.0, INK);
+    ui.fill([x, y, 100.0, 110.0], 7.0, YELLOW);
+    ui.icon(CUP, [0.0, 0.0, 100.0, 100.0], [x + 14.0, y + 19.0, 72.0, 72.0], INK);
+    ui.text(f.name, x + 128.0, y + 16.0, 42.0, a, Left, PAPER);
+    ui.text(f.how, x + 128.0, y + 62.0, 30.0, b, Left, PAPER);
+}
 /// A short message at the top.
 pub fn toast(ui: &mut Ui, page: [f32; 2], t: &str) {
     let s = style(26.0, 650.0);

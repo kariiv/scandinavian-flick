@@ -31,3 +31,4 @@ pub mod pad;
 pub mod reel;
 pub mod scale;
 pub mod pack;
+pub mod feats;
