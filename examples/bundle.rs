@@ -39,7 +39,7 @@ fn main() {
         }),
         [kind @ ("cars" | "roads"), id, to] => {
             let from = asset::Asset::folder(&std::path::Path::new("assets").join(kind).join(id));
-            let (must, may): (&[&str], &[&str]) = if kind == "cars" { (&asset::CAR, &asset::CAR_MORE) } else { (&asset::ROAD, &[]) };
+            let (must, may): (&[&str], &[&str]) = if kind == "cars" { (&asset::CAR, &asset::CAR_MORE) } else { (&asset::ROAD, &asset::ROAD_MORE) };
             from.needs(must).unwrap();
             let pack = |n: &&str| {
                 let b = from.read(n).unwrap();
@@ -61,7 +61,7 @@ fn main() {
             let (kind, a) = asset::open(&std::fs::read(file).unwrap()).unwrap();
             println!("{kind} {}", a.id);
             a.homes().iter().for_each(|h| println!("  building {h}"));
-            for n in asset::CAR.iter().chain(&asset::CAR_MORE).chain(&asset::ROAD).collect::<std::collections::BTreeSet<_>>() {
+            for n in asset::CAR.iter().chain(&asset::CAR_MORE).chain(&asset::ROAD).chain(&asset::ROAD_MORE).collect::<std::collections::BTreeSet<_>>() {
                 if a.has(n) {
                     println!("  {n}: {} bytes", a.read(n).unwrap().len());
                 }

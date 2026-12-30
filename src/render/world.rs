@@ -10,7 +10,7 @@ use crate::jsmath::*;
 use crate::stage::{SolidKind, Stage};
 use crate::vehicle::{EventKind, Vehicle};
 use bytemuck::{Pod, Zeroable};
-use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec3, Vec4};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use wgpu::util::DeviceExt;
@@ -76,8 +76,12 @@ pub struct Lists {
     /// Flat trees that only cast shadows: species, range.
     pub flat: Vec<[f32; 8]>,
     pub flat_draws: [Vec<(usize, Range<u32>)>; 2],
-    pub far: Vec<usize>,
+    /// Flat trees: which, and how many of them.
+    pub far: Vec<(usize, u32)>,
 }
+
+/// So much fog leaves one part in a hundred.
+const GONE: f32 = 4.6;
 
 pub struct Sight {
     pub pos: Vec3,
@@ -86,8 +90,27 @@ pub struct Sight {
     pub zoom: f32,
     /// How far undergrowth is seen.
     pub low: f32,
+    /// Fog as the shaders have it, and with real land around how much of the haze there is.
+    pub fog: [f32; 4],
+    pub haze: f32,
 }
 impl Sight {
+    /// Whether anything is left of what is in this box, behind all the fog before it.
+    pub fn clear(&self, lo: Vec3, hi: Vec3) -> bool {
+        self.murk(lo, hi) < GONE
+    }
+    /// How much fog is before it: the same as `fogOD` in the shader, for the clearest way there is into the box.
+    fn murk(&self, lo: Vec3, hi: Vec3) -> f32 {
+        let l = gap(lo, hi, self.pos);
+        let [thick, k, y, haze] = self.fog;
+        let (mut t, mut near, mut far) = (k * (hi.y - self.pos.y), l, l);
+        if self.haze > 0.0 {
+            t = t.max(-1.2);
+            (near, far) = (l / (1.0 + l * l / 1e6).sqrt(), self.haze * l / (1.0 + l / 3e4));
+        }
+        let m = if t.abs() > 1e-3 { (1.0 - (-t).exp()) / t } else { 1.0 - 0.5 * t };
+        near * thick * (-k * (self.pos.y - y).clamp(-30.0, 900.0)).exp() * m + far * haze
+    }
     pub fn sees(&self, lo: Vec3, hi: Vec3) -> bool {
         self.planes.iter().all(|p| {
             let q = Vec3::select(p.truncate().cmpge(Vec3::ZERO), hi, lo);
@@ -163,6 +186,8 @@ pub struct World {
     pub species: Vec<Species>,
     pub far_buf: wgpu::Buffer,
     pub far: Vec<FarChunk>,
+    /// The first of them that is not on the stage itself.
+    pub hills: usize,
     pub people: Option<(usize, wgpu::Buffer, u32)>,
     trees: Vec<Tree>,
     cells: usize,
@@ -414,6 +439,7 @@ impl World {
         q: &wgpu::Queue,
         lay: &Layouts,
         s: &Stage,
+        hills: &[[f32; 5]],
         look: &Look,
         night: bool,
         dash: Option<&wgpu::TextureView>,
@@ -509,13 +535,6 @@ impl World {
         let mut groups: Vec<Group> = vec![];
         let mut by_name: HashMap<&str, usize> = HashMap::new();
         let mut items = HashMap::new();
-        let pose = |x: f64, y: f64, z: f64, yaw: f64, tilt: f64, sc: f64, st: f64| {
-            Mat4::from_scale_rotation_translation(
-                Vec3::new(sc as f32, sc as f32, (sc * st) as f32),
-                Quat::from_euler(EulerRot::YXZ, yaw as f32, -tilt as f32, 0.0),
-                Vec3::new(x as f32, y as f32, z as f32),
-            )
-        };
         for (i, it) in s.items.iter().enumerate() {
             let g = *by_name.entry(it.name).or_insert_with(|| {
                 let home = crate::stage::homes::find(it.name);
@@ -537,7 +556,7 @@ impl World {
                 });
                 groups.len() - 1
             });
-            let m = pose(it.x, it.y, it.z, it.yaw, it.tilt, it.scale, it.stretch.unwrap_or(1.0));
+            let m = it.pose();
             items.insert(i, (g, groups[g].list.len()));
             groups[g].list.push(Placed { m, p: m.w_axis.truncate() });
         }
@@ -559,7 +578,7 @@ impl World {
                 groups.push(Group { levels, list: vec![], range: range(size * r.scale as f32 * 1.25), cast: true });
                 groups.len() - 1
             });
-            let m = pose(r.x, r.y, r.z, r.yaw, 0.0, r.scale, 1.0);
+            let m = r.pose();
             groups[g].list.push(Placed { m, p: m.w_axis.truncate() });
         }
 
@@ -640,6 +659,27 @@ impl World {
                 }
             }
         }
+        // Those on the hills around are only ever seen from far away. They are the same mix as those by the road.
+        let mut parts: BTreeMap<(i32, i32, usize), Vec<[f32; 8]>> = BTreeMap::new();
+        let first_hill = far.len();
+        let grown: Vec<usize> = s.trees.kind.iter().map(|k| *k as usize).filter(|k| !trees[*k].sap).step_by(37).collect();
+        for (i, p) in hills.iter().enumerate().filter(|_| !grown.is_empty()) {
+            let tr = &trees[grown[i * 7 % grown.len()]];
+            parts.entry(((p[0] / 400.0).floor() as i32, (p[2] / 400.0).floor() as i32, tr.species)).or_default().push(flat_inst(p, tr, &species));
+        }
+        for ((_, _, species), mut l) in parts {
+            // In no order, so that any part of them is spread over all of the place.
+            l.sort_by_key(|v| v[5].to_bits().wrapping_mul(0x9e37_79b1));
+            let low = |c: usize| l.iter().map(|v| v[c]).fold(f32::MAX, f32::min);
+            let top = |c: usize| l.iter().map(|v| v[c]).fold(f32::MIN, f32::max);
+            far.push(FarChunk {
+                species,
+                range: data.len() as u32..(data.len() + l.len()) as u32,
+                lo: Vec3::new(low(0) - 6.0, low(1) - 1.0, low(2) - 6.0),
+                hi: Vec3::new(top(0) + 6.0, top(1) + 32.0, top(2) + 6.0),
+            });
+            data.extend(l);
+        }
         let far_buf = buffer(dev, &data, wgpu::BufferUsages::VERTEX);
         let car_mats = b.mats.len();
         let (car, skin) = dressed.build(&mut b, night);
@@ -653,6 +693,7 @@ impl World {
             species,
             far_buf,
             far,
+            hills: first_hill,
             people,
             trees,
             cells,
@@ -865,11 +906,7 @@ impl World {
         for i in std::mem::take(&mut self.lying) {
             let it = &s.items[i];
             if let Some(&(g, k)) = self.items.get(&i) {
-                let m = Mat4::from_scale_rotation_translation(
-                    Vec3::new(it.scale as f32, it.scale as f32, (it.scale * it.stretch.unwrap_or(1.0)) as f32),
-                    Quat::from_euler(EulerRot::YXZ, it.yaw as f32, -it.tilt as f32, 0.0),
-                    Vec3::new(it.x as f32, it.y as f32, it.z as f32),
-                );
+                let m = it.pose();
                 let p = &mut self.groups[g].list[k];
                 p.m = m;
                 p.p = m.w_axis.truncate();
@@ -943,8 +980,15 @@ impl World {
             }
         }
         for (i, f) in self.far.iter().enumerate() {
-            if eye.sees(f.lo, f.hi) && gap(f.lo, f.hi, eye.pos) * zoom < 3400.0 {
-                out.far.push(i);
+            if !eye.sees(f.lo, f.hi) || gap(f.lo, f.hi, eye.pos) * zoom > if i < self.hills { 3400.0 } else { 7000.0 } {
+                continue;
+            }
+            let murk = eye.murk(f.lo, f.hi);
+            // On the hills around, where woods are painted on the ground, they get fewer as they fade.
+            let part = if i < self.hills { (murk < GONE) as u8 as f32 } else { ((3.0 - murk) / 1.4).clamp(0.0, 1.0) };
+            let n = (f.range.len() as f32 * part) as u32;
+            if n > 0 {
+                out.far.push((i, n));
             }
         }
 

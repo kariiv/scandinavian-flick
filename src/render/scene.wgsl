@@ -7,7 +7,7 @@ struct Frame {
   sun: vec4f,                             // w: least ambient light under trees
   sunc: vec4f,                            // w: strength of the light from the sky
   foga: vec4f, fogt: vec4f, fogs: vec4f,  // w of the last two: haze, wetness
-  skyp: vec4f, map: vec4f, shift: vec4f, wind: vec4f, lod: vec4f,  // z of shift: soft edges of shadows, 0 or 1
+  skyp: vec4f, map: vec4f, shift: vec4f, wind: vec4f, lod: vec4f,  // z of shift: soft edges of shadows, 0 or 1; w: with real land beyond the edge how much of the haze there is
   centre: vec4f, centre2: vec4f, push: vec4f, // w of push: there are tracks beside the road
   disc: vec4f, ground: vec4f,             // w: water level, snow
   lamps: array<vec4f, 4>,                 // two head lamps: position and strength, direction
@@ -38,8 +38,11 @@ fn skyTex(d: vec3f, lod: f32) -> vec3f {
   return pow(textureSampleLevel(tSky, sRep, uv, lod).rgb, vec3f(2.4)) * F.skyp.x * F.skyp.z;
 }
 fn fogOD(a: vec3f, v: vec3f, L: f32) -> f32 {
-  let k = F.foga.y; let t = k * v.y; var m = 1. - .5 * t; if (abs(t) > 1e-3) { m = (1. - exp(-t)) / t; }
-  return L * (F.foga.x * exp(-k * clamp(a.y - F.foga.z, -30., 900.)) * m + F.foga.w);
+  let k = F.foga.y; var t = k * v.y; var near = L; var far = L;
+  // With real mountains around, mist lies along the road and does not fill every valley beyond.
+  if (F.shift.w > 0.) { t = max(t, -1.2); near = L / sqrt(1. + L * L / 1e6); far = F.shift.w * L / (1. + L / 3e4); }
+  var m = 1. - .5 * t; if (abs(t) > 1e-3) { m = (1. - exp(-t)) / t; }
+  return near * F.foga.x * exp(-k * clamp(a.y - F.foga.z, -30., 900.)) * m + far * F.foga.w;
 }
 fn fogIn(d: vec3f) -> vec3f {
   let mu = max(dot(d, F.sun.xyz), 0.);
@@ -478,6 +481,42 @@ struct FarOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @locatio
   } else if (DRY) { let rk = smoothstep(.93, .74, n.y + (b.g - .5) * .2); col = mix(mix(vec3f(.27, .20, .13), vec3f(.36, .28, .19), b.b), vec3f(.22, .155, .10), rk) * (.7 + .6 * b.a); col = mix(col, vec3f(.10, .095, .05), .5 * smoothstep(.55, .75, a.g * .5 + b.r * .5) * (1. - rk));
   } else { col = mix(vec3f(.030, .042, .018), vec3f(.085, .10, .035), sat(b.b * .7 + (a.g - .5) * .9)) * (.55 + .8 * b.a); }
   let l = col * (F.sunc.rgb * sat(dot(n, F.sun.xyz)) / PI + irradiance(n)); return vec4f(fog(l, wp), 1.);
+}
+// ---- the real land beyond the edge ----
+@group(1) @binding(20) var tCanopy2: texture_2d<f32>; // a wood from above: slope, light between the crowns, tree
+struct RangeOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) kind: vec4f, @location(3) light: vec4f }
+@vertex fn vs_range(@location(0) p: vec3f, @location(1) n: vec4f, @location(2) kind: vec4f, @location(3) light: vec4f) -> RangeOut {
+  var o: RangeOut; o.wp = p; o.n = n.xyz; o.kind = kind; o.light = light; o.clip = F.vp * vec4f(p, 1.); return o;
+}
+@fragment fn fs_range(i: RangeOut) -> @location(0) vec4f {
+  let wp = i.wp; let n0 = normalize(i.n); let q = wp.xz;
+  let big = textureSample(tNoise, sRep, q / 1900.); let mid = textureSample(tNoise, sRep, q / 310.); let fin = textureSample(tNoise, sRep, vec2f(q.x + q.y * .3, q.y - q.x * .3 + wp.y) / 70.);
+  let t = textureSample(tCanopy2, sFine, q / 160.); let u = textureSample(tCanopy2, sFine, vec2f(q.y, -q.x) / 97. + mid.xy * .02);
+  // Borders between two kinds are ragged.
+  let r = (mid.a - .5) * .5 + (fin.b - .5) * .7; let sharp = vec2f(.34, .66);
+  let wood = smoothstep(sharp.x, sharp.y, i.kind.x + r * .8 * step(.02, i.kind.x)); let rock = smoothstep(sharp.x, sharp.y, i.kind.y + r * step(.02, i.kind.y)) * (1. - wood * .6);
+  let sea = smoothstep(.4, .6, i.kind.w); let grass = sat(i.kind.z + r * .5);
+  // Meadows and heath, with bushes.
+  var col = mix(vec3f(.085, .080, .036), mix(vec3f(.135, .118, .048), vec3f(.085, .105, .034), big.b), grass) * (.7 + .6 * mid.b) * (.85 + .3 * fin.a);
+  var n = n0; var ao = 1.;
+  let bush = smoothstep(.42, .62, u.b * (1.35 - grass * .7) - .1 + r * .3) * (1. - rock); col = mix(col, vec3f(.034, .046, .017), bush * .85);
+  n = normalize(n + vec3f(u.x - .5, 0., u.y - .5) * bush * .9);
+  // Pale limestone in layers.
+  let lay = textureSample(tNoise, sRep, vec2f(q.x + q.y, wp.y * 7. + mid.r * 40.) / 260.);
+  let stone = mix(vec3f(.115, .105, .088), vec3f(.235, .215, .18), lay.b * .7 + fin.g * .3) * (.55 + .7 * fin.b);
+  col = mix(col, stone, rock); n = normalize(n + (vec3f(fin.r, lay.g, fin.a) - .5) * rock * .9);
+  // Woods: each crown has a light side and dark around it.
+  let kinds = mix(vec3f(.040, .050, .020), vec3f(.074, .088, .028), sat(big.g * 1.6 - .45 + (mid.b - .5) * .8 + (t.a - .5) * .7)) * (.7 + .6 * t.a);
+  col = mix(col, kinds, wood); n = normalize(mix(n, normalize(n0 + vec3f(t.x - .5, 0., t.y - .5) * 2.2), wood)); ao *= mix(1., .30 + .85 * t.b, wood);
+  // Houses with tiled roofs.
+  let hc = floor(q / 17.); let hh = fract(sin(dot(hc, vec2f(12.9898, 78.233))) * 43758.5453); let hp = abs(fract(q / 17.) - .5);
+  let house = smoothstep(.55, .75, i.light.z + (mid.g - .5) * .4) * step(hh, .5) * step(max(hp.x, hp.y), .34); col = mix(col, mix(vec3f(.30, .13, .075), vec3f(.44, .39, .31), step(.33, fract(hh * 7.))), house); ao = mix(ao, 1., house);
+  col = mix(col, vec3f(.80, .84, .90), smoothstep(.4, .6, i.light.w + r * .8 * step(.02, i.light.w)));
+  let sky = irradiance(n) * i.light.y; let sun = F.sunc.rgb * sat(dot(n, F.sun.xyz)) * sat(dot(n0, F.sun.xyz) * 6. + .4) * i.light.x / PI;
+  var l = col * (sun * mix(1., ao, .8) + sky * ao);
+  let v = normalize(wp - F.cam.xyz);
+  l = mix(l, skyTex(reflect(v, vec3f(0., 1., 0.)), 4.) * .45 + vec3f(.006, .014, .022) * irradiance(vec3f(0., 1., 0.)), sea);
+  return vec4f(fog(l, wp), 1.);
 }
 struct WaterOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) d: f32 }
 @vertex fn vs_water(@location(0) p: vec4f) -> WaterOut { var o: WaterOut; o.wp = p.xyz; o.d = p.w; o.clip = F.vp * vec4f(p.xyz, 1.); return o; }

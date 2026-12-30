@@ -1,5 +1,6 @@
 //! A rally stage: road, terrain, surfaces and everything placed along it.
 pub mod homes;
+pub mod rest;
 pub mod noise;
 pub mod notes;
 pub mod pools;
@@ -193,6 +194,7 @@ pub struct Item {
     pub tilt: f64,
     pub down: Cell<bool>,
     pub solids: Vec<usize>,
+    pub rest: rest::Rest,
 }
 #[derive(Clone, Debug)]
 pub struct Person {
@@ -212,6 +214,7 @@ pub struct Rock {
     pub z: f64,
     pub yaw: f64,
     pub scale: f64,
+    pub rest: rest::Rest,
 }
 #[derive(Clone, Default)]
 pub struct Trees {
@@ -315,6 +318,9 @@ pub struct Stage {
     pools: pools::Pools,
     rut: Vec<f32>,
     verge: Vec<[f32; 2]>,
+    room: Vec<[f32; 2]>,
+    /// How far the strip of road that is drawn reaches beside it, on both sides: to the next part of the road.
+    pub gap: Vec<[f32; 2]>,
     inner: f64,
     grid: HashMap<i32, Vec<u32>>,
 }
@@ -355,6 +361,9 @@ struct Path {
     z: Vec<f32>,
     h: Vec<f64>,
 }
+
+/// Metres of road between two places that are different parts of it.
+const APART: usize = 24;
 
 impl Stage {
     pub fn build(course: Course, reverse: bool, place: bool) -> Stage {
@@ -629,9 +638,13 @@ impl Stage {
             pools: Default::default(),
             rut,
             verge,
+            room: vec![],
+            gap: vec![],
             inner: if snow { 1.7 } else { 2.1 },
             grid: HashMap::new(),
         };
+        [st.gap, st.room] = st.measure();
+        st.sink();
         if def.mixed() {
             st.soil = soil::lay(&st, def);
         }
@@ -658,6 +671,10 @@ impl Stage {
     }
     pub fn kind(&self) -> Kind {
         self.course.kind()
+    }
+    /// The real land around it, if it is known.
+    pub fn beyond(&self) -> Option<crate::render::hills::Hills> {
+        self.course.0.beyond().unwrap_or_else(|e| panic!("{}: {e}", self.course.0.id))
     }
     /// Sand and dry bushes instead of moss and grass.
     pub fn dry(&self) -> bool {
@@ -740,25 +757,37 @@ impl Stage {
     /// Ground height at road coordinates, blending the road into the terrain.
     pub fn height(&self, s: f64, d: f64, x: f64, z: f64) -> f64 {
         let i = if s < 0.0 { 0 } else if s > (self.n - 1) as f64 { self.n - 1 } else { s as usize };
-        let out = d.abs() - self.hw[i] as f64;
-        if out < self.inner && (out <= 0.6 || self.bridges.is_empty() || !self.on_bridge(s)) {
+        // Up to where it is like the road, and from where it is the land.
+        let verge = VERGE.min(0.9 * self.room(s, d));
+        let inner = self.inner.min(0.42 * verge);
+        // On a steep bank between two parts of the road the width counts to the centimetre.
+        let wide = if verge < VERGE { lerp(self.hw[i] as f64, self.hw[(i + 1).min(self.n - 1)] as f64, clamp01(s - i as f64)) } else { self.hw[i] as f64 };
+        let out = d.abs() - wide;
+        if out < inner && (out <= 0.6 || self.bridges.is_empty() || !self.on_bridge(s)) {
             return self.road_height(s, d, x, z);
         }
         let t = self.terr(x, z);
-        if out > VERGE {
+        // Where it falls away steeply there is a shelf first, for a wall or a rail.
+        let inner = if verge < VERGE && t < self.y[i] as f64 { self.inner.min(0.72 * verge) } else { inner };
+        if out > verge {
             return t;
         }
         // Nothing beside the deck of a bridge.
         if !self.bridges.is_empty() && out > 0.6 && self.on_bridge(s) {
             return t;
         }
-        lerp(self.road_height(s, d, x, z), t, smooth(self.inner, VERGE, out))
+        lerp(self.road_height(s, d, x, z), t, smooth(inner, verge, out))
     }
 
     pub fn on_bridge(&self, s: f64) -> bool {
         self.bridges.iter().any(|b| (s - b.at as f64).abs() < b.half)
     }
 
+    /// Roughly how far the middle of the road is, if it is near.
+    pub fn project_near(&self, x: f64, z: f64) -> Option<f64> {
+        self.nearest(x, z).map(|i| hypot2(x - self.x[i] as f64, z - self.z[i] as f64))
+    }
+    /// The nearest metre of the road, or one a little further along; None far from it.
     fn nearest(&self, x: f64, z: f64) -> Option<usize> {
         let t = &self.terrain;
         let i = round((x - t.x0) / t.gs);
@@ -766,7 +795,90 @@ impl Stage {
         if !(i >= 0.0 && j >= 0.0 && i < t.n as f64 && j < t.nz as f64) {
             return None;
         }
-        usize::try_from(t.near[j as usize * t.n + i as usize]).ok()
+        let (i, j) = (i as usize, j as usize);
+        let first = usize::try_from(t.near[j * t.n + i]).ok()?;
+        // Halfway between two parts of the road the grid is too coarse to tell which is nearer.
+        let (a, b) = ((x - t.x0) / t.gs < i as f64, (z - t.z0) / t.gs < j as f64);
+        let (p, q) = (if a { i.saturating_sub(1) } else { (i + 1).min(t.n - 1) }, if b { j.saturating_sub(1) } else { (j + 1).min(t.nz - 1) });
+        let far = |k: usize| hypot2(x - self.x[k] as f64, z - self.z[k] as f64);
+        let mut best = first;
+        for c in [j * t.n + p, q * t.n + i, q * t.n + p] {
+            if let Ok(k) = usize::try_from(t.near[c]) {
+                if k.abs_diff(first) > APART && far(k) < far(best) {
+                    best = k;
+                }
+            }
+        }
+        Some(best)
+    }
+    /// How much room there is beside the road, on the left and right of each metre, before another part of it is nearer.
+    /// First as it is, for what is drawn, then without sudden changes, for how the ground lies.
+    fn measure(&self) -> [Vec<[f32; 2]>; 2] {
+        const FREE: f32 = 9.0;
+        let mut out = vec![[FREE; 2]; self.n];
+        for (i, o) in out.iter_mut().enumerate() {
+            for (q, side) in [-1.0, 1.0].into_iter().enumerate() {
+                let mut e = 0.5;
+                while e < FREE as f64 {
+                    let d = side * (self.hw[i] as f64 + e);
+                    let (x, z) = (self.x[i] as f64 - self.tz[i] as f64 * d, self.z[i] as f64 + self.tx[i] as f64 * d);
+                    if self.nearest(x, z).is_some_and(|k| k.abs_diff(i) > APART) {
+                        o[q] = (e - 0.25) as f32;
+                        break;
+                    }
+                    e += 0.25;
+                }
+            }
+        }
+        let exact = (0..self.n)
+            .map(|i| {
+                let near = &out[i.saturating_sub(2)..(i + 3).min(self.n)];
+                [0, 1].map(|q| near.iter().fold(0.0f32, |m, v| m.max(v[q])))
+            })
+            .collect();
+        // It narrows and widens little by little.
+        for i in 1..self.n {
+            out[i] = [0, 1].map(|q| out[i][q].min(out[i - 1][q] + 0.3));
+        }
+        for i in (0..self.n - 1).rev() {
+            out[i] = [0, 1].map(|q| out[i][q].min(out[i + 1][q] + 0.3));
+        }
+        [exact, out]
+    }
+    /// Lowers the land that is drawn to where the drawn road covers it, so that it never shows through.
+    fn sink(&mut self) {
+        let t = &self.terrain;
+        let mut hr = t.h.clone();
+        for (m, v) in hr.iter_mut().enumerate() {
+            if t.near[m] < 0 || t.dist[m] - self.hw[t.near[m] as usize] > 8.0 {
+                continue;
+            }
+            let (x, z) = (t.x0 + (m % t.n) as f64 * t.gs, t.z0 + (m / t.n) as f64 * t.gs);
+            let g = self.ground(x, z);
+            // No strip of road is drawn beyond its ends.
+            if g.s < 0.01 || g.s > self.n as f64 - 1.01 {
+                continue;
+            }
+            let e = g.d.abs() - self.hw[g.s as usize] as f64;
+            if e < 5.4 {
+                let deep = 0.9 - 0.35 * smooth(0.0, 2.4, e) - 0.3 * smooth(2.4, 5.2, e);
+                *v = v.min((g.h - deep) as f32);
+            }
+            // Between two parts of the road their strips meet, and the land stays below both.
+            let gap = self.gap[g.s.max(0.0) as usize][(g.d > 0.0) as usize] as f64;
+            if gap < 7.0 && e < gap + 1.0 {
+                for (a, b) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)] {
+                    *v = v.min((self.ground(x + a * t.gs, z + b * t.gs).h - 0.6) as f32);
+                }
+            }
+        }
+        self.terrain.hr = hr;
+    }
+    /// Metres from the edge to where another part of the road is nearer; 9 if there is none.
+    pub fn room(&self, s: f64, d: f64) -> f64 {
+        let i = clamp(s, 0.0, (self.n - 2) as f64) as usize;
+        let q = (d > 0.0) as usize;
+        self.room.get(i).map_or(9.0, |a| lerp(a[q] as f64, self.room[i + 1][q] as f64, clamp01(s - i as f64)))
     }
 
     /// Refines a nearby station to exact road coordinates (s, d).
@@ -1021,6 +1133,8 @@ fn cut_terrain(def: &roads::Road, main: &sides::Main, sides: &[roads::Side], bri
     let mut near = vec![-1i32; n * nz];
     let mut low = vec![-1e6f32; n * nz];
     let mut high = vec![1e6f32; n * nz];
+    // The metres of road that keep the land up and down.
+    let mut from = vec![[0u32; 2]; n * nz];
     let reach = 56.0;
     let q = (reach / gs).ceil() as isize;
     let lift = if snow { 0.55 } else { 0.12 };
@@ -1049,9 +1163,11 @@ fn cut_terrain(def: &roads::Road, main: &sides::Main, sides: &[roads::Side], bri
                 let hi = base + def.up * e + 0.004 * e * e;
                 if lo > low[m] as f64 {
                     low[m] = lo as f32;
+                    from[m][0] = g as u32;
                 }
                 if hi < high[m] as f64 {
                     high[m] = hi as f32;
+                    from[m][1] = g as u32;
                 }
             }
         }
@@ -1062,7 +1178,13 @@ fn cut_terrain(def: &roads::Road, main: &sides::Main, sides: &[roads::Side], bri
         }
         let (lo, hi, mut v) = (low[m] as f64, high[m] as f64, h[m] as f64);
         if lo > hi {
-            v = (lo + hi) / 2.0;
+            // One part of the road above another: a bank from the edge of one to the edge of the other.
+            let [a, b] = from[m].map(|g| {
+                let g = g as usize;
+                let (px, pz) = (x0 + (m % n) as f64 * gs, z0 + (m / n) as f64 * gs);
+                (hypot2(px - x[g] as f64, pz - z[g] as f64) - hw[g] as f64 - 0.6).max(0.0)
+            });
+            v = if (from[m][0] as usize).abs_diff(from[m][1] as usize) > APART && a + b > 0.0 { lerp(lo, hi, a / (a + b)) } else { (lo + hi) / 2.0 };
         } else {
             let t = f64::min(3.0, (hi - lo) / 2.0 + 0.01);
             let (a, b) = (v - lo, hi - v);
@@ -1098,15 +1220,5 @@ fn cut_terrain(def: &roads::Road, main: &sides::Main, sides: &[roads::Side], bri
             }
         }
     }
-    let mut hr = h.clone();
-    for m in 0..n * nz {
-        if near[m] >= 0 {
-            let i = near[m] as usize;
-            let e = dist[m] as f64 - hw[i] as f64;
-            if e < 3.4 {
-                hr[m] = (h[m] as f64).min(y[i] as f64 - 0.55 - 0.35 * smooth(3.4, 0.0, e)) as f32;
-            }
-        }
-    }
-    Terrain { n, nz, gs, x0, z0, h, hr, dist, near, side }
+    Terrain { n, nz, gs, x0, z0, h, hr: vec![], dist, near, side }
 }

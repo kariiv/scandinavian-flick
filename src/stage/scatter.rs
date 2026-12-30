@@ -23,6 +23,18 @@ struct Opt {
     stretch: Option<f64>,
     tilt: f64,
     ghost: bool,
+    /// Its place is kept for it.
+    kept: bool,
+}
+/// A length of rail or parapet.
+struct Rail {
+    /// Metre of the road, and side.
+    i: usize,
+    q: usize,
+    rail: bool,
+    p: (f64, f64),
+    yaw: f64,
+    o: Opt,
 }
 
 struct Crowd {
@@ -44,6 +56,12 @@ pub struct Placer<'a> {
     pub built: Vec<([f64; 3], [f64; 2])>,
     /// Side roads are closed off: nothing else may stand on them.
     closed: bool,
+    taken: rest::Taken,
+    /// Rocks may lie against each other, but nothing else in them.
+    stones: Vec<rest::Block>,
+    rails: Vec<Rail>,
+    /// Things of the road's file that have no room.
+    left_out: Vec<usize>,
 }
 
 pub fn place(s: &mut Stage) {
@@ -54,9 +72,16 @@ pub fn place(s: &mut Stage) {
     p.roadside();
     p.rocks();
     p.trees();
+    rest::all(p.s);
     p.s.clear = std::mem::take(&mut p.clear);
 }
 
+impl Rail {
+    fn block(&self) -> rest::Block {
+        let name = if self.rail { "guardrail" } else { "parapet_stone" };
+        rest::Block::new(name, [self.p.0, self.o.y.unwrap(), self.p.1], self.yaw, 1.0, self.o.stretch.unwrap())
+    }
+}
 impl<'a> Placer<'a> {
     /// All that stands before the buildings do.
     pub fn begin(s: &'a mut Stage) -> Placer<'a> {
@@ -69,11 +94,16 @@ impl<'a> Placer<'a> {
             marshals: of("marshal"),
             built: vec![],
             closed: false,
+            taken: Default::default(),
+            stones: vec![],
+            rails: vec![],
+            left_out: vec![],
             s,
         };
         // Nobody stands where a building will be.
         p.built = p.s.data().things.iter().filter_map(plot).collect();
         p.crossings();
+        p.keep();
         p.start_and_finish();
         for f in p.s.feats.clone() {
             p.feature(f);
@@ -96,7 +126,9 @@ impl<'a> Placer<'a> {
         let (x, z, yaw) = (t.x, t.z, t.yaw);
         let home = homes::find(&t.what);
         let name = home.map(|h| h.name).or_else(|| PROPS.get_key_value(&t.what).map(|p| p.0.as_str())).expect("known things");
-        self.prop(name, x, z, yaw, Opt { y: t.y, ..Opt::default() });
+        // A small thing between two parts of the road may have the height of the other one in the file.
+        let small = home.is_some_and(|h| h.half[0].max(h.half[1]) < 0.7);
+        self.prop(name, x, z, yaw, Opt { y: t.y.filter(|v| !small || (v - self.h((x, z))).abs() < 0.6), kept: true, ..Opt::default() });
         if let Some(r) = t.clear {
             self.clear.push([x, z, r]);
         }
@@ -169,6 +201,26 @@ impl<'a> Placer<'a> {
             return;
         }
         let y = o.y.unwrap_or_else(|| self.h((x, z)));
+        if !o.kept {
+            let b = rest::Block::new(name, [x, y, z], yaw, 1.0, o.stretch.unwrap_or(1.0));
+            if self.taken.hit(&b).is_some() {
+                return;
+            }
+            self.taken.add(b);
+            // Only the legs are in the way.
+            if name.starts_with("gantry") || name.starts_with("arch_") {
+                let far = rest::foot(name).feet.iter().fold(0.0, |m, f| f64::max(m, f[0])) - 0.65;
+                for a in [-far, far] {
+                    self.taken.add(rest::Block::round(x + a * cos(yaw), z - a * sin(yaw), 0.7, [y - 1.0, y + 4.0]));
+                }
+            }
+        }
+        let mut item = Item {
+            name, x, y, z, yaw, scale: 1.0, stretch: o.stretch, tilt: o.tilt, down: Cell::new(false), solids: vec![], rest: Default::default(),
+        };
+        if !o.ghost && rest::hangs(self.s, &item) {
+            return;
+        }
         let id = self.s.items.len();
         let mut solids = vec![];
         if !o.ghost {
@@ -195,12 +247,58 @@ impl<'a> Placer<'a> {
                 }
             }
         }
-        self.s.items.push(Item {
-            name, x, y, z, yaw, scale: 1.0, stretch: o.stretch, tilt: o.tilt, down: Cell::new(false), solids,
-        });
+        item.solids = solids;
+        self.s.items.push(item);
+    }
+    /// Keeps the places of all that cannot stand anywhere else: what the file of the road says, and rails.
+    fn keep(&mut self) {
+        for (n, t) in self.s.data().things.iter().enumerate() {
+            let name = homes::find(&t.what).map(|h| h.name).unwrap_or_else(|| known(&t.what));
+            let y = t.y.unwrap_or_else(|| self.h((t.x, t.z)));
+            let b = rest::Block::new(name, [t.x, y, t.z], t.yaw, 1.0, 1.0);
+            // Two bales in one place.
+            if name.starts_with("bale") && self.taken.hit(&b).is_some() {
+                self.left_out.push(n);
+                continue;
+            }
+            self.taken.add(b);
+        }
+        self.rails = self.plan();
+        for r in &self.rails {
+            self.taken.add(r.block());
+        }
+    }
+    /// Another place close by for a sign whose own is taken: nearer to the road, behind, before or after.
+    fn free(&self, name: &'static str, g: f64, d: f64, yaw: f64) -> Option<(f64, f64, f64)> {
+        let (hw, q) = (self.hw(self.station(g)), if d < 0.0 { -1.0 } else { 1.0 });
+        // Facing the road, as a board on a wall does.
+        let (x, z) = self.at(g, d);
+        let across = self.towards(self.station(g), x, z);
+        let turn = |k: f64| yaw + sin(across - yaw).atan2(cos(across - yaw)) * k;
+        for along in [0.0, 1.5, -1.5, 3.0, -3.0, 5.0, -5.0] {
+            for (out, k) in [(0.0, 0.0), (-0.5, 0.0), (-0.75, 0.0), (-0.75, 0.4), (-0.9, 0.6), (-0.9, 0.8), (-1.05, 0.8), (0.7, 0.0), (1.2, 0.0)] {
+                let d = d + q * out;
+                if d.abs() < hw + 0.7 && out != 0.0 {
+                    continue;
+                }
+                let ((x, z), yaw) = (self.at(g + along, d), turn(k));
+                let y = self.h((x, z));
+                let level = (y - self.s.y[self.station(g + along)] as f64).abs() < 0.8;
+                if (level || out <= 0.0) && self.taken.hit(&rest::Block::new(name, [x, y, z], yaw, 1.0, 1.0)).is_none() {
+                    return Some((x, z, yaw));
+                }
+            }
+        }
+        None
     }
     /// A prop at road coordinates.
     fn along(&mut self, name: &'static str, g: f64, d: f64, yaw: f64) {
+        if ["chevron", "arrow", "dist_", "sign_", "ctrl_"].iter().any(|n| name.starts_with(n)) {
+            if let Some((x, z, yaw)) = self.free(name, g, d, yaw) {
+                self.prop(name, x, z, yaw, Opt::default());
+            }
+            return;
+        }
         let (x, z) = self.at(g, d);
         self.prop(name, x, z, yaw, Opt::default());
     }
@@ -208,6 +306,9 @@ impl<'a> Placer<'a> {
         let y = self.h((x, z));
         let phase = self.rng.next() * 6.28;
         let scale = 0.96 + self.rng.next() * 0.08;
+        if self.taken.at(x, z, 0.2, [y + 0.1, y + 1.7]) {
+            return;
+        }
         self.s.people.push(Person { x, y, z, yaw, variant, phase, scale });
     }
     /// Whether someone could stand here: level, dry and not on another part of the road.
@@ -465,6 +566,7 @@ impl<'a> Placer<'a> {
                         stretch: Some(len / 40.0),
                         tilt: atan2(y - o[2], len),
                         ghost: true,
+                        ..Opt::default()
                     });
                 }
                 self.prop("pole_wood", o[0], o[1], yaw, Opt::default());
@@ -561,7 +663,10 @@ impl<'a> Placer<'a> {
     fn homes(&mut self) {
         let d = self.s.data();
         let (c, f) = (self.s.start_s, self.s.finish_s);
-        for t in &d.things {
+        for (n, t) in d.things.iter().enumerate() {
+            if self.left_out.contains(&n) {
+                continue;
+            }
             self.put(t);
         }
         // Fences where fields reach the road, in places.
@@ -683,7 +788,33 @@ impl<'a> Placer<'a> {
                 }
             }
         }
-        // Rails and parapets where the ground falls away.
+        let mut runs: Vec<[usize; 3]> = vec![];
+        let rails = std::mem::take(&mut self.rails);
+        for (n, r) in rails.iter().enumerate() {
+            self.prop(if r.rail { "guardrail" } else { "parapet_stone" }, r.p.0, r.p.1, r.yaw, r.o);
+            if r.rail {
+                match runs.last_mut() {
+                    Some(l) if l[1] == r.i && l[2] == r.q => l[1] = r.i + 4,
+                    _ => runs.push([r.i, r.i + 4, r.q]),
+                }
+            }
+            if !self.road().blunt && rails.get(n + 1).is_none_or(|k| k.q != r.q) {
+                for l in std::mem::take(&mut runs) {
+                    let x = [-1.0, 1.0][l[2]];
+                    self.rail_end(l[0], x, -1.0);
+                    self.rail_end(l[1], x, 1.0);
+                }
+            }
+        }
+    }
+
+    /// Rails and parapets where the ground falls away.
+    fn plan(&self) -> Vec<Rail> {
+        let mut out = vec![];
+        if self.s.kind() == Kind::Gravel {
+            return out;
+        }
+        let (c, f, e) = (self.s.start_s, self.s.finish_s, self.s.n);
         let mut drop = vec![[0.0f32; 2]; e];
         for i in 0..e {
             for q in 0..2 {
@@ -693,40 +824,27 @@ impl<'a> Placer<'a> {
         }
         for q in 0..2 {
             let x = [-1.0, 1.0][q];
-            let mut runs: Vec<[usize; 2]> = vec![];
             for i in (c + 40..f - 30).step_by(4) {
                 if (drop[i][q] as f64) < 7.2 || (drop[i + 4][q] as f64) < 7.2 {
                     continue;
                 }
                 let rail = (i / 160) % 3 == 0 || !self.road().parapets;
-                let end = |s: &Self, i: usize| (s.at(i as f64, x * (s.hw(i) + 1.75)), s.s.y[i] as f64 + 0.3);
-                let (mut a, mut b) = (end(self, i), end(self, i + 4));
+                let end = |i: usize| (self.at(i as f64, x * (self.hw(i) + 1.75)), self.s.y[i] as f64 + 0.3);
+                let (mut a, mut b) = (end(i), end(i + 4));
                 let len = hypot2(b.0 .0 - a.0 .0, b.0 .1 - a.0 .1);
                 if rail && x < 0.0 {
                     std::mem::swap(&mut a, &mut b);
                 }
                 let yaw = atan2(b.0 .0 - a.0 .0, b.0 .1 - a.0 .1);
-                let before = self.s.items.len();
-                self.prop(if rail { "guardrail" } else { "parapet_stone" }, a.0 .0, a.0 .1, yaw, Opt {
-                    y: Some(a.1),
-                    stretch: Some(len / 4.0),
-                    tilt: atan2(b.1 - a.1, 4.0),
-                    ghost: false,
-                });
-                if rail && self.s.items.len() > before {
-                    match runs.last_mut() {
-                        Some(r) if r[1] == i => r[1] = i + 4,
-                        _ => runs.push([i, i + 4]),
-                    }
-                }
-            }
-            if !self.road().blunt {
-                for r in runs {
-                    self.rail_end(r[0], x, -1.0);
-                    self.rail_end(r[1], x, 1.0);
+                let o = Opt { y: Some(a.1), stretch: Some(len / 4.0), tilt: atan2(b.1 - a.1, 4.0), ghost: false, kept: true };
+                let r = Rail { i, q, rail, p: a.0, yaw, o };
+                // Not through what closes a side road, nor where the file of the road has a wall.
+                if !self.blocked("guardrail", a.0 .0, a.0 .1, yaw, &o) && self.taken.hit(&r.block()).is_none() {
+                    out.push(r);
                 }
             }
         }
+        out
     }
 
     /// Rails end bent away from the road and buried, so that no car runs onto a blunt end.
@@ -739,9 +857,10 @@ impl<'a> Placer<'a> {
         let (a, b) = if (ahead > 0.0) == (x > 0.0) { (from, to) } else { (to, from) };
         let len = hypot2(b.0 .0 - a.0 .0, b.0 .1 - a.0 .1);
         let yaw = atan2(b.0 .0 - a.0 .0, b.0 .1 - a.0 .1);
+        self.taken.add(rest::Block::new("guardrail", [a.0 .0, a.1.min(b.1), a.0 .1], yaw, 1.0, len / 4.0));
         let first = self.s.solids.len();
         self.prop("guardrail", a.0 .0, a.0 .1, yaw, Opt {
-            y: Some(a.1), stretch: Some(len / 4.0), tilt: atan2(b.1 - a.1, len), ghost: false,
+            y: Some(a.1), stretch: Some(len / 4.0), tilt: atan2(b.1 - a.1, len), ghost: false, kept: true,
         });
         // What can be hit goes down with it.
         for s in &mut self.s.solids[first..] {
@@ -763,13 +882,26 @@ impl<'a> Placer<'a> {
         }
         let y = f64::min(h - def.h * scale * 0.16, low - 0.05);
         let yaw = self.rng.next() * 6.28;
-        self.s.rocks.push(Rock { name, x, y, z, yaw, scale });
+        // Nothing that nobody sees.
+        let stone = Rock { name, x, y, z, yaw, scale, rest: Default::default() };
+        if rest::hidden(self.s, &stone) {
+            return;
+        }
+        let (r, high) = (def.r * scale, [h - 0.2, h + def.h * scale * 0.8]);
+        if self.taken.at(x, z, r, high) {
+            return;
+        }
+        self.stones.push(rest::Block::round(x, z, r, high));
+        self.s.rocks.push(stone);
         if def.r * scale > 0.24 {
             self.add_rock(x, h - 0.3, z, def.r * scale * 0.82, def.h * scale * 0.8 + 0.25);
         }
     }
 
     fn rocks(&mut self) {
+        for p in &self.s.people {
+            self.taken.add(rest::Block::round(p.x, p.z, 0.25, [p.y, p.y + 1.8]));
+        }
         let snow = self.s.is_snow();
         let e = self.s.n;
         const KINDS: [&str; 8] = [
@@ -804,7 +936,13 @@ impl<'a> Placer<'a> {
                         continue;
                     }
                     let yaw = self.towards(g, x, z) + (self.rng.next() - 0.5) * 0.5;
-                    self.s.rocks.push(Rock { name, x, y: t - rise * 0.5 - 1.4 * scale, z, yaw, scale });
+                    let face = Rock { name, x, y: t - rise * 0.5 - 1.4 * scale, z, yaw, scale, rest: Default::default() };
+                    if self.taken.at(x, z, 1.4 * scale, [t - 3.0, t + 1.0]) || rest::juts(self.s, &face) || rest::hidden(self.s, &face) {
+                        g += 1;
+                        continue;
+                    }
+                    self.stones.push(rest::Block::round(x, z, 2.0 * scale, [t - 2.0, t + scale]));
+                    self.s.rocks.push(face);
                     self.add_rock(x, t - rise, z, 1.5 * scale, 3.0);
                     g += 1;
                 }
@@ -832,6 +970,9 @@ impl<'a> Placer<'a> {
                     clear.entry(cell_key(p, f)).or_default().push(*g);
                 }
             }
+        }
+        for b in std::mem::take(&mut self.stones) {
+            self.taken.add(b);
         }
         let mut out = Trees { names, ..Trees::default() };
         for j in 0..rows {
@@ -923,8 +1064,14 @@ impl<'a> Placer<'a> {
                     scale = 0.8 + 0.5 * rng.next();
                 }
                 let yaw = rng.next() * 6.283;
+                if edge < 60.0 && self.taken.at(x, z, def.r * scale, [y, y + 2.5]) {
+                    continue;
+                }
                 let id = out.kind.len();
-                out.data.push([x, y - 0.12 - slope * def.r * 2.0, z, scale, yaw].map(|v| v as f32));
+                // Beside the road the ground is not quite the land; beyond its ends it is.
+                let g = self.s.ground(x, z);
+                let low = if edge < 6.0 && g.s > 0.01 && g.s < self.s.n as f64 - 1.01 { g.h } else { y };
+                out.data.push([x, low - 0.12 - slope * def.r * 2.0, z, scale, yaw].map(|v| v as f32));
                 out.kind.push(kind as u8);
                 if edge < 42.0 && def.h * scale > 2.2 {
                     self.s.add_solid(Solid {

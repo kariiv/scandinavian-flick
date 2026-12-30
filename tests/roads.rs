@@ -517,9 +517,13 @@ fn both_ways() {
     for r in ROADS.iter().copied() {
         let l = [false, true].map(|back| {
             let s = Stage::build(Course(r), back, true);
-            let of = |i: &flick::stage::Item| homes::find(i.name).filter(|_| !i.name.starts_with("bridge")).map(|_| format!("{} {} {} {} {}", i.name, i.x, i.y, i.z, i.yaw));
+            let of = |i: &flick::stage::Item| homes::find(i.name).filter(|_| !i.name.starts_with("bridge")).map(|_| (format!("{} {} {} {}", i.name, i.x, i.z, i.yaw), i.y));
             s.items.iter().filter_map(of).collect::<Vec<_>>()
         });
-        assert!(l[0].len() > 20 && l[0] == l[1], "{}", r.id);
+        assert!(l[0].len() > 20 && l[0].len() == l[1].len(), "{}", r.id);
+        // A few small things take their height from the ground, which is worked out anew for each direction.
+        for (a, b) in l[0].iter().zip(&l[1]) {
+            assert!(a.0 == b.0 && (a.1 - b.1).abs() < 0.2, "{}: {a:?} and {b:?}", r.id);
+        }
     }
 }

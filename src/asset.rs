@@ -13,6 +13,9 @@ pub const CAR: [&str; 6] = ["car.json", "look.json", "engine.json", "damage.json
 pub const CAR_MORE: [&str; 1] = ["times.json"];
 /// The same for a road.
 pub const ROAD: [&str; 4] = ["road.json", "times.json", "land.road", "things.json"];
+pub const ROAD_MORE: [&str; 1] = [HILLS];
+/// The land beyond the edge of a road, only to look at.
+pub const HILLS: &str = "hills.road";
 
 const MARK: &[u8; 4] = b"FLB1";
 /// No file of a bundle is larger than this, packed or not.
@@ -64,7 +67,7 @@ impl Asset {
 }
 
 fn names(kind: &str) -> Vec<&'static str> {
-    if kind == "cars" { CAR.into_iter().chain(CAR_MORE).collect() } else { ROAD.to_vec() }
+    if kind == "cars" { CAR.into_iter().chain(CAR_MORE).collect() } else { ROAD.into_iter().chain(ROAD_MORE).collect() }
 }
 /// What more there may be in the bundle of a road: its buildings and what they are made of.
 fn extra(kind: &str, name: &str) -> bool {
@@ -92,9 +95,9 @@ impl Asset {
         let From::Bundle(b) = &self.from else { return vec![] };
         b.keys().filter_map(|k| k.strip_prefix("homes/")?.strip_suffix("/home.json").map(String::from)).collect()
     }
-    /// Two with the same sum drive the same. The rivals' times do not matter for that.
+    /// Two with the same sum drive the same. The rivals' times and the view do not matter for that.
     pub fn sum(&self, kind: &str) -> u64 {
-        let files = names(kind).into_iter().filter(|n| *n != "times.json");
+        let files = names(kind).into_iter().filter(|n| !["times.json", HILLS].contains(n));
         sum_of(files.filter_map(|n| Some((n.to_string(), self.read(n).ok()?))))
     }
     /// The whole of it as one file, with everything as packed as it is here, and more files.

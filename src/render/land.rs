@@ -281,9 +281,9 @@ pub struct RoadVertex {
 
 pub const NEAR: (&[f64], &[f64]) = (
     &[0.0, 0.26, 0.52, 0.66, 0.79, 0.92, 1.06, 1.32, 1.7, 2.15],
-    &[-0.6, -0.35, -0.1, 0.15, 0.45, 0.8, 1.2, 1.7, 2.5, 3.6, 5.2],
+    &[-0.6, -0.35, -0.1, 0.15, 0.45, 0.8, 1.2, 1.7, 2.5, 3.6, 5.2, 6.5, 7.8],
 );
-pub const FAR: (&[f64], &[f64]) = (&[0.0, 0.79, 1.6], &[-0.4, 0.15, 0.8, 1.7, 3.2, 5.2]);
+pub const FAR: (&[f64], &[f64]) = (&[0.0, 0.79, 1.6], &[-0.4, 0.15, 0.8, 1.7, 3.2, 5.2, 7.8]);
 
 /// A length of road between two stations.
 pub fn road(t: &Stage, from: usize, to: usize, step: usize, rows: (&[f64], &[f64])) -> (Vec<RoadVertex>, Vec<u32>) {
@@ -292,17 +292,41 @@ pub fn road(t: &Stage, from: usize, to: usize, step: usize, rows: (&[f64], &[f64
     let et = (to - from) / step + 1;
     let mut v: Vec<RoadVertex> = Vec::with_capacity(et * lt);
     let mut ix = vec![];
+    let mut skirt = vec![];
     let height = |s: f64, d: f64, x: f64, z: f64| t.height(s, d, x, z);
     for it in 0..et {
         let g = (t.n - 1).min(from + it * step);
         let hw = t.hw[g] as f64;
         let p: Vec<f64> =
             rows.0.iter().map(|v| v.min(hw - 0.8)).chain(rows.1.iter().map(|v| hw + v)).collect();
+        // Where another part of the road is nearer its own strip shows the ground: this one ends there, turned down.
+        let ends = t.gap[g].map(|v| if v < 7.0 { hw + v as f64 + 0.5 } else { f64::MAX });
+        // Its rows lie closer together there: the bank is steep.
+        let shoulder = rows.0.len() + rows.1.iter().filter(|v| **v < 0.7).count();
+        let row = |k: usize, end: f64| {
+            if end == f64::MAX || k < shoulder {
+                return p[k];
+            }
+            lerp(hw + 0.7, end, clamp01((k - shoulder) as f64 / (j - 2 - shoulder) as f64))
+        };
         for f in 0..lt {
             let x = f as i32 - j as i32 + 1;
-            let d = if x < 0 { -p[-x as usize] } else { p[x as usize] };
+            let end = ends[(x > 0) as usize];
+            let d = row(x.unsigned_abs() as usize, end) * x.signum() as f64;
+            let down = x.unsigned_abs() as usize == j - 1;
             let (px, pz) = (t.x[g] as f64 - t.tz[g] as f64 * d, t.z[g] as f64 + t.tx[g] as f64 * d);
-            let y = height(g as f64, d, px, pz) - if x.unsigned_abs() as usize == j - 1 { 0.3 } else { 0.0 };
+            // Past the middle of a tight bend it lies on the other side of it, under what is drawn from there.
+            let past = t.k[g] as f64 * d;
+            let own = if past > 0.8 {
+                t.ground(px, pz).h - 0.4 * smooth(1.0, 1.25, past)
+            } else if end < f64::MAX && d.abs() > end - 1.0 {
+                // The same where the bank belongs to the next part of the road.
+                t.ground(px, pz).h - 0.04 * smooth(end - 0.6, end, d.abs())
+            } else {
+                height(g as f64, d, px, pz)
+            };
+            let y = own - if !down { 0.0 } else if end < f64::MAX { 0.8 } else { 0.3 };
+            skirt.push(down);
             // Asphalt of a road that is crossed reaches into this one.
             let (cross, black) = t.crossing(px, pz);
             let paint = f32::max(t.lines[g], if black { 0.6 * cross as f32 } else { 0.0 });
@@ -327,8 +351,9 @@ pub fn road(t: &Stage, from: usize, to: usize, step: usize, rows: (&[f64], &[f64
         let p = (t.n - 1).min(from + it * step);
         for g in 0..lt {
             let f = it * lt + g;
-            let a = v[it * lt + g.saturating_sub(1).max(1)].p;
-            let b = v[it * lt + (g + 1).min(lt - 2)].p;
+            let near = |k: usize| if skirt[it * lt + k] { it * lt + g } else { it * lt + k };
+            let a = v[near(g.saturating_sub(1).max(1))].p;
+            let b = v[near((g + 1).min(lt - 2))].p;
             let len = hypot2((b[0] - a[0]) as f64, (b[2] - a[2]) as f64);
             let across = (b[1] - a[1]) as f64 / if len == 0.0 { 1.0 } else { len };
             let d = v[f].road[1] as f64;

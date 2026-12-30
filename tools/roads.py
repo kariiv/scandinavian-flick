@@ -4,12 +4,14 @@
     python3 -I tools/roads.py CACHE_FOLDER OUTPUT_FOLDER [road ...]
 
 CACHE_FOLDER holds all_ID.json and rel_ID.json, answers of the Overpass API
-with everything around a road, and gets the elevation tiles.
+with everything around a road, and gets the elevation tiles. If it also holds
+wide_ID_*.json, the woods, fields and rocks for 15 km around, the land beyond
+the edge is written as well (assets/roads/ROAD/hills.road).
 
 Roads, lakes, fields and buildings: (c) OpenStreetMap contributors, ODbL.
 Heights: Terrain Tiles on AWS (Mapzen, Tilezen), see the README.
 """
-import heapq, json, math, os, struct, sys, urllib.request, zlib
+import array, glob, heapq, json, math, os, struct, sys, urllib.request, zlib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 # way: places the road passes (latitude, longitude); skip, long: metres to leave out at the start and to keep;
@@ -426,7 +428,7 @@ def rings(e):
     return out
 
 
-def paint(grid, w, h, x0, z0, shape, value):
+def paint(grid, w, h, x0, z0, shape, value, CELL=CELL):
     rows = {}
     for r in shape:
         for (x, y), (p, q) in zip(r, r[1:] + r[:1]):
@@ -453,6 +455,58 @@ def pack(b):
         out += bytes((n, b[i]))
         i += n
     return bytes(out)
+
+
+AROUND, OUT, WIDE = 768, 256, 40000.0      # points of the land beyond the edge, and how far it goes
+SEA, ROCK, TOWN = 3, 4, 5
+WIDES = {'wood': FOREST, 'forest': FOREST, 'scrub': SCRUB, 'heath': SCRUB, 'bare_rock': ROCK, 'scree': ROCK, 'quarry': ROCK, 'shingle': ROCK,
+         'water': SEA, 'residential': TOWN, 'industrial': TOWN, 'commercial': TOWN}
+
+
+def hills(files, cache, size, here, back, base):
+    """The land beyond the edge, in rings that get wider: heights and what grows there."""
+    step = 25.0
+    n = int(30000 / step)
+    cover, areas = bytearray(b'\xff' * (n * n)), []
+    seen = set()
+    for e in (e for f in files for e in json.load(open(f))['elements']):
+        if (e['type'], e['id']) in seen: continue
+        seen.add((e['type'], e['id']))
+        t = e.get('tags', {})
+        value = WIDES.get(t.get('natural') or t.get('landuse'), OPEN)
+        shape = [[here(*p) for p in r] for r in rings(e) if len(r) > 2]
+        big = abs(sum(x * q - p * y for r in shape for (x, y), (p, q) in zip(r, r[1:] + r[:1])) / 2)
+        if big > 2000: areas.append((value == SEA, -big, value, shape))
+    for _, _, value, shape in sorted(areas, key=lambda a: a[:2]): paint(cover, n, n, -15000, -15000, shape, value, step)
+    fine, wide = Heights(cache, 12), Heights(cache, 9)
+    spots = []
+    for y in range(OUT):
+        for i in range(AROUND):
+            a = i / AROUND * math.tau
+            c, s = math.cos(a), math.sin(a)
+            edge = min((size[0] / 2 - 6) / max(abs(c), 1e-9), (size[1] / 2 - 6) / max(abs(s), 1e-9))
+            g = edge * (WIDE / edge) ** (y / (OUT - 1))
+            spots.append((c * g, s * g, g))
+    where = lambda t, few: [t.spot(*back(x, z)) for x, z, g in spots if few(g)]
+    fine.ready(where(fine, lambda g: g < 16500))
+    wide.ready(where(wide, lambda g: g > 13000))
+    high, land = array.array('h'), bytearray()
+    for x, z, g in spots:
+        h, k = 0, min(1, max(0, (g - 13000) / 3000))
+        if k < 1: h += fine.at(*fine.spot(*back(x, z))) * (1 - k)
+        if k > 0: h += wide.at(*wide.spot(*back(x, z))) * k
+        i, j = int((x + 15000) // step), int((z + 15000) // step)
+        v = cover[j * n + i] if 0 <= i < n and 0 <= j < n else 255
+        if h < .5: h, v = 0, SEA
+        high.append(round((h - base) * 4))
+        land.append(v)
+    rows = bytearray()
+    for y in range(OUT):                      # steps from one point to the next pack best
+        last = high[(y - 1) * AROUND] if y else 0
+        for v in high[y * AROUND:(y + 1) * AROUND]:
+            rows += struct.pack('<H', (v - last) & 0xffff)
+            last = v
+    return b'HILL1\0\0\0' + struct.pack('<2If', AROUND, OUT, WIDE) + bytes(rows[::2] + rows[1::2]) + bytes(land)
 
 
 def make(job):
@@ -555,6 +609,9 @@ def make(job):
     if parts: out += struct.pack('<I', len(parts)) + b''.join(struct.pack('<If4B', *v) for v in parts)
     os.makedirs(os.path.join(folder, id), exist_ok=True)
     with open(os.path.join(folder, id, 'land.road'), 'wb') as f: f.write(out)
+    files = sorted(glob.glob(os.path.join(cache, 'wide_%s_*.json' % R.get('data', id))))
+    if files:
+        with open(os.path.join(folder, id, 'hills.road'), 'wb') as f: f.write(hills(files, cache, size, here, back, base))
     # The packed one was made from the last map.
     if os.path.exists(os.path.join(folder, id, 'land.road.br')): os.remove(os.path.join(folder, id, 'land.road.br'))
 

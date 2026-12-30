@@ -35,6 +35,17 @@ pub struct RockDef {
     pub h: f64,
 }
 
+/// Where a model touches the ground, and the box around it; written by `examples/check --feet`.
+#[derive(Deserialize, serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Foot {
+    pub feet: Vec<[f64; 3]>,
+    pub lo: [f64; 3],
+    pub hi: [f64; 3],
+    /// Points all over a rock.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skin: Vec<[f64; 3]>,
+}
+
 macro_rules! table {
     ($name:ident, $ty:ty, $file:literal) => {
         pub static $name: LazyLock<$ty> = LazyLock::new(|| {
@@ -46,6 +57,7 @@ table!(PROPS, HashMap<String, PropDef>, "props.json");
 table!(PEOPLE, Vec<PersonDef>, "people.json");
 table!(TREES, HashMap<String, TreeDef>, "trees.json");
 table!(ROCKS, HashMap<String, RockDef>, "rocks.json");
+table!(FEET, std::collections::BTreeMap<String, Foot>, "feet.json");
 
 #[derive(Deserialize)]
 pub struct Body {

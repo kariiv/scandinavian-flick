@@ -185,10 +185,12 @@ The game does not need this; the finished files are in `assets/roads`.
 2. Save two answers of the [Overpass API](https://overpass-turbo.eu) as JSON in a folder, here `map`. `S,W,N,E` is a box reaching at least 1 km beyond the road:
    - `map/all_NAME.json`: `[out:json];(way(S,W,N,E)[highway];way(S,W,N,E)[natural];way(S,W,N,E)[landuse];way(S,W,N,E)[building];);out tags geom(S,W,N,E);`
    - `map/rel_NAME.json`: `[out:json];relation(S,W,N,E)[~"^(natural|landuse)$"~"."];out tags geom;`
-3. Run `python3 -I tools/roads.py map assets/roads NAME`. It fetches the heights itself and writes `assets/roads/NAME/land.road`.
+   - Only for real mountains around it, one or more files `map/wide_NAME_1.json`, ... with a box reaching 15 km beyond the road: `[out:json];(way(S,W,N,E)[natural];relation(S,W,N,E)[natural];way(S,W,N,E)[landuse];relation(S,W,N,E)[landuse];);out geom;`
+3. Run `python3 -I tools/roads.py map assets/roads NAME`. It fetches the heights itself and writes `assets/roads/NAME/land.road`, and `hills.road` if there are such files.
 4. Describe the road in `assets/roads/NAME/road.json`; copy that of a similar road (open it first, see below) and change it (`Road` in `src/stage/roads.rs` explains the values). To use it in a rally, add it to a file in `assets/rallies` (open that folder first, too).
 5. Run `cargo run --release --example homes -- NAME`. It chooses a building for each one on the map, in the style of the country, and writes `things.json`: the same buildings for both directions. The game only reads that file, so you can change it by hand; running the tool again overwrites it. For a country the tool does not know, add it to `examples/homes/farms.rs` or write the file by hand.
-6. Let the computer drive it for the times of the rivals, then check everything:
+6. Look the map over: `cargo run --release --example check -- NAME NAME-rev`. It lists, with their metres, things in the air or inside each other and holes, steps and jumps in the ground. The game itself moves or leaves out what has no room, so what is left usually comes from `things.json`. `tests/check.rs` does the same for every stage.
+7. Let the computer drive it for the times of the rivals, then check everything:
 
    ```sh
    FLICK_UNTIMED=1 FLICK_ROADS=NAME cargo test --release --test roads times -- --ignored --nocapture > times.txt
@@ -215,6 +217,7 @@ All that belongs to a car or road lies in one folder. The game finds the folders
 | `road.json` | Name, country, weather to choose from, place and date for the sun, and how the road is built |
 | `times.json` | The rivals' times |
 | `land.road.br` | Line, heights, woods, lakes and the houses of the map |
+| `hills.road.br` | Only if there is one: the real mountains, woods and towns up to 40 km beyond the edge, just to look at. Without it the game draws plain hills |
 | `things.json` | What stands beside the road and where, the same in both directions: houses, barns, wells, walls, bales. Empty for Forest and Snow |
 
 | `assets/buildings/NAME` | |
@@ -389,6 +392,7 @@ without anything being wrong with the game.
 | `tests` | Tests and the recorded numbers they compare with |
 | `tools/strale.py`, `tools/shape.py`, `examples/car.rs` | Make the Strale's model with Blender |
 | `tools/roads.py`, `tools/times.py` | Make the real roads and the rivals' times |
+| `examples/check.rs` | Looks for mistakes in maps; with `--feet` it writes `data/feet.json`, where models touch the ground (`src/stage/rest.rs`) |
 | `examples/homes` | Chooses the buildings of a real road by country (`farms.rs`) and makes their shapes and surfaces (`shapes.rs`) |
 | `examples/made.rs` | Makes the land of the two invented roads |
 | The rest of `tools`, `reference`, `scandinavian-flick.html` | The original browser game and scripts that took data from it; needed for packing and its test, not to build or play |

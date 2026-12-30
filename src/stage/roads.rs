@@ -6,6 +6,7 @@ use super::noise::*;
 use super::Kind;
 use crate::jsmath::*;
 use crate::asset::Asset;
+use crate::render::hills::Hills;
 use serde::{Deserialize, Serialize};
 use std::sync::{LazyLock, OnceLock};
 
@@ -119,6 +120,7 @@ impl Road {
             && self.village.iter().map(|v| &v.sign).chain(self.chalets.iter().map(|c| &c.sign)).all(|s| crate::data::PROPS.contains_key(s))
             && self.clearings.len() <= 2000 && self.clearings.iter().flatten().all(|v| near(*v, -2000.0, 2000.0))
             && part(self.rocks) && self.sparse.is_none_or(|s| s.iter().all(|v| part(*v)));
+        self.beyond()?;
         if good && (100..60_000).contains(&self.data().line.len()) { Ok(()) } else { Err("the road has odd values".into()) }
     }
 }
@@ -314,6 +316,10 @@ impl Road {
     pub fn homes(&self) -> Vec<&'static homes::Home> {
         let names: std::collections::BTreeSet<&str> = self.data().things.iter().map(|t| t.what.as_str()).collect();
         names.into_iter().filter_map(homes::find).collect()
+    }
+    /// The real land beyond its edge, if there is a file with it.
+    pub fn beyond(&self) -> Result<Option<Hills>, String> {
+        self.asset.map_or(Ok(None), |a| Hills::read(a, self.data().size))
     }
     pub fn data(&self) -> &Data {
         self.data.get_or_init(|| {

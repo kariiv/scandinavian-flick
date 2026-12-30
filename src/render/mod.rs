@@ -6,6 +6,7 @@ pub mod fx;
 pub mod glb;
 pub mod grade;
 pub mod land;
+pub mod hills;
 pub mod homes;
 pub mod light;
 pub mod plants;
@@ -208,6 +209,7 @@ struct Pipes {
     land: wgpu::RenderPipeline,
     road: wgpu::RenderPipeline,
     hills: wgpu::RenderPipeline,
+    range: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
     sky: wgpu::RenderPipeline,
     sh_solid: wgpu::RenderPipeline,
@@ -288,6 +290,8 @@ pub struct Renderer {
     land_inst: wgpu::Buffer,
     roads: Vec<RoadPiece>,
     hills: Mesh,
+    /// The real land beyond the edge, instead of those.
+    range: Option<(Mesh, Vec<hills::Piece>, wgpu::BindGroup)>,
     water: Option<Mesh>,
     inst: wgpu::Buffer,
     flat: wgpu::Buffer,
@@ -591,7 +595,8 @@ impl Renderer {
             car: layout(&d, &[(0, UNI), (1, RAW), (3, D2)]),
         };
         let dash = Dash::new(gpu, &paint.car);
-        let world = World::new(&d, &q, &lay, s, paint, cond.night, dash.as_ref().map(|d| &d.view));
+        let beyond = s.beyond().map(|k| hills::land(&k, s, sun));
+        let world = World::new(&d, &q, &lay, s, beyond.as_ref().map_or(&[], |l| &l.trees), paint, cond.night, dash.as_ref().map(|d| &d.view));
 
         // Ground.
         let arr = image(wgpu::TextureViewDimension::D2Array, true);
@@ -677,6 +682,11 @@ impl Renderer {
             })
             .collect();
         let (hv, hi) = land::hills(s);
+        let lr = layout(&d, &[(20, D2)]);
+        let range = beyond.map(|l| {
+            let t = tex::upload(&d, &q, &[hills::canopy()], false, false);
+            (Mesh::new(&d, &l.v, &l.i), l.pieces, bind(&d, &lr, vec![(20, Rt(&t))]))
+        });
         let (wv, wi) = land::water(s);
         let depth_ms = wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: false },
@@ -725,7 +735,7 @@ impl Renderer {
                 let (d, lay) = (d.clone(), lay.clone());
                 let (p, f) = ([&post_layout, &lens_layout, &haze_layout].map(Clone::clone), [&fx_layout, &fx_small].map(Clone::clone));
                 let (mixed, dry, plain) = (!s.soil.map.is_empty(), s.dry(), gpu.plain);
-                Box::new(move |samples| pipelines(&d, out, &l0, &ls, &lay, &lg, p.each_ref(), f.each_ref(), samples, plain, mixed, dry))
+                Box::new(move |samples| pipelines(&d, out, &l0, &ls, &lay, [&lg, &lr], p.each_ref(), f.each_ref(), samples, plain, mixed, dry))
             },
             plain: gpu.plain,
             near: d.create_sampler(&Default::default()),
@@ -752,6 +762,7 @@ impl Renderer {
             land_mesh,
             roads,
             hills: Mesh::new(&d, &hv, &hi),
+            range,
             water: (!wi.is_empty()).then(|| Mesh::new(&d, &wv, &wi)),
             inst: vbuf(1 << 22),
             flat: vbuf(1 << 20),
@@ -1149,6 +1160,9 @@ impl Renderer {
             planes: [fw + rows[0], fw - rows[0], fw + rows[1], fw - rows[1], fw],
             zoom: ty / 25f32.to_radians().tan() * shot.small * if shot.detail.scenery { 1.0 } else { 2.5 },
             low: if shot.detail.scenery { 68.0 } else { 34.0 },
+            fog: self.cond.fog,
+            // Over mountains clear air is clearer, but rain and mist stay as they are.
+            haze: if self.range.is_none() { 0.0 } else { 1.0 - 0.4 * (1.0 - (self.cond.fog[3] - 2e-4) / 3e-4).clamp(0.0, 1.0) },
         };
 
         // Shadow maps: a sharp one near the car, a wide one ahead. The wide one hardly changes and
@@ -1245,7 +1259,7 @@ impl Renderer {
             fogs: a4(c.glow, wet),
             skyp: self.sky,
             map: self.map,
-            shift: [shift[0], shift[1], shot.detail.shadows as f32, 0.0],
+            shift: [shift[0], shift[1], shot.detail.shadows as f32, sight.haze],
             wind: [0.92, 0.0, 0.39, c.wind],
             lod: [lod[0], lod[1], lod[2], 55.0],
             centre: v4(v.pos, sight.low),
@@ -1277,7 +1291,7 @@ impl Renderer {
         for (p, lo, hi) in &self.land_tiles {
             if sight.sees(*lo, *hi) {
                 let d = (v.pos.clamp(*lo, *hi) - v.pos).length() * sight.zoom;
-                by[if d < 200.0 { 0 } else if d < 430.0 { 1 } else if d < 900.0 { 2 } else { 3 }].push(*p);
+                by[if d < 200.0 { 0 } else if d < 430.0 { 1 } else if d < 900.0 && sight.clear(*lo, *hi) { 2 } else { 3 }].push(*p);
             }
         }
         self.q.write_buffer(&self.land_inst, 0, bytemuck::cast_slice(&by.concat()));
@@ -1452,19 +1466,29 @@ impl Renderer {
             models(&mut rp, Pass::Leaf, &p.leaf);
             rp.set_pipeline(&p.imp);
             rp.set_vertex_buffer(0, wd.far_buf.slice(..));
-            for i in &lists.far {
+            for (i, n) in &lists.far {
                 let c = &wd.far[*i];
                 rp.set_bind_group(1, &wd.species[c.species].bind, &[]);
-                rp.draw(0..6, c.range.clone());
+                rp.draw(0..6, c.range.start..c.range.start + n);
             }
             if let Some((sp, b, n)) = &wd.people {
                 rp.set_vertex_buffer(0, b.slice(..));
                 rp.set_bind_group(1, &wd.species[*sp].bind, &[]);
                 rp.draw(0..6, 0..*n);
             }
-            rp.set_pipeline(&p.hills);
-            self.hills.bind(&mut rp);
-            rp.draw_indexed(0..self.hills.n, 0, 0..1);
+            if let Some((m, pieces, b)) = &self.range {
+                rp.set_pipeline(&p.range);
+                rp.set_bind_group(1, b, &[]);
+                m.bind(&mut rp);
+                for x in pieces.iter().filter(|x| sight.sees(x.lo, x.hi)) {
+                    let i = if shot.detail.scenery && sight.clear(x.lo, x.hi) { &x.fine } else { &x.rough };
+                    rp.draw_indexed(i.clone(), 0, 0..1);
+                }
+            } else {
+                rp.set_pipeline(&p.hills);
+                self.hills.bind(&mut rp);
+                rp.draw_indexed(0..self.hills.n, 0, 0..1);
+            }
             rp.set_pipeline(&p.sky);
             rp.draw(0..3, 0..1);
             if let Some(m) = &self.water {
@@ -1663,7 +1687,7 @@ fn pipelines(
     l0: &wgpu::BindGroupLayout,
     ls: &wgpu::BindGroupLayout,
     lay: &Layouts,
-    lg: &wgpu::BindGroupLayout,
+    [lg, lr]: [&wgpu::BindGroupLayout; 2],
     lp: [&wgpu::BindGroupLayout; 3],
     lf: [&wgpu::BindGroupLayout; 2],
     samples: u32,
@@ -1703,6 +1727,7 @@ fn pipelines(
     let land_i = wgpu::vertex_attr_array![1 => Float32x2];
     let road_v = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Unorm8x4, 4 => Unorm8x4];
     let hill_v = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
+    let range_v = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4, 3 => Unorm8x4];
     let water_v = wgpu::vertex_attr_array![0 => Float32x4];
     fn vb(stride: usize, a: &[wgpu::VertexAttribute], inst: bool) -> Option<wgpu::VertexBufferLayout<'_>> {
         Some(wgpu::VertexBufferLayout {
@@ -1717,6 +1742,7 @@ fn pipelines(
     let land = [vb(12, &land_v, false), vb(8, &land_i, true)];
     let road = [vb(std::mem::size_of::<land::RoadVertex>(), &road_v, false)];
     let hill = [vb(24, &hill_v, false)];
+    let range = [vb(std::mem::size_of::<hills::Vertex>(), &range_v, false)];
     let water = [vb(16, &water_v, false)];
 
     struct P<'a> {
@@ -1788,6 +1814,7 @@ fn pipelines(
     let gm = [Some(l0), Some(&lay.mesh)];
     let gi = [Some(l0), Some(&lay.imp)];
     let gg = [Some(l0), Some(lg)];
+    let gr = [Some(l0), Some(lr)];
     let g0 = [Some(l0)];
     let gc = [Some(l0), Some(&lay.mesh), Some(&lay.car)];
     let main = |groups, vs, fs, buffers, cull, coverage, blend: Option<wgpu::BlendState>| {
@@ -1925,6 +1952,7 @@ fn pipelines(
         land: main(&gg, "vs_land", "fs_land", &land, false, false, None),
         road: main(&gg, "vs_road", "fs_road", &road, false, false, None),
         hills: main(&g0, "vs_far", "fs_far", &hill, false, false, None),
+        range: main(&gr, "vs_range", "fs_range", &range, false, false, None),
         water: main(&g0, "vs_water", "fs_water", &water, false, false, blend),
         sky: main(&g0, "vs_sky", "fs_sky", &[], false, false, None),
         sh_solid: shadow(&sm, "vs_sh_mesh", None, &mesh),

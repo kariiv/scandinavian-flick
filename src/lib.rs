@@ -8,6 +8,7 @@ pub mod split;
 pub mod stage;
 pub mod vehicle;
 pub mod camera;
+pub mod check;
 pub mod codriver;
 pub mod race;
 pub mod rally;
