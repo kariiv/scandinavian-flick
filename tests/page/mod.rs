@@ -28,8 +28,8 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
     let mut to = vec![];
     for part in page.split("<script type=\"text/plain\" data-asset=\"assets/").skip(1) {
         let (name, rest) = part.split_once('"').unwrap();
-        // The sky is painted by the game.
-        if name.starts_with("sky/") {
+        // The sky is painted by the game, and it has other rocks.
+        if name.starts_with("sky/") || name == "veg/rocks.glb" {
             continue;
         }
         // The damage tables belong to `data`.

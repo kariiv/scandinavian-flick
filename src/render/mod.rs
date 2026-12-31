@@ -6,6 +6,7 @@ pub mod fx;
 pub mod glb;
 pub mod grade;
 pub mod land;
+pub mod cliffs;
 pub mod hills;
 pub mod homes;
 pub mod light;
@@ -63,7 +64,7 @@ const REACH: [f32; 2] = [26.0, 105.0];
 const BLOOM: usize = 6;
 /// Shade and sunbeams: entry points of air.wgsl and what they draw into.
 const HAZE: [(&str, wgpu::TextureFormat); 6] = [
-    ("halfz", wgpu::TextureFormat::R32Float),
+    ("halfz", wgpu::TextureFormat::Rg32Float),
     ("shade_ao", wgpu::TextureFormat::Rg16Float),
     ("blur_ao", wgpu::TextureFormat::Rg16Float),
     ("beams", HDR),
@@ -208,6 +209,8 @@ struct Pipes {
     imp: wgpu::RenderPipeline,
     land: wgpu::RenderPipeline,
     road: wgpu::RenderPipeline,
+    cliff: wgpu::RenderPipeline,
+    sh_cliff: wgpu::RenderPipeline,
     hills: wgpu::RenderPipeline,
     range: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
@@ -289,6 +292,8 @@ pub struct Renderer {
     land_mesh: Vec<(Mesh, wgpu::BindGroup)>,
     land_inst: wgpu::Buffer,
     roads: Vec<RoadPiece>,
+    /// Rock on the banks: corners, triangles, pieces.
+    cliffs: Option<(wgpu::Buffer, wgpu::Buffer, Vec<cliffs::Piece>)>,
     hills: Mesh,
     /// The real land beyond the edge, instead of those.
     range: Option<(Mesh, Vec<hills::Piece>, wgpu::BindGroup)>,
@@ -607,16 +612,28 @@ impl Renderer {
         let (id, look) = if snow { ("snow", SNOW_LOOK) } else if s.dry() { ("forest", DESERT_LOOK) } else { ("forest", FOREST_LOOK) };
         // The desert is made of the same pictures in other places.
         let from: &[usize] = if s.dry() { &DESERT_FROM } else { &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
+        // The rock of all stages is the same, in its own tone.
+        let rock = if snow { 3 } else { 5 };
         let set = |k: &str, srgb: bool| {
             let layers: Vec<_> = std::thread::scope(|sc| {
                 let j: Vec<_> = (0..look.len())
-                    .map(|i| sc.spawn(move || tex::mips(tex::load(format!("assets/ground/{id}_{}_{k}.webp", from[i])), srgb)))
+                    .map(|i| {
+                        let name = if i == rock { format!("cliff_{k}") } else { format!("{id}_{}_{k}", from[i]) };
+                        sc.spawn(move || tex::mips(tex::load(format!("assets/ground/{name}.webp")), srgb))
+                    })
                     .collect();
                 j.into_iter().map(|j| tex::thrifty(&d, j.join().unwrap())).collect()
             });
             tex::upload(&d, &q, &layers, srgb, true)
         };
-        let (alb, nrm) = (set("a", true), set("n", false));
+        let (alb, nrm, cliffs) = std::thread::scope(|sc| {
+            let c = sc.spawn(|| cliffs::Cliffs::new(s, &tex::load("assets/ground/cliff_n.webp")));
+            (set("a", true), set("n", false), c.join().unwrap())
+        });
+        let cliffs = (!cliffs.pieces.is_empty()).then(|| {
+            let make = |c: &[u8], usage| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: c, usage });
+            (make(bytemuck::cast_slice(&cliffs.v), wgpu::BufferUsages::VERTEX), make(bytemuck::cast_slice(&cliffs.i), wgpu::BufferUsages::INDEX), cliffs.pieces)
+        });
         let ctl = tex::upload(&d, &q, &[land::control(s)], false, false);
         let side = tex::upload(&d, &q, &[land::sides(s)], false, false);
         let soil = tex::upload(&d, &q, &[land::soil(s)], false, false);
@@ -761,6 +778,7 @@ impl Renderer {
             land_tiles,
             land_mesh,
             roads,
+            cliffs,
             hills: Mesh::new(&d, &hv, &hi),
             range,
             water: (!wi.is_empty()).then(|| Mesh::new(&d, &wv, &wi)),
@@ -1155,11 +1173,12 @@ impl Renderer {
         let rows = [row(r, 1.0 / tx), row(u, 1.0 / ty), Vec4::new(0.0, 0.0, 0.0, v.near), row(f, 1.0)];
         let vp = Mat4::from_cols(rows[0], rows[1], rows[2], rows[3]).transpose();
         let fw = rows[3];
+        let zoom = ty / 25f32.to_radians().tan() * shot.small * if shot.detail.scenery { 1.0 } else { 2.5 };
         let sight = Sight {
             pos: v.pos,
             planes: [fw + rows[0], fw - rows[0], fw + rows[1], fw - rows[1], fw],
-            zoom: ty / 25f32.to_radians().tan() * shot.small * if shot.detail.scenery { 1.0 } else { 2.5 },
-            low: if shot.detail.scenery { 68.0 } else { 34.0 },
+            zoom,
+            low: zoom.clamp(0.5, 4.0),
             fog: self.cond.fog,
             // Over mountains clear air is clearer, but rain and mist stay as they are.
             haze: if self.range.is_none() { 0.0 } else { 1.0 - 0.4 * (1.0 - (self.cond.fog[3] - 2e-4) / 3e-4).clamp(0.0, 1.0) },
@@ -1371,6 +1390,14 @@ impl Renderer {
                 ..Default::default()
             });
             rp.set_bind_group(0, &self.bind_sh[slant][i], &[]);
+            if let Some((vb, ib, pieces)) = &self.cliffs {
+                rp.set_pipeline(&p.sh_cliff);
+                rp.set_vertex_buffer(0, vb.slice(..));
+                rp.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint16);
+                for x in pieces.iter().filter(|x| (v.pos.clamp(x.lo, x.hi) - v.pos).length() < REACH[i] * 1.2) {
+                    rp.draw_indexed(x.levels[i].clone(), x.base, 0..1);
+                }
+            }
             rp.set_vertex_buffer(0, wd.vb.slice(..));
             rp.set_vertex_buffer(1, self.inst.slice(..));
             rp.set_index_buffer(wd.ib.slice(..), wgpu::IndexFormat::Uint32);
@@ -1427,6 +1454,17 @@ impl Renderer {
                     let m = if d < 130.0 { &x.near } else { &x.far };
                     m.bind(&mut rp);
                     rp.draw_indexed(0..m.n, 0, 0..1);
+                }
+            }
+            if let Some((vb, ib, pieces)) = &self.cliffs {
+                rp.set_pipeline(&p.cliff);
+                rp.set_vertex_buffer(0, vb.slice(..));
+                rp.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint16);
+                for x in pieces {
+                    let d = (v.pos.clamp(x.lo, x.hi) - v.pos).length() * sight.zoom;
+                    if d < 700.0 && sight.sees(x.lo, x.hi) {
+                        rp.draw_indexed(x.levels[if d < 45.0 { 0 } else if d < 130.0 { 1 } else { 2 }].clone(), x.base, 0..1);
+                    }
                 }
             }
             rp.set_pipeline(&p.land);
@@ -1648,7 +1686,7 @@ const FOREST_LOOK: &[[f32; 5]] = &[
     [0.92, 1.02, 0.8, 2.4, 0.95],
     [0.36, 0.47, 0.38, 2.6, 0.97],
     [0.5, 0.6, 0.74, 2.7, 0.95],
-    [0.8, 0.84, 0.78, 4.2, 0.86],
+    [0.66, 0.68, 0.69, 7.5, 0.9],
     [0.52, 0.55, 0.58, 3.4, 0.9],
     [0.95, 0.95, 0.95, 2.6, 0.82],
     // Sand, mud and clay.
@@ -1664,7 +1702,7 @@ const DESERT_LOOK: &[[f32; 5]] = &[
     [0.92, 0.88, 0.80, 3.4, 0.97],
     [1.22, 1.06, 0.88, 3.1, 0.97],
     [1.05, 0.98, 0.88, 4.1, 0.95],
-    [1.5, 1.24, 0.98, 4.6, 0.95],
+    [1.25, 0.98, 0.74, 7.5, 0.95],
     [0.62, 0.61, 0.6, 3.4, 0.92],
     [0.82, 0.79, 0.72, 2.8, 0.95],
     [0.96, 0.92, 0.84, 3.1, 0.96],
@@ -1675,7 +1713,7 @@ const SNOW_LOOK: &[[f32; 5]] = &[
     [1.98, 1.9, 1.68, 3.0, 0.62],
     [1.84, 1.74, 1.54, 2.8, 0.72],
     [1.42, 1.43, 1.46, 4.6, 0.84],
-    [1.15, 1.08, 1.5, 5.2, 0.85],
+    [0.52, 0.55, 0.6, 7.5, 0.85],
     [0.7, 0.75, 0.75, 3.2, 0.8],
     [2.6, 2.3, 2.6, 3.6, 0.16],
 ];
@@ -1726,6 +1764,7 @@ fn pipelines(
     let land_v = wgpu::vertex_attr_array![0 => Float32x3];
     let land_i = wgpu::vertex_attr_array![1 => Float32x2];
     let road_v = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Unorm8x4, 4 => Unorm8x4];
+    let cliff_v = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Snorm8x4];
     let hill_v = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
     let range_v = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4, 3 => Unorm8x4];
     let water_v = wgpu::vertex_attr_array![0 => Float32x4];
@@ -1741,6 +1780,7 @@ fn pipelines(
     let imp = [vb(32, &imp_i, true)];
     let land = [vb(12, &land_v, false), vb(8, &land_i, true)];
     let road = [vb(std::mem::size_of::<land::RoadVertex>(), &road_v, false)];
+    let cliff = [vb(std::mem::size_of::<cliffs::Vertex>(), &cliff_v, false)];
     let hill = [vb(24, &hill_v, false)];
     let range = [vb(std::mem::size_of::<hills::Vertex>(), &range_v, false)];
     let water = [vb(16, &water_v, false)];
@@ -1811,6 +1851,8 @@ fn pipelines(
         })
     };
     let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
+    // The last channel tells what is a leaf (see `Cut` in scene.wgsl): glass and the like leave it alone.
+    let solid = |b: wgpu::BlendState| wgpu::BlendState { alpha: NONE, ..b };
     let gm = [Some(l0), Some(&lay.mesh)];
     let gi = [Some(l0), Some(&lay.imp)];
     let gg = [Some(l0), Some(lg)];
@@ -1824,7 +1866,7 @@ fn pipelines(
             vs,
             fs: Some(fs),
             buffers,
-            target: Some((HDR, blend)),
+            target: Some((HDR, blend.map(solid))),
             depth: Some((wgpu::CompareFunction::GreaterEqual, blend.is_none() && vs != "vs_sky")),
             cull,
             samples,
@@ -1871,7 +1913,7 @@ fn pipelines(
             vs,
             fs: Some(fs),
             buffers,
-            target: Some((HDR, blend)),
+            target: Some((HDR, blend.map(solid))),
             depth: Some((wgpu::CompareFunction::GreaterEqual, blend.is_none())),
             cull: false,
             samples,
@@ -1928,7 +1970,7 @@ fn pipelines(
             vs: "vs_car",
             fs: Some(fs),
             buffers: &body,
-            target: Some((HDR, Some(blend))),
+            target: Some((HDR, Some(solid(blend)))),
             depth: Some((wgpu::CompareFunction::GreaterEqual, write)),
             cull: false,
             samples,
@@ -1951,6 +1993,8 @@ fn pipelines(
         imp: main(&gi, "vs_imp", "fs_imp", &imp, false, false, None),
         land: main(&gg, "vs_land", "fs_land", &land, false, false, None),
         road: main(&gg, "vs_road", "fs_road", &road, false, false, None),
+        cliff: main(&gg, "vs_cliff", "fs_cliff", &cliff, false, false, None),
+        sh_cliff: shadow(&[Some(ls)], "vs_sh_cliff", None, &cliff),
         hills: main(&g0, "vs_far", "fs_far", &hill, false, false, None),
         range: main(&gr, "vs_range", "fs_range", &range, false, false, None),
         water: main(&g0, "vs_water", "fs_water", &water, false, false, blend),

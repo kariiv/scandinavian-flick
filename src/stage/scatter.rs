@@ -6,6 +6,10 @@ use super::*;
 use crate::data::{PEOPLE, PROPS, ROCKS, TREES};
 use std::f64::consts::PI;
 
+const BOULDERS: [&str; 13] = [
+    "rock_a", "rock_b", "rock_c", "rock_d", "rock_e", "rock_f", "rock_g", "rock_h", "rock_i", "rock_j", "rock_k", "rock_l", "rock_m",
+];
+
 const SNOW_TREES: [&str; 11] = [
     "spruce_snow_a", "spruce_snow_b", "spruce_snow_c", "pine_snow_a", "pine_snow_b", "pine_snow_c",
     "spruce_snow_sap_a", "spruce_snow_sap_b", "spruce_snow_sap_c", "pine_snow_sap_b", "pine_snow_sap_c",
@@ -216,7 +220,7 @@ impl<'a> Placer<'a> {
             }
         }
         let mut item = Item {
-            name, x, y, z, yaw, scale: 1.0, stretch: o.stretch, tilt: o.tilt, down: Cell::new(false), solids: vec![], rest: Default::default(),
+            name, x, y, z, yaw, scale: 1.0, stretch: o.stretch, tilt: o.tilt, down: Default::default(), solids: vec![], rest: Default::default(),
         };
         if !o.ghost && rest::hangs(self.s, &item) {
             return;
@@ -242,7 +246,7 @@ impl<'a> Placer<'a> {
                         mass: def.m,
                         hold: def.hold * 1000.0,
                         kind: SolidKind::Prop(id),
-                        down: Cell::new(false),
+                        down: Default::default(),
                     }));
                 }
             }
@@ -732,10 +736,11 @@ impl<'a> Placer<'a> {
                 if self.rng.next() < 0.45 {
                     self.along("bale_stack", x, d - side * 0.3, self.yaw(x, false) + PI / 2.0);
                 } else {
-                    let name = if self.rng.next() < 0.5 { "boulder_d" } else { "boulder_e" };
+                    let size = if self.rng.next() < 0.5 { 1.2 } else { 0.8 };
                     let (a, b) = self.at(x, d - side * 0.25);
-                    let scale = 1.0 + self.rng.next() * 0.3;
-                    self.rock(name, a, b, scale);
+                    let size = size * (1.0 + self.rng.next() * 0.3);
+                    let yaw = self.rng.next() * 6.28;
+                    self.rock(BOULDERS[p.mi % 13], a, b, size, yaw);
                 }
             }
             if (hairpin || p.grade <= 3) && x - crowd_at > if hairpin { 150.0 } else { 520.0 } {
@@ -868,11 +873,17 @@ impl<'a> Placer<'a> {
         }
     }
 
-    fn add_rock(&mut self, x: f64, y: f64, z: f64, r: f64, h: f64) {
-        self.s.add_solid(Solid { x, y, z, r, h, mass: 0.0, hold: 0.0, kind: SolidKind::Rock, down: Cell::new(false) });
+    /// Chance that belongs to one place, so that nothing else moves when it is used more or less.
+    fn own(&self, g: usize, side: f64) -> Rng {
+        Rng::new((g as u32 * 2 + (side > 0.0) as u32).wrapping_mul(0x9E3779B1))
     }
 
-    fn rock(&mut self, name: &'static str, x: f64, z: f64, scale: f64) {
+    fn add_rock(&mut self, x: f64, y: f64, z: f64, r: f64, h: f64) {
+        self.s.add_solid(Solid { x, y, z, r, h, mass: 0.0, hold: 0.0, kind: SolidKind::Rock, down: Default::default() });
+    }
+
+    /// One of `scale` metres; whether there was room for it.
+    fn rock(&mut self, name: &'static str, x: f64, z: f64, scale: f64, yaw: f64) -> bool {
         let def = &ROCKS[name];
         let h = self.h((x, z));
         let mut low = h;
@@ -881,21 +892,21 @@ impl<'a> Placer<'a> {
             low = low.min(self.h((x + cos(a) * def.r * scale * 0.85, z + sin(a) * def.r * scale * 0.85)));
         }
         let y = f64::min(h - def.h * scale * 0.16, low - 0.05);
-        let yaw = self.rng.next() * 6.28;
         // Nothing that nobody sees.
         let stone = Rock { name, x, y, z, yaw, scale, rest: Default::default() };
-        if rest::hidden(self.s, &stone) {
-            return;
+        if rest::hidden(self.s, &stone) || rest::juts(self.s, &stone) {
+            return false;
         }
         let (r, high) = (def.r * scale, [h - 0.2, h + def.h * scale * 0.8]);
         if self.taken.at(x, z, r, high) {
-            return;
+            return false;
         }
         self.stones.push(rest::Block::round(x, z, r, high));
         self.s.rocks.push(stone);
         if def.r * scale > 0.24 {
             self.add_rock(x, h - 0.3, z, def.r * scale * 0.82, def.h * scale * 0.8 + 0.25);
         }
+        true
     }
 
     fn rocks(&mut self) {
@@ -904,9 +915,6 @@ impl<'a> Placer<'a> {
         }
         let snow = self.s.is_snow();
         let e = self.s.n;
-        const KINDS: [&str; 8] = [
-            "boulder_a", "boulder_b", "boulder_c", "boulder_d", "boulder_d", "boulder_e", "boulder_e", "boulder_f",
-        ];
         let often = self.road().rocks;
         for g in (10..e - 10).step_by(7) {
             for p in [-1.0, 1.0] {
@@ -914,13 +922,28 @@ impl<'a> Placer<'a> {
                     continue;
                 }
                 let d = p * (self.hw(g) + 2.6 + self.rng.next() * self.rng.next() * 16.0);
-                let name = KINDS[self.rng.index(8)];
+                let mut own = self.own(g, p);
+                self.rng.next();
                 let (x, z) = self.at(g as f64, d);
                 if self.road_dist(x, z) < self.hw(g) + 2.2 || self.clear.iter().any(|w| inside(w, x, z)) || self.s.on_side(x, z, 1.4) {
                     continue;
                 }
-                let scale = 0.7 + self.rng.next() * 0.8;
-                self.rock(name, x, z, scale);
+                self.rng.next();
+                self.rng.next();
+                // Many small ones, and now and then a large one with what broke off it.
+                let size = (0.3 * own.next().max(0.004).powf(-0.52)).min(3.4);
+                let yaw = own.next() * 6.28;
+                if self.rock(BOULDERS[own.index(13)], x, z, size, yaw) && size > 0.7 {
+                    for _ in 0..own.index(5) {
+                        let (a, r) = (own.next() * 6.28, size * (0.45 + 0.7 * own.next()));
+                        let (bx, bz) = (x + cos(a) * r, z + sin(a) * r);
+                        let part = size * (0.1 + 0.3 * own.next() * own.next());
+                        let yaw = own.next() * 6.28;
+                        if self.road_dist(bx, bz) > self.hw(g) + 2.2 && !self.s.on_side(bx, bz, 1.4) {
+                            self.rock(BOULDERS[own.index(13)], bx, bz, part, yaw);
+                        }
+                    }
+                }
             }
         }
         let mut g = 20;
@@ -930,20 +953,20 @@ impl<'a> Placer<'a> {
                 let t = self.s.terr(x, z);
                 let rise = t - self.s.y[g] as f64;
                 if rise > if snow { 3.1 } else { 2.4 } && self.rng.next() < 0.5 {
-                    let name = if self.rng.next() < 0.6 { "rock_face_a" } else { "rock_face_b" };
+                    self.rng.next();
+                    let mut own = self.own(g, p);
                     let scale = clamp(rise / 3.2, 0.7, 1.7);
                     if self.road_dist(x, z) < self.hw(g) + 1.5 * scale + 1.6 || self.s.on_side(x, z, 2.5) {
                         continue;
                     }
-                    let yaw = self.towards(g, x, z) + (self.rng.next() - 0.5) * 0.5;
-                    let face = Rock { name, x, y: t - rise * 0.5 - 1.4 * scale, z, yaw, scale, rest: Default::default() };
-                    if self.taken.at(x, z, 1.4 * scale, [t - 3.0, t + 1.0]) || rest::juts(self.s, &face) || rest::hidden(self.s, &face) {
-                        g += 1;
-                        continue;
+                    self.rng.next();
+                    // Steeper banks are rock all over.
+                    let q = self.s.ground(x, z);
+                    let slope = (1.0 / (q.ny * q.ny) - 1.0).max(0.0).sqrt();
+                    if self.s.cliff(x, z, slope, 6.2) < 0.3 && own.next() < 0.4 {
+                        let yaw = own.next() * 6.28;
+                        self.rock(BOULDERS[own.index(13)], x, z, scale * (0.9 + 1.7 * own.next()), yaw);
                     }
-                    self.stones.push(rest::Block::round(x, z, 2.0 * scale, [t - 2.0, t + scale]));
-                    self.s.rocks.push(face);
-                    self.add_rock(x, t - rise, z, 1.5 * scale, 3.0);
                     g += 1;
                 }
             }
@@ -1083,7 +1106,7 @@ impl<'a> Placer<'a> {
                         mass: if def.sap { 6.0 + 22.0 * def.r * 10.0 * scale } else { 0.0 },
                         hold: 0.0,
                         kind: SolidKind::Tree(id),
-                        down: Cell::new(false),
+                        down: Default::default(),
                     });
                 }
             }

@@ -2,7 +2,7 @@
 //! A crash magnifies rounding, so samples count only while the original agrees with itself
 //! after a nudge of 1e-10 m/s.
 use flick::data::{car, TYRES};
-use flick::stage::{Course, Stage};
+use flick::stage::{Course, Solid, SolidKind, Stage};
 use flick::vehicle::{Event, EventKind, Input, Settings, Vehicle};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -65,6 +65,24 @@ fn drive(idx: usize, skin: bool) {
     let mut stage = Stage::build(course, r["reverse"].as_bool().unwrap(), true);
     // In the original nothing holds signs in the ground (`tests/signs.rs` is about that here).
     stage.solids.iter_mut().for_each(|s| s.hold = 0.0);
+    // Nor are its rocks these: here are those of the original.
+    for s in stage.solids.iter_mut().filter(|s| matches!(s.kind, SolidKind::Rock)) {
+        s.y = -1e6;
+    }
+    let ways = if r["reverse"] == true { "_rev" } else { "" };
+    let old: Value = serde_json::from_slice(&std::fs::read(format!("tests/ref/stage_{}{ways}.json", course.id())).unwrap()).unwrap();
+    for b in old["rocks"].as_array().unwrap() {
+        let (x, z, k) = (num(&b[1]), num(&b[3]), num(&b[5]));
+        let y = stage.ground(x, z).h;
+        let of = [("a", 1.31, 1.19), ("b", 0.92, 1.24), ("c", 0.73, 1.03), ("d", 0.53, 0.5), ("e", 0.34, 0.25), ("f", 0.17, 0.15)];
+        let (y, r, h) = match b[0].as_str().unwrap().strip_prefix("boulder_") {
+            Some(n) => of.iter().find(|o| o.0 == n).map(|o| (y - 0.3, o.1 * k * 0.82, o.2 * k * 0.8 + 0.25)).unwrap(),
+            None => (y - 3.0, 1.5 * k, 3.0),
+        };
+        if r > 0.24 * 0.82 {
+            stage.add_solid(Solid { x, y, z, r, h, mass: 0.0, hold: 0.0, kind: SolidKind::Rock, down: Default::default() });
+        }
+    }
     let settings =
         Settings { abs: 1.0, tc: 0.0, stability: 0.0, steer_assist: 1.0, auto_gear: true, damage: num(&r["damage"]) };
     let spec = car(r["car"].as_str().unwrap());

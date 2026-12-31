@@ -173,6 +173,9 @@ struct MeshOut {
   @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uv: vec2f,
   @location(3) col: vec4f, @location(4) fade: vec2f,
 }
+// Where a tree changes from the full to the light model and from that to the flat picture: 0 to 1, how much of it. h: its own number.
+fn treeNear(d: f32, h: f32) -> f32 { let m = F.lod.x * (.88 + .24 * h); return smoothstep(m - .07 * F.lod.x, m + .07 * F.lod.x, d); }
+fn treeFar(d: f32, h: f32) -> f32 { let m = F.lod.y * (.8 + .2 * h); return smoothstep(m - .12 * F.lod.y, m, d); }
 fn place(i: MeshIn) -> MeshOut {
   var p = i.pos; let org = vec3f(i.r0.w, i.r1.w, i.r2.w); let kind = i32(M.p.w); let t = F.cam.w; let w = i.col.g;
   var o: MeshOut; o.fade = vec2f(1., fract(sin(dot(org.xz, vec2f(12.9898, 78.233))) * 43758.5453));
@@ -182,14 +185,14 @@ fn place(i: MeshIn) -> MeshOut {
     p.x += a.x; p.z += a.y;
   }
   let d = distance(F.cam.xz, org.xz) * F.lod.z; let mode = i32(i.ex.x);
-  if (mode == 1) { o.fade.x = 1. - smoothstep(F.lod.x - 3. * F.lod.z, F.lod.x + F.lod.z, d); }
-  else if (mode == 2) {
-    if (d < .5 * (F.lod.x + F.lod.y)) { o.fade.x = -smoothstep(F.lod.x - 3. * F.lod.z, F.lod.x + F.lod.z, d); }
-    else { o.fade.x = 1. - smoothstep(F.lod.y - 8. * F.lod.z, F.lod.y, d); }
-  } else if (mode == 3) {
-    let rk = fract(sin(dot(org.xz, vec2f(39.3468, 11.135))) * 24634.6345);
-    let ds = min(distance(F.centre.xyz, org) / F.centre.w, distance(F.centre2.xyz, org) / F.centre2.w);
-    p *= smoothstep(0., .14, 1.02 - smoothstep(.35, 1., ds) - rk * .98);
+  if (mode == 1) { o.fade.x = 1. - treeNear(d, o.fade.y); }
+  else if (mode == 2 || mode == 4) {
+    let a = treeNear(d, o.fade.y);
+    if (a < 1.) { o.fade.x = -a; } else if (mode == 2) { o.fade.x = 1. - treeFar(d, o.fade.y); }
+    else { let e = F.lod.y * (1.9 + .6 * o.fade.y); p *= 1. - smoothstep(.7 * e, e, d); }
+  } else if (mode == 3) { // undergrowth: each is seen as far as it says
+    let far = fract(i.ex.x) * 1000.; let ds = distance(F.centre.xyz, org) * F.centre.w;
+    p *= (1. - smoothstep(.72 * far, far, ds)) * (1. + .3 * smoothstep(45., 170., ds));
     let q = org.xz - F.push.xz; let l = length(q); let k = smoothstep(1.7, .7, l) * step(abs(F.push.y - org.y), 1.5);
     p.y *= 1. - .8 * k; let g = q / max(l, .01) * k * .25 * w; p.x += g.x; p.z += g.y;
   }
@@ -244,7 +247,7 @@ fn dither(fade: f32, p: vec2f) -> bool {
     let v = normalize(F.cam.xyz - i.wp); let nv = max(dot(ng, v), 1e-3); let open = ambientOpen(i.wp, m.cover); let f = (.04 + .96 * pow(1. - nv, 5.)) * M.p.z;
     c = c * (1. - f) + envSpec(reflect(-v, ng), .06) * f * open * ao + F.sunc.rgb * m.sh * sat(dot(ng, F.sun.xyz)) * ggx(ng, v, F.sun.xyz, .09) * .04 * M.p.z;
   }
-  return vec4f(fog(c, i.wp), 1.);
+  return vec4f(fog(c, i.wp), 0.);
 }
 
 @fragment fn fs_glass(i: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
@@ -253,6 +256,7 @@ fn dither(fade: f32, p: vec2f) -> bool {
   let a = mix(M.color.a, 1., f); return vec4f(fog(c, i.wp) , a);
 }
 
+// In the last channel of the picture only leaves and grass are more than 0: air.wgsl leaves them out of the shade in corners.
 struct Cut { @location(0) c: vec4f }
 @fragment fn fs_leaf(i: MeshOut) -> Cut {
   let dpx = dpdx(i.wp); let dpy = dpdy(i.wp); let dux = dpdx(i.uv); let duy = dpdy(i.uv);
@@ -287,7 +291,7 @@ struct ImpOut {
 const QUAD = array<vec2f, 6>(vec2f(-.5, 0.), vec2f(.5, 0.), vec2f(.5, 1.), vec2f(-.5, 0.), vec2f(.5, 1.), vec2f(-.5, 1.));
 @vertex fn vs_imp(@builtin(vertex_index) vi: u32, @location(0) pos: vec4f, @location(1) im: vec4f) -> ImpOut {
   let q = QUAD[vi]; var o: ImpOut; let org = pos.xyz; let tc = F.cam.xyz - org; let fw = normalize(vec3f(tc.x, 0., tc.z) + vec3f(0., 0., 1e-5)); let rt = vec3f(fw.z, 0., -fw.x);
-  let d = distance(F.cam.xz, org.xz) * F.lod.z; var fade = smoothstep(F.lod.y - 8. * F.lod.z, F.lod.y, d); if (I.q.x > .5) { fade = smoothstep(F.lod.w - 2., F.lod.w, d); }
+  let d = distance(F.cam.xz, org.xz) * F.lod.z; var fade = treeFar(d, fract(sin(dot(org.xz, vec2f(12.9898, 78.233))) * 43758.5453)); if (I.q.x > .5) { fade = smoothstep(F.lod.w - 2., F.lod.w, d); }
   var sc = pos.w; if (fade <= 0.) { sc = 0.; }
   o.wp = org + rt * q.x * im.z * sc + vec3f(0., q.y * im.w * sc, 0.); o.clip = F.vp * vec4f(o.wp, 1.);
   let az = (atan2(fw.x, fw.z) - im.y) / 6.2831853 * I.p.x + I.p.x * 4.; o.c = vec2f(q.x + .5, q.y); o.f = vec3f(az - floor(az / I.p.x) * I.p.x, im.x, fade);
@@ -306,7 +310,7 @@ fn cell(c: f32, row0: f32, u: vec2f) -> vec2f {
   let nr = textureSampleGrad(tNorm, sFine, uv, gx, gy); let ao = nr.b; var alb = c.rgb * I.q.y; if (I.p.z < 1.5) { alb *= mix(vec3f(.82, .88, .86), vec3f(1.2, 1.1, .96), i.tint); }
   let xy = nr.rg * 2. - 1.; let n = normalize(i.r * xy.x + vec3f(0., xy.y, 0.) + i.fw * sqrt(max(.05, 1. - dot(xy, xy)))); let v = normalize(F.cam.xyz - i.wp);
   var o: Cut; let direct = mix(.06, .72, ao * ao);
-  o.c = vec4f(fog(foliage(alb, n, n, i.wp, v, direct, I.p.w * mix(.1, .8, ao) / max(direct, .01), .4, 1.3, mix(.12, .9, ao), ao), i.wp), 1.); return o;
+  o.c = vec4f(fog(foliage(alb, n, n, i.wp, v, direct, I.p.w * mix(.1, .8, ao) / max(direct, .01), .4, 1.3, mix(.12, .9, ao), ao), i.wp), 0.); return o;
 }
 
 // ---- ground ----
@@ -345,13 +349,22 @@ fn lay(i: i32, w: f32, q: At, bump: f32, far: f32, nz: f32) {
   let kn = k * smoothstep(.75, .45, far); if (kn > .01) { let m = nrm(i, b, bx, by); n = vec3f(mix(n.xy, transpose(ROT) * vec2f(m.x - .5, .5 - m.y), kn), mix(n.z, m.z, kn)); }
   let hw = w * (.12 + n.z * n.z * 1.6) * smoothstep(.0, .25, w); S.c += c * G.k[i].rgb * hw; S.n += n.xy * 2. * bump * hw; S.r += rgh(i) * hw; S.h += n.z * hw; S.w += hw;
 }
+struct Rock { c: vec3f, n: vec2f, h: f32 }
+// Seen from the front and from the side, whichever way the bank looks more: as `Relief::on` in cliffs.rs.
+fn rockAt(i: i32, wp: vec3f, dx: vec3f, dy: vec3f, side: vec2f, far: f32) -> Rock {
+  let q = side * side; let k = q * q * q; let w = k / max(k.x + k.y, 1e-9); let s = G.k[i].w; var r = Rock(vec3f(0.), vec2f(0.), 0.); let f = vec2f(select(1., -1., side.x > 0.), select(-1., 1., side.y > 0.));
+  for (var j = 0; j < 2; j++) {
+    if (w[j] < .01) { continue; } let m = vec2f(f[j], -1.) / s;
+    let p = select(wp.xy, wp.zy, j == 0) * m; let px = select(dx.xy, dx.zy, j == 0) * m; let py = select(dy.xy, dy.zy, j == 0) * m;
+    let b = p * .27 + .37; let c = mix(alb(i, p, px, py), alb(i, b, px * .27, py * .27), .25 + .25 * far); let n = nrm(i, p, px, py);
+    r.c += w[j] * c; r.n += w[j] * (n.xy * 2. - 1.); r.h += w[j] * n.z;
+  }
+  return r;
+}
 fn layRock(i: i32, w: f32, wp: vec3f, dx: vec3f, dy: vec3f, N: vec3f, bump: f32, far: f32) {
   if (w < .05) { return; }
-  let side = abs(N.x) / (abs(N.x) + abs(N.z) + 1e-4) > .5; let s = G.k[i].w;
-  let p = select(wp.xy, wp.zy, side) / s; let px = select(dx.xy, dx.zy, side) / s; let py = select(dy.xy, dy.zy, side) / s;
-  let b = ROT * p / 4.1; let bx = ROT * px / 4.1; let by = ROT * py / 4.1;
-  let c = mix(alb(i, p, px, py), alb(i, b, bx, by), .4 + .3 * far); let n = nrm(i, p, px, py); let q = (mix(n.xy, nrm(i, b, bx, by).xy, .4) - .5) * 2.;
-  let hw = w * (.12 + n.z * n.z * 1.6); S.c += c * G.k[i].rgb * hw; S.n += select(vec2f(q.x, 0.), vec2f(0., q.x), side) * bump * hw; S.r += rgh(i) * hw; S.h += n.z * hw; S.w += hw;
+  let side = N.xz / max(length(N.xz), 1e-4); let r = rockAt(i, wp, dx, dy, side, far); let u = vec3f(side.y, 0., -side.x); let d = u * r.n.x + cross(N, u) * r.n.y;
+  let hw = w * (.12 + r.h * r.h * 1.6); S.c += r.c * G.k[i].rgb * hw; S.n += d.xz * bump * hw; S.r += rgh(i) * hw; S.h += r.h * hw; S.w += hw;
 }
 fn tread(wp: vec3f, dx: vec3f, dy: vec3f) -> vec4f { // pressed down, torn, slope of the ruts
   if (F.push.w < .5) { return vec4f(0.); } let f = 1. - smoothstep(85., 108., distance(wp.xz, F.cam.xz)); if (f <= 0.) { return vec4f(0.); }
@@ -424,7 +437,7 @@ fn finish(wp: vec3f, N: vec3f, far: f32, dist: f32, nz: vec4f, pol: f32, wet: f3
     let q = floor(wp.xz * 55.); let h = fract(sin(vec3f(dot(q, vec2f(127.1, 311.7)), dot(q, vec2f(269.5, 183.3)), dot(q, vec2f(419.2, 371.9)))) * 43758.5453); let fn1 = normalize(vec3f(h.x - .5, .55 + h.z * .5, h.y - .5));
     let v = normalize(F.cam.xyz - wp); c += F.sunc.rgb * m.sh * sat(dot(m.n, F.sun.xyz)) * m.alb / PI * pow(max(dot(fn1, normalize(v + F.sun.xyz)), 0.), 420.) * smoothstep(34., 6., dist) * step(.5, h.z) * 16.;
   }
-  return vec4f(fog(c * underCar(wp), wp), 1.);
+  return vec4f(fog(c * underCar(wp), wp), 0.);
 }
 fn acrossRoad(d: f32, wp: vec3f) -> vec2f { let a = dpdx(wp.xz); let b = dpdy(wp.xz); let u = dpdx(d); let v = dpdy(d); let k = a.x * b.y - a.y * b.x; let g = vec2f(u * b.y - v * a.y, v * a.x - u * b.x) * sign(k); return g / max(length(g), 1e-9); }
 fn landSoil(wp: vec3f, N: vec3f, nz: vec4f, nf: vec4f) -> vec4f { if (!MIXED || G.m.w <= 0.) { return vec4f(0.); } let m = soilAt(wp) * G.m.w; return ragged(vec4f(m.xyz, 0.), nz, nf) * smoothstep(.72, .86, N.y); } // not on rock
@@ -470,6 +483,19 @@ fn landSoil(wp: vec3f, N: vec3f, nz: vec4f, nf: vec4f) -> vec4f { if (!MIXED || 
   return finish(wp, N, far, dist, nz, pol, gw, pud, cn);
 }
 
+// ---- rock on the banks ----
+struct CliffOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) side: vec4f }
+@vertex fn vs_cliff(@location(0) p: vec3f, @location(1) n: vec4f, @location(2) side: vec4f) -> CliffOut { var o: CliffOut; o.wp = p; o.n = n.xyz; o.side = side; o.clip = F.vp * vec4f(p, 1.); return o; }
+@fragment fn fs_cliff(i: CliffOut) -> @location(0) vec4f {
+  let wp = i.wp; let dx = dpdx(wp); let dy = dpdy(wp); let dist = length(wp - F.cam.xyz); let far = smoothstep(18., 90., dist); let snow = F.ground.w > .5; let id = select(5, 3, snow);
+  let nz = textureSample(tNoise, sRep, wp.xz / 97.); let nf = textureSample(tNoise, sRep, vec2f(wp.x + wp.z, wp.y * 1.4) / 23.); let cn = canopyAt(wp); let ng = normalize(i.n); let side = normalize(i.side.xy);
+  let r = rockAt(id, wp, dx, dy, side, far); S = Mix(vec3f(0.), vec2f(0.), 0., 1e-5, 0.);
+  let u = normalize(cross(vec3f(0., 1., 0.), ng) + vec3f(1e-4, 0., 0.)); let n = normalize(ng + (u * r.n.x + cross(ng, u) * r.n.y) * 1.15 * (1. - .4 * far));
+  let grown = smoothstep(select(.70, .56, snow), select(.86, .74, snow), ng.y * .75 + n.y * .25 + (nf.g - .5) * .30 + (nz.g - .5) * .2); let q = At(wp.xz, dx.xz, dy.xz);
+  let bare = 1. - grown; S.c = r.c * G.k[id].rgb * bare * mix(.72, 1.22, nf.r); S.r = rgh(id) * bare; S.h = r.h * bare; S.w = bare + 1e-5; lay(2, grown, q, .6, far, nf.g);
+  return finish(wp, normalize(mix(n, ng, grown * .6)), far, dist, nz, 0., F.fogs.w * .6, 0., cn);
+}
+
 // ---- hills beyond the stage, water and sky ----
 struct FarOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f }
 @vertex fn vs_far(@location(0) p: vec3f, @location(1) n: vec3f) -> FarOut { var o: FarOut; o.wp = p; o.n = n; o.clip = F.vp * vec4f(p, 1.); return o; }
@@ -480,7 +506,7 @@ struct FarOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @locatio
     col = mix(mix(vec3f(.80, .84, .90), vec3f(.135, .13, .14) * (.6 + c.g), rk), vec3f(.075, .095, .085) * (.7 + b.a), tr * .85);
   } else if (DRY) { let rk = smoothstep(.93, .74, n.y + (b.g - .5) * .2); col = mix(mix(vec3f(.27, .20, .13), vec3f(.36, .28, .19), b.b), vec3f(.22, .155, .10), rk) * (.7 + .6 * b.a); col = mix(col, vec3f(.10, .095, .05), .5 * smoothstep(.55, .75, a.g * .5 + b.r * .5) * (1. - rk));
   } else { col = mix(vec3f(.030, .042, .018), vec3f(.085, .10, .035), sat(b.b * .7 + (a.g - .5) * .9)) * (.55 + .8 * b.a); }
-  let l = col * (F.sunc.rgb * sat(dot(n, F.sun.xyz)) / PI + irradiance(n)); return vec4f(fog(l, wp), 1.);
+  let l = col * (F.sunc.rgb * sat(dot(n, F.sun.xyz)) / PI + irradiance(n)); return vec4f(fog(l, wp), 0.);
 }
 // ---- the real land beyond the edge ----
 @group(1) @binding(20) var tCanopy2: texture_2d<f32>; // a wood from above: slope, light between the crowns, tree
@@ -516,7 +542,7 @@ struct RangeOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @locat
   var l = col * (sun * mix(1., ao, .8) + sky * ao);
   let v = normalize(wp - F.cam.xyz);
   l = mix(l, skyTex(reflect(v, vec3f(0., 1., 0.)), 4.) * .45 + vec3f(.006, .014, .022) * irradiance(vec3f(0., 1., 0.)), sea);
-  return vec4f(fog(l, wp), 1.);
+  return vec4f(fog(l, wp), 0.);
 }
 struct WaterOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) d: f32 }
 @vertex fn vs_water(@location(0) p: vec4f) -> WaterOut { var o: WaterOut; o.wp = p.xyz; o.d = p.w; o.clip = F.vp * vec4f(p.xyz, 1.); return o; }
@@ -535,7 +561,7 @@ struct SkyOut { @builtin(position) clip: vec4f, @location(0) d: vec3f }
 }
 @fragment fn fs_sky(i: SkyOut) -> @location(0) vec4f {
   let n = normalize(i.d); var c = skyTex(vec3f(n.x, max(n.y, .004), n.z), 0.); let mu = max(dot(n, F.sun.xyz), 0.); c = mix(c, fogIn(n), F.fogt.w * exp(-max(n.y, 0.) * 9.));
-  let a = acos(min(mu, 1.)); c += F.disc.rgb * smoothstep(.0062, .0042, a) + F.fogs.rgb * (.9 * exp(-a * 26.) + .25 * exp(-a * 7.)); return vec4f(min(c, vec3f(900.)), 1.);
+  let a = acos(min(mu, 1.)); c += F.disc.rgb * smoothstep(.0062, .0042, a) + F.fogs.rgb * (.9 * exp(-a * 26.) + .25 * exp(-a * 7.)); return vec4f(min(c, vec3f(900.)), 0.);
 }
 
 // ---- shadow maps ----
@@ -543,6 +569,7 @@ fn light(p: vec3f) -> vec4f { if (cascade.x == 0u) { return F.light0 * vec4f(p, 
 struct ShOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f }
 @vertex fn vs_sh_mesh(i: MeshIn) -> ShOut { var o: ShOut; o.clip = light(place(i).wp); o.uv = i.uv; return o; }
 @fragment fn fs_sh_leaf(i: ShOut) { if (textureSample(tBase, sFine, i.uv).a < .4) { discard; } }
+@vertex fn vs_sh_cliff(@location(0) p: vec3f) -> @builtin(position) vec4f { return light(p); }
 @vertex fn vs_sh_imp(@builtin(vertex_index) vi: u32, @location(0) pos: vec4f, @location(1) im: vec4f) -> ShOut {
   let q = QUAD[vi]; let h = normalize(F.sun.xz); let p = pos.xyz + vec3f(h.y, 0., -h.x) * q.x * im.z * pos.w + vec3f(0., q.y * im.w * pos.w, 0.);
   let a = (atan2(h.x, h.y) - im.y) / 6.2831853 * I.p.x + I.p.x * 4.5; let c = floor(a - floor(a / I.p.x) * I.p.x); var o: ShOut; o.clip = light(p);

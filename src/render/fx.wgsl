@@ -147,7 +147,7 @@ fn turn(v: vec3f, q: vec4f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz,
   o.wp = p + i.P.xyz; o.n = n; o.c = i.C.rgb; o.clip = clip(o.wp); return o;
 }
 @fragment fn fs_bit(i: BitOut) -> @location(0) vec4f {
-  var m: Lit; m.alb = i.c; m.n = normalize(i.n); m.wp = i.wp; m.rough = .9; m.metal = 0.; m.spec = 1.; m.ao = 1.; m.aoDirect = 1.; m.cover = canopyAt(i.wp); m.sh = sunShadow(i.wp, m.n, false, m.cover); return vec4f(fog(shade(m), i.wp), 1.);
+  var m: Lit; m.alb = i.c; m.n = normalize(i.n); m.wp = i.wp; m.rough = .9; m.metal = 0.; m.spec = 1.; m.ao = 1.; m.aoDirect = 1.; m.cover = canopyAt(i.wp); m.sh = sunShadow(i.wp, m.n, false, m.cover); return vec4f(fog(shade(m), i.wp), 0.);
 }
 
 struct MarkOut { @builtin(position) clip: vec4f, @location(0) p: vec3f, @location(1) t: vec3f, @location(2) f: f32, @location(3) d: vec2f }
@@ -200,7 +200,7 @@ struct ChipOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @locati
 @fragment fn fs_chip(i: ChipOut) -> @location(0) vec4f {
   var n = cross(dpdx(i.wp), dpdy(i.wp)); let l = length(n); n = select(vec3f(0., 1., 0.), n / l, l > 1e-12); if (dot(n, F.cam.xyz - i.wp) < 0.) { n = -n; }
   if (i.m.z > 9.5 && i.m.z < 10.5) { n = normalize(n * .45 + vec3f(0., 1., 0.)); } else if (i.m.z > 11.5) { n = normalize(n + vec3f(0., .5, 0.)); }
-  var m: Lit; m.alb = i.c; m.n = n; m.wp = i.wp; m.rough = i.m.x; m.metal = i.m.y; m.spec = 1.; m.ao = 1.; m.aoDirect = 1.; m.cover = canopyAt(i.wp); m.sh = sunShadow(i.wp, n, false, m.cover); return vec4f(fog(shade(m), i.wp), 1.);
+  var m: Lit; m.alb = i.c; m.n = n; m.wp = i.wp; m.rough = i.m.x; m.metal = i.m.y; m.spec = 1.; m.ao = 1.; m.aoDirect = 1.; m.cover = canopyAt(i.wp); m.sh = sunShadow(i.wp, n, false, m.cover); return vec4f(fog(shade(m), i.wp), 0.);
 }
 
 struct SpotOut { @builtin(position) clip: vec4f, @location(0) q: vec4f, @location(1) wp: vec3f, @location(2) n: vec3f, @location(3) @interpolate(flat) k: vec3f, @location(4) @interpolate(flat) c: vec3f }

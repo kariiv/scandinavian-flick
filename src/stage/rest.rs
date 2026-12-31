@@ -82,7 +82,7 @@ fn way(name: &str) -> Way {
         Way::Long(2)
     } else if is(&["wall_"]) {
         Way::Long(0)
-    } else if is(&["van_", "pickup", "tractor", "bale", "log_pile", "trunk", "boat", "wood_pile", "boulder", "snow_pile", "ark_"]) {
+    } else if is(&["van_", "pickup", "tractor", "bale", "log_pile", "trunk", "boat", "wood_pile", "snow_pile", "ark_"]) {
         Way::Flat
     } else {
         Way::Up

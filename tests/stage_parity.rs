@@ -39,9 +39,7 @@ fn same<'a>(what: &str, own: impl Iterator<Item = (&'a str, Vec<f64>)>, want: im
         }
     }
     println!("  {what:<12} {} of {} elsewhere or left out {lost:?}, {} moved here", lost.len(), want.len(), own.len());
-    // Half of the rocks in the snow of the original lie wholly under the ground: those are not here.
-    let most = if what == "rocks" { 0.6 } else { 0.05 };
-    assert!((lost.len() as f64) < want.len() as f64 * most && own.len() <= lost.len(), "{what}: {} of {}, {}", lost.len(), want.len(), own.len());
+    assert!(lost.len() * 20 < want.len() && own.len() <= lost.len(), "{what}: {} of {}, {}", lost.len(), want.len(), own.len());
     lost.len()
 }
 
@@ -90,11 +88,9 @@ fn check(course: Course, reverse: bool) {
         s.people.iter().map(|a| ("", vec![a.x, a.y, a.z, a.yaw, a.variant as f64, a.phase, a.scale])),
         list("people").iter().map(|b| ("", (0..7).map(|k| num(&b[k])).collect())),
     );
-    let rocks = same(
-        "rocks",
-        s.rocks.iter().map(|a| (a.name, vec![a.x, a.y, a.z, a.yaw, a.scale])),
-        list("rocks").iter().map(|b| (b[0].as_str().unwrap(), (1..6).map(|k| num(&b[k])).collect())),
-    );
+    // The rocks are others, of all sizes, and steep banks are rock all over.
+    let old: Vec<[f64; 2]> = list("rocks").iter().map(|b| [num(&b[1]), num(&b[3])]).collect();
+    let rocks = s.rocks.len() + old.len();
     let gone = int("trees") - s.trees.kind.len();
     println!("  trees        {gone} of {} left out", int("trees"));
     assert!(gone < 200);
@@ -125,11 +121,11 @@ fn check(course: Course, reverse: bool) {
         }
         let mut hits = vec![];
         s.solids_near(x, z, 4.0, |_, c| {
-            if !rail(c) {
+            if !rail(c) && !matches!(c.kind, SolidKind::Rock) {
                 hits.push([c.x, c.z, c.y, c.r, c.h, c.mass]);
             }
         });
-        let want: Vec<&Value> = p[9].as_array().unwrap().iter().filter(|b| b[3] != 0.15 || b[4] != 0.76).collect();
+        let want: Vec<&Value> = p[9].as_array().unwrap().iter().filter(|b| b[3] != 0.15 || b[4] != 0.76).filter(|b| !old.iter().any(|o| (o[0] - num(&b[0])).abs() + (o[1] - num(&b[1])).abs() < 1e-3)).collect();
         let there = |b: &&Value| hits.iter().any(|h| (h[0] - num(&b[0])).abs() + (h[1] - num(&b[1])).abs() < 1e-3);
         if hits.len() != want.len() || !want.iter().all(there) {
             other += 1;
@@ -144,7 +140,7 @@ fn check(course: Course, reverse: bool) {
         }
     }
     println!("  solids missing or other at {other} of {} places, new ones at {new}", list("probes").len());
-    assert!(other < 60 + rocks * 4 && new < 30, "{other}, {new}");
+    assert!(other < 60 && new < 30, "{other}, {new}");
     d.check(1e-4);
     h.check(1e-4);
 }

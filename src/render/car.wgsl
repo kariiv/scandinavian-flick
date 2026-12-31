@@ -236,7 +236,7 @@ fn thicker(a: f32, n: vec3f, v: vec3f) -> f32 { return 1. - pow(1. - min(a, .985
     let q = reflect(-v, n); let below = select(1., mix(.25, 1., smoothstep(-.35, .75, ft + hg)), (F.w2c * vec4f(q, 0.)).y < 0.);
     c = c * (1. - f) + envSpec(q, .06) * f * open * sat(pow(nv + ao, .27) - 1. + ao) * sat(ao * 1.25 - .1) * below + F.sunc.rgb * m.sh * sat(dot(n, F.sun.xyz)) * ggx(n, v, F.sun.xyz, .09) * .04 * coat;
   }
-  return vec4f(fog(c, i.wp), 1.);
+  return vec4f(fog(c, i.wp), 0.);
 }
 
 fn beads(p: vec2f, age: f32) -> vec3f { // drops on the glass: how much, place in the drop

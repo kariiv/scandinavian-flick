@@ -15,11 +15,13 @@ fn far(p: vec2i) -> f32 { return min(A.b.y / max(deep(p), 1e-9), 60000.); }
 fn bayer4(p: vec2i) -> f32 { let x = p.x & 3; let y = p.y & 3; let v = x ^ y; return f32(((v & 1) << 3u) | ((y & 1) << 2u) | (v & 2) | ((y & 2) >> 1u)) * .0625; }
 fn ray(p: vec2i) -> vec2f { let uv = (vec2f(p) * 2. + .5) / A.c.xy; return (uv * 2. - 1.) * vec2f(F.right.w, -F.up.w); }
 
-@fragment fn halfz(@builtin(position) at: vec4f) -> @location(0) vec4f { return vec4f(far(min(vec2i(at.xy) * 2, vec2i(textureDimensions(tDepth)) - 1)), 0., 0., 1.); }
+// x: how far away; y: whether it is a leaf or grass. Those shade nothing: a blade would darken the ground beside it as if it were a wall, and flicker in the wind.
+@fragment fn halfz(@builtin(position) at: vec4f) -> @location(0) vec4f { let p = min(vec2i(at.xy) * 2, vec2i(textureDimensions(tDepth)) - 1); return vec4f(far(p), step(.04, textureLoad(tA, p, 0).a), 0., 1.); }
 
-fn P(q: vec2i) -> vec3f { let p = clamp(q, vec2i(0), vec2i(textureDimensions(tA)) - 1); let z = textureLoad(tA, p, 0).r; return vec3f(ray(p) * z, -z); }
+fn P(q: vec2i) -> vec3f { return Q(q).xyz; }
+fn Q(q: vec2i) -> vec4f { let p = clamp(q, vec2i(0), vec2i(textureDimensions(tA)) - 1); let t = textureLoad(tA, p, 0).rg; return vec4f(ray(p) * t.r, -t.r, t.g); }
 @fragment fn shade_ao(@builtin(position) at: vec4f) -> @location(0) vec4f { // how much of the sky the picture itself hides
-  let R = 1.1; let reach = 90.; let p = vec2i(at.xy); var c = P(p); let z = -c.z; let px = min(R * A.b.x / z, 72.); if (z > reach || px < 1.6) { return vec4f(1., z, 0., 1.); }
+  let R = 1.1; let reach = 90.; let p = vec2i(at.xy); let c4 = Q(p); var c = c4.xyz; let z = -c.z; let px = min(R * A.b.x / z, 72.); if (z > reach || px < 1.6 || c4.w > .5) { return vec4f(1., z, 0., 1.); }
   let hs = vec2i(textureDimensions(tA)) - 1; var l = P(p - vec2i(1, 0)); var r = P(p + vec2i(1, 0)); var b = P(p + vec2i(0, 1)); var t = P(p - vec2i(0, 1));
   if (p.x == 0) { l = c + c - r; } if (p.x == hs.x) { r = c + c - l; } if (p.y == hs.y) { b = c + c - t; } if (p.y == 0) { t = c + c - b; }
   let dx = select(r - c, c - l, abs(l.z - c.z) < abs(r.z - c.z)); let dy = select(t - c, c - b, abs(b.z - c.z) < abs(t.z - c.z)); let n = normalize(cross(dx, dy)); let v = normalize(-c);
@@ -32,7 +34,7 @@ fn P(q: vec2i) -> vec3f { let p = clamp(q, vec2i(0), vec2i(textureDimensions(tA)
     for (var s = 0; s < 2; s++) {
       let sg = select(1., -1., s == 0); let low = cos(g + sg * PI * .5); var h = low;
       for (var j = 0; j < STEPS; j++) {
-        let q = (f32(j) + .15 + .85 * jit2) / f32(STEPS); let off = om * vec2f(1., -1.) * sg * max(q * q * px, f32(j) + 1.); let e = P(p + vec2i(round(off))) - c; let L = max(length(e), 1e-4); torn += step(R * 1.3, abs(e.z));
+        let q = (f32(j) + .15 + .85 * jit2) / f32(STEPS); let off = om * vec2f(1., -1.) * sg * max(q * q * px, f32(j) + 1.); let e4 = Q(p + vec2i(round(off))); if (e4.w > .5) { continue; } let e = e4.xyz - c; let L = max(length(e), 1e-4); torn += step(R * 1.3, abs(e.z));
         h = max(h, mix(low, dot(e, v) / L, clamp(1.6 - 1.6 * L / R, 0., 1.)));
       }
       var a = sg * acos(clamp(h, -1., 1.)); a = g + clamp(a - g, -PI * .5, PI * .5); acc += (cn + 2. * a * sin(g) - cos(2. * a - g)) * .25;

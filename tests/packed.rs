@@ -5,7 +5,7 @@ mod page;
 #[test]
 fn like_the_page() {
     let files = page::files();
-    assert_eq!(files.len(), 24);
+    assert_eq!(files.len(), 23);
     std::thread::scope(|s| {
         for (name, b) in &files {
             s.spawn(move || match name.strip_suffix(".glb") {

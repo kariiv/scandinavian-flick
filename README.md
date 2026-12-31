@@ -270,6 +270,10 @@ Every bundle carries a checksum, and only the files named above can be in it. Th
 
 **Desert:** Tabernas and Las Ramblas lie in the dry south-east of Spain: sand and stones, dry bushes, agaves and dead trunks. In a stage's `road.json`, `dry` gives the ground and bushes this look, and `sparse`, `rocks` and `young` say how many trees and stones there are.
 
+**Rock:** where a bank beside the road is steeper than about 45 degrees it is bare rock, on every stage. `src/render/cliffs.rs` lays a skin of triangles over the ground there; its ledges come from the height map of a scanned cliff, the fine cracks from its normal map, and grass or snow lies on whatever is flat enough. The boulders are thirteen scanned rocks of some ten thousand triangles, baked into models of 620, 170 and 44 with the lost detail in a normal map, from pebbles to 3.4 m. The scans are free (CC0) ones from [Poly Haven](https://polyhaven.com): `marble_cliff_03` by Amal Kumar, `rock_moss_set_01` and `rock_moss_set_02` by Kless Gyzen.
+
+**Plants far away:** undergrowth is seen up to 230 m. Close by all of it is there; farther away ever fewer plants, a little larger, and each has its own distance at which it shrinks away, so no edge moves along with the car. Only what is in the picture, and not hidden by fog, is drawn. Trees too change from one model to the next each at its own distance (`src/render/plants.rs`, `place` in `scene.wgsl`).
+
 **Mixed ground:** on the real roads every spot is a mixture of kinds: sand on dry rises, mud in hollows and beside lakes, clay in the fields, grass in the middle of the road, stones where cars cut corners or side roads join, bare patches in worn snow. The same mixture sets the look, the grip, the dust, the dirt on the car and the sound. The two made-up stages keep the ground of the original. `src/stage/soil.rs` lays it out, and `cargo run --release --example ground nouni` prints what a road is made of.
 
 **Weather:** clear, cloudy, mist, rain and snowfall, chosen under **Conditions**. Each stage offers those that suit it (`road.json`). The weather and the start time are chosen separately, and neither changes the other.
@@ -392,6 +396,7 @@ without anything being wrong with the game.
 | `tests` | Tests and the recorded numbers they compare with |
 | `tools/strale.py`, `tools/shape.py`, `examples/car.rs` | Make the Strale's model with Blender |
 | `tools/roads.py`, `tools/times.py` | Make the real roads and the rivals' times |
+| `tools/rocks.py`, `examples/rocks.rs` | Make the boulders and the picture of the cliffs from scans with Blender |
 | `examples/check.rs` | Looks for mistakes in maps; with `--feet` it writes `data/feet.json`, where models touch the ground (`src/stage/rest.rs`) |
 | `examples/homes` | Chooses the buildings of a real road by country (`farms.rs`) and makes their shapes and surfaces (`shapes.rs`) |
 | `examples/made.rs` | Makes the land of the two invented roads |

@@ -88,7 +88,7 @@ pub struct Sight {
     pub planes: [Vec4; 5],
     /// How much larger things look than with a normal lens, inverted.
     pub zoom: f32,
-    /// How far undergrowth is seen.
+    /// How much farther away undergrowth looks than with a normal lens.
     pub low: f32,
     /// Fog as the shaders have it, and with real land around how much of the haze there is.
     pub fog: [f32; 4],
@@ -205,6 +205,8 @@ pub struct World {
     crowd: HashMap<usize, Vec<Mesh>>,
     plants: Plants,
     plant_mesh: Vec<Mesh>,
+    /// The young trees.
+    saps: Vec<u32>,
     pub car: Body,
     shrink: [f32; 2],
     seed: u32,
@@ -367,7 +369,7 @@ impl Build<'_> {
                 trans = if under { 0.7 } else if x.name.contains("birch") { 0.8 } else { 0.5 };
                 extra = if under || snow { 0.3 } else { 1.0 };
             } else if k == COVER {
-                extra = if snow { 1.0 } else if self.dry { -1.0 } else if x.name == "rock_moss" { 1.2 } else { 0.65 };
+                extra = if snow { 1.0 } else if self.dry { -1.0 } else if x.name == "stone" { 0.3 } else { 0.65 };
             }
             let glow: f32 = if x.name == "screen" || x.name == "prop_screen" { 0.9 } else { 0.0 };
             let u: [[f32; 4]; 3] = [
@@ -560,22 +562,13 @@ impl World {
             items.insert(i, (g, groups[g].list.len()));
             groups[g].list.push(Placed { m, p: m.w_axis.truncate() });
         }
+        // Large ones are seen from further away than small ones.
+        let mut sizes: HashMap<(&str, i32), usize> = HashMap::new();
         for r in &s.rocks {
-            let g = *by_name.entry(r.name).or_insert_with(|| {
-                let size = match r.name {
-                    "boulder_a" => 1.5,
-                    "boulder_b" => 1.2,
-                    "boulder_c" => 0.9,
-                    "boulder_d" => 0.6,
-                    "boulder_e" => 0.4,
-                    "boulder_f" => 0.2,
-                    "rock_face_a" => 2.5,
-                    "rock_face_b" => 1.9,
-                    "cliff_a" => 15.0,
-                    _ => 1.0,
-                };
+            let class = r.scale.log2().round() as i32;
+            let g = *sizes.entry((r.name, class)).or_insert_with(|| {
                 let levels = b.levels(&rocks, r.name, mr);
-                groups.push(Group { levels, list: vec![], range: range(size * r.scale as f32 * 1.25), cast: true });
+                groups.push(Group { levels, list: vec![], range: range(2f32.powi(class) * 0.6), cast: true });
                 groups.len() - 1
             });
             let m = r.pose();
@@ -662,6 +655,7 @@ impl World {
         // Those on the hills around are only ever seen from far away. They are the same mix as those by the road.
         let mut parts: BTreeMap<(i32, i32, usize), Vec<[f32; 8]>> = BTreeMap::new();
         let first_hill = far.len();
+        let young: Vec<bool> = trees.iter().map(|t| t.sap).collect();
         let grown: Vec<usize> = s.trees.kind.iter().map(|k| *k as usize).filter(|k| !trees[*k].sap).step_by(37).collect();
         for (i, p) in hills.iter().enumerate().filter(|_| !grown.is_empty()) {
             let tr = &trees[grown[i * 7 % grown.len()]];
@@ -708,6 +702,7 @@ impl World {
             falling: HashMap::new(),
             lying: Default::default(),
             crowd,
+            saps: (0..s.trees.kind.len() as u32).filter(|i| young[s.trees.kind[*i as usize] as usize]).collect(),
             plants: Plants::new(s),
             plant_mesh,
             car,
@@ -939,8 +934,9 @@ impl World {
         *out = Lists::default();
         let (cx, cz) = (eye.pos.x, eye.pos.z);
         let zoom = eye.zoom;
-        let near = (38.0 / zoom).min(78.0) * self.shrink[0];
-        let mid = ((94.0 / zoom).min(250.0) * self.shrink[1]).max(near + 14.0);
+        // Each tree changes at a distance of its own around these (see `treeNear` in the shader).
+        let near = (35.0 / zoom).min(74.0) * self.shrink[0];
+        let mid = ((108.0 / zoom).min(270.0) * self.shrink[1]).max(near * 1.6);
         let count = [self.cells, self.cells_z];
         let cell = |v: f32, k: usize| ((v + self.half[k]) / CELL).floor().clamp(0.0, (count[k] - 1) as f32) as usize;
         let n = self.trees.len();
@@ -957,16 +953,25 @@ impl World {
                     let t = &s.trees.data[*i as usize];
                     let d = (t[0] - cx).hypot(t[2] - cz);
                     let kind = s.trees.kind[*i as usize] as usize;
-                    if d < near + 2.0 {
+                    if d < near * 1.2 {
                         lv[0][kind].push(*i);
                     }
-                    if d > near - 4.0 && d < mid + 1.0 {
+                    if d > near * 0.8 && d < mid + 1.0 && !self.trees[kind].sap {
                         lv[1][kind].push(*i);
                     }
                 }
             }
         }
-        for (l, limit) in [(0, 210), (1, 1300)] {
+        // Young ones have no flat picture: the model shrinks far away.
+        for i in &self.saps {
+            let t = &s.trees.data[*i as usize];
+            let p = Vec3::new(t[0], t[1], t[2]);
+            let d = (t[0] - cx).hypot(t[2] - cz);
+            if d > near * 0.8 && d < mid * 2.5 && eye.sees(p - Vec3::new(2.5, 1.0, 2.5), p + Vec3::new(2.5, 10.0, 2.5)) {
+                lv[1][s.trees.kind[*i as usize] as usize].push(*i);
+            }
+        }
+        for (l, limit) in [(0, 260), (1, 2000)] {
             let count: usize = lv[l].iter().map(|v| v.len()).sum();
             self.shrink[l] = if count > limit { self.shrink[l] * 0.95 } else { (self.shrink[l] * 1.015).min(1.0) };
             for k in 0..n {
@@ -974,7 +979,8 @@ impl World {
                     continue;
                 }
                 let a = out.inst.len() as u32;
-                out.inst.extend(lv[l][k].iter().map(|i| Inst { m: self.tree(s, *i as usize), ex: [l as f32 + 1.0, 0., 0., 0.] }));
+                let mode = if l == 1 && self.trees[k].sap { 4.0 } else { l as f32 + 1.0 };
+                out.inst.extend(lv[l][k].iter().map(|i| Inst { m: self.tree(s, *i as usize), ex: [mode, 0., 0., 0.] }));
                 let r = a..out.inst.len() as u32;
                 out.draws.extend(self.trees[k].levels[l].iter().map(|g| Draw { geo: *g, inst: r.clone() }));
             }
@@ -1101,15 +1107,20 @@ impl World {
 
         // Undergrowth.
         let mut grow: Vec<Vec<Inst>> = vec![vec![]; self.plant_mesh.len()];
-        self.plants.around(s, cx as f64, cz as f64, eye.low as f64, if fill { 400 } else { 3 }, |at, k, l| {
-            let lie = k < plants::STIFF && tread.knows(at);
-            grow[k].extend(l.iter().map(|m| {
+        let k = eye.low as f64;
+        self.plants.around(s, eye, plants::REACH / k, k, if fill { 400 } else { 6 }, |v, kind, l| {
+            let lie = kind < plants::STIFF && tread.knows(v.at);
+            if !v.shown && !plants::casts(kind) {
+                return;
+            }
+            // The whole part of `ex.x` says how it fades, the rest how many kilometres it is seen.
+            grow[kind].extend(l.iter().map(|(far, m)| {
                 let [x, z, up] = if lie { tread.bent(m[0][3], m[2][3]) } else { [0.0; 3] };
-                Inst { m: *m, ex: [3.0, x, z, up] }
+                Inst { m: *m, ex: [3.0 + far / 1000.0, x, z, up] }
             }));
         });
         for (k, l) in grow.into_iter().enumerate() {
-            add(out, &self.plant_mesh[k], l, [k > plants::STONE, false], true);
+            add(out, &self.plant_mesh[k], l, [plants::casts(k), false], true);
         }
 
         [near * zoom, mid * zoom, zoom]

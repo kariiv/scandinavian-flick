@@ -12,7 +12,7 @@ pub mod soil;
 use crate::jsmath::*;
 use noise::*;
 use notes::Note;
-use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::collections::HashMap;
 
 /// What the road is made of.
@@ -153,6 +153,23 @@ pub struct Ground {
     pub mix: soil::Mix,
 }
 
+/// Something that changes during a drive while several threads may look at the stage.
+#[derive(Debug, Default)]
+pub struct Flag(AtomicBool);
+impl Flag {
+    pub fn get(&self) -> bool {
+        self.0.load(Relaxed)
+    }
+    pub fn set(&self, v: bool) {
+        self.0.store(v, Relaxed)
+    }
+}
+impl Clone for Flag {
+    fn clone(&self) -> Flag {
+        Flag(self.get().into())
+    }
+}
+
 /// An upright collision cylinder.
 #[derive(Clone, Debug)]
 pub struct Solid {
@@ -165,7 +182,7 @@ pub struct Solid {
     /// Work in joules that tears it out of the ground.
     pub hold: f64,
     pub kind: SolidKind,
-    pub down: Cell<bool>,
+    pub down: Flag,
 }
 impl Solid {
     /// How heavy it feels: a post in the ground is more than what it weighs.
@@ -192,7 +209,7 @@ pub struct Item {
     pub scale: f64,
     pub stretch: Option<f64>,
     pub tilt: f64,
-    pub down: Cell<bool>,
+    pub down: Flag,
     pub solids: Vec<usize>,
     pub rest: rest::Rest,
 }
@@ -955,6 +972,15 @@ impl Stage {
     }
 
     /// Height, normal and surface under a point.
+    /// How much of the ground is bare rock where it rises `slope` a metre, `edge` metres beside the road.
+    pub fn cliff(&self, x: f64, z: f64, slope: f64, edge: f64) -> f64 {
+        if slope < 0.7 || edge < 0.7 || edge > 40.0 {
+            return 0.0;
+        }
+        let rough = 0.22 * noise::gradient(x * 0.17, z * 0.17) + 0.12 * noise::gradient(x * 0.6, z * 0.6);
+        smooth(0.86, 1.12, slope + rough) * smooth(0.7, 1.5, edge) * smooth(40.0, 32.0, edge)
+    }
+
     pub fn ground(&self, x: f64, z: f64) -> Ground {
         let mut out = Ground { s: -1.0, d: 99.0, ..Ground::default() };
         let snow = self.is_snow();
@@ -1027,7 +1053,7 @@ impl Stage {
         out
     }
 
-    fn add_solid(&mut self, s: Solid) -> usize {
+    pub fn add_solid(&mut self, s: Solid) -> usize {
         let key = cell_key((s.x / CELL).floor() as i64, (s.z / CELL).floor() as i64);
         let id = self.solids.len();
         self.grid.entry(key).or_default().push(id as u32);
