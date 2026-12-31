@@ -4,13 +4,14 @@ use crate::livery::Look;
 use super::body::Body;
 use super::glb::{Model, Vertex};
 use super::plants::{self, rows, Plants};
+use super::snap::{Album, Camera, Sitter, SIDES};
 use super::tex;
 use crate::data::{PEOPLE, TREES};
 use crate::jsmath::*;
 use crate::stage::{SolidKind, Stage};
 use crate::vehicle::{EventKind, Vehicle};
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Quat, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use wgpu::util::DeviceExt;
@@ -88,13 +89,32 @@ pub struct Sight {
     pub planes: [Vec4; 5],
     /// How much larger things look than with a normal lens, inverted.
     pub zoom: f32,
+    /// How it moves over the ground, times `HASTE`.
+    pub rush: Vec2,
     /// How much farther away undergrowth looks than with a normal lens.
     pub low: f32,
     /// Fog as the shaders have it, and with real land around how much of the haze there is.
     pub fog: [f32; 4],
     pub haze: f32,
 }
+/// Where trees change to their light model and to a flat picture, metres.
+const LIGHT: f32 = 24.0;
+const FLAT: f32 = 60.0;
+/// None is flat closer than this, however little it is seen.
+pub const BLUR: f32 = 45.0;
+/// A tree behind others that rushes past counts as farther away by as much as it goes past in this many seconds.
+pub const HASTE: f32 = 1.5;
+/// How much farther away than it is a tree counts as: in the first row by the road, and behind others.
+pub const DEEP: [f32; 2] = [0.65, 1.8];
+
 impl Sight {
+    /// How far away a tree counts as: the same as `treeAway` in the shader. `deep`: how much it stands behind others.
+    fn away(&self, x: f32, z: f32, deep: f32) -> f32 {
+        let v = Vec2::new(x - self.pos.x, z - self.pos.z);
+        let d = v.length();
+        let k = ((d - 12.0) / 18.0).clamp(0.0, 1.0);
+        (d + deep * self.rush.perp_dot(v).abs() / d.max(1.0) * k * k * (3.0 - 2.0 * k)) * (DEEP[0] + (DEEP[1] - DEEP[0]) * deep)
+    }
     /// Whether anything is left of what is in this box, behind all the fog before it.
     pub fn clear(&self, lo: Vec3, hi: Vec3) -> bool {
         self.murk(lo, hi) < GONE
@@ -189,7 +209,13 @@ pub struct World {
     /// The first of them that is not on the stage itself.
     pub hills: usize,
     pub people: Option<(usize, wgpu::Buffer, u32)>,
+    /// Where each tree of the stage is among them.
+    stands: HashMap<u32, u32>,
+    /// The trees whose flat pictures were taken away.
+    down: std::collections::HashSet<usize>,
     trees: Vec<Tree>,
+    /// How much each stands behind others.
+    deep: Vec<f32>,
     cells: usize,
     cells_z: usize,
     cell_at: Vec<u32>,
@@ -414,6 +440,18 @@ impl Build<'_> {
         )
     }
 
+    /// The light model of a grown tree.
+    fn light(&mut self, m: &Model, name: &str, mats: usize) -> Mesh {
+        let n = &m.nodes[m.find(&format!("{name}_LOD0")).unwrap()];
+        m.meshes[n.mesh.unwrap()]
+            .iter()
+            .map(|p| {
+                let (v, i) = super::thin::thin(&transform(&p.verts, &n.world), &p.idx);
+                self.push(&v, &i, mats + p.mat)
+            })
+            .collect()
+    }
+
     fn levels(&mut self, m: &Model, name: &str, mats: usize) -> Vec<Mesh> {
         (0..3).map_while(|l| self.node(m, &format!("{name}_LOD{l}"), mats)).collect()
     }
@@ -483,17 +521,25 @@ impl World {
         let imp = json("assets/veg/impostors.json");
         let mut species: Vec<Species> = vec![];
         let mut index: HashMap<String, usize> = HashMap::new();
+        let mut albums = vec![];
         let mut trees = vec![];
         for n in names {
             let f = files.iter().position(|f| n.starts_with(f.as_str())).unwrap();
+            let sap = TREES[*n].sap;
             let mut l = b.levels(&models[f], n, bases[f]);
             assert!(l.len() >= 2, "tree model {n}");
-            let sap = TREES[*n].sap;
+            if !sap {
+                l[1] = b.light(&models[f], n, bases[f]);
+            }
             let (mut sp, mut row) = (0, 0);
             if !sap {
                 let fam = family(n);
                 sp = *index.entry(fam.to_string()).or_insert_with(|| {
-                    species.push(flat(&b, &imp[fam], "assets/veg", 0.5, [0.0, if snow { 1.0 } else { 0.92 }]));
+                    let j = &imp[fam];
+                    let cell = [0, 1].map(|i| j["cell"][i].as_u64().unwrap() as u32);
+                    let album = Album::new(dev, cell, j["variants"].as_array().unwrap().len() as u32);
+                    species.push(tree(&b, j, album.views(), if fam.contains("birch") { 0.8 } else { 0.5 }));
+                    albums.push(album);
                     species.len() - 1
                 });
                 row = species[sp].rows[*n];
@@ -624,12 +670,14 @@ impl World {
             cell_ix[next[k] as usize] = i as u32;
             next[k] += 1;
         }
+        let deep = behind(s, |i| !trees[s.trees.kind[i] as usize].sap);
         const BLOCK: usize = 10;
         let mut far = vec![];
+        let mut stands = HashMap::new();
         let mut data: Vec<[f32; 8]> = vec![];
         for y in (0..cells_z).step_by(BLOCK) {
             for x in (0..cells).step_by(BLOCK) {
-                let mut sort: BTreeMap<usize, Vec<[f32; 8]>> = BTreeMap::new();
+                let mut sort: BTreeMap<usize, Vec<([f32; 8], u32)>> = BTreeMap::new();
                 let (mut lo, mut hi) = (1e9f32, -1e9f32);
                 for a in y..(y + BLOCK).min(cells_z) {
                     for c in x..(x + BLOCK).min(cells) {
@@ -637,7 +685,7 @@ impl World {
                         for i in &cell_ix[cell_at[k] as usize..cell_at[k + 1] as usize] {
                             let tr = &trees[s.trees.kind[*i as usize] as usize];
                             if !tr.sap {
-                                sort.entry(tr.species).or_default().push(flat_inst(&t[*i as usize], tr, &species));
+                                sort.entry(tr.species).or_default().push((flat_inst(&t[*i as usize], tr, &species, deep[*i as usize]), *i));
                             }
                         }
                         lo = lo.min(cell_y[k][0]);
@@ -652,7 +700,10 @@ impl World {
                         lo: Vec3::new(at(x, 0) - 5.0, lo - 1.0, at(y, 1) - 5.0),
                         hi: Vec3::new(at(x + BLOCK, 0) + 5.0, hi + 28.0, at(y + BLOCK, 1) + 5.0),
                     });
-                    data.extend(l);
+                    for (v, i) in l {
+                        stands.insert(i, data.len() as u32);
+                        data.push(v);
+                    }
                 }
             }
         }
@@ -663,7 +714,7 @@ impl World {
         let grown: Vec<usize> = s.trees.kind.iter().map(|k| *k as usize).filter(|k| !trees[*k].sap).step_by(37).collect();
         for (i, p) in hills.iter().enumerate().filter(|_| !grown.is_empty()) {
             let tr = &trees[grown[i * 7 % grown.len()]];
-            parts.entry(((p[0] / 400.0).floor() as i32, (p[2] / 400.0).floor() as i32, tr.species)).or_default().push(flat_inst(p, tr, &species));
+            parts.entry(((p[0] / 400.0).floor() as i32, (p[2] / 400.0).floor() as i32, tr.species)).or_default().push(flat_inst(p, tr, &species, 1.0));
         }
         for ((_, _, species), mut l) in parts {
             // In no order, so that any part of them is spread over all of the place.
@@ -678,11 +729,22 @@ impl World {
             });
             data.extend(l);
         }
-        let far_buf = buffer(dev, &data, wgpu::BufferUsages::VERTEX);
+        let far_buf = buffer(dev, &data, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
         let car_mats = b.mats.len();
         let (car, skin) = dressed.build(&mut b, night);
         let vb = buffer(dev, &b.v, wgpu::BufferUsages::VERTEX);
         let ib = buffer(dev, &b.i, wgpu::BufferUsages::INDEX);
+        let camera = Camera::new(dev, q, &lay.mesh);
+        for (i, a) in albums.iter().enumerate() {
+            // Not every stage has all of a kind.
+            let who: Vec<_> = (0..species[i].size.len())
+                .map(|r| Sitter {
+                    mesh: trees.iter().find(|t: &&Tree| !t.sap && t.species == i && t.row == r).map_or(&[], |t| &t.levels[1]),
+                    size: species[i].size[r],
+                })
+                .collect();
+            camera.take(a, &b.mats, &vb, &ib, &who);
+        }
         World {
             vb,
             ib,
@@ -690,6 +752,9 @@ impl World {
             car_mats,
             species,
             far_buf,
+            stands,
+            deep,
+            down: Default::default(),
             far,
             hills: first_hill,
             people,
@@ -913,6 +978,24 @@ impl World {
         }
     }
 
+    /// Takes away the flat pictures of trees that were knocked over, and gives back those put up again.
+    pub fn fell(&mut self, q: &wgpu::Queue, s: &Stage) {
+        let set = |i: usize, k: f32| {
+            if let Some(at) = self.stands.get(&(i as u32)) {
+                q.write_buffer(&self.far_buf, *at as u64 * 32 + 12, bytemuck::bytes_of(&k));
+            }
+        };
+        for i in self.falling.keys().filter(|i| !self.down.contains(i)) {
+            set(*i, 0.0);
+        }
+        for i in self.down.iter().filter(|i| !self.falling.contains_key(i)) {
+            set(*i, s.trees.data[*i][3]);
+        }
+        if self.down.len() != self.falling.len() || !self.falling.keys().all(|i| self.down.contains(i)) {
+            self.down = self.falling.keys().copied().collect();
+        }
+    }
+
     fn tree(&self, s: &Stage, i: usize) -> [[f32; 4]; 3] {
         let [x, y, z, k, yaw] = s.trees.data[i];
         let q = match self.falling.get(&i) {
@@ -939,14 +1022,15 @@ impl World {
         let (cx, cz) = (eye.pos.x, eye.pos.z);
         let zoom = eye.zoom;
         // Each tree changes at a distance of its own around these (see `treeNear` in the shader).
-        let near = (35.0 / zoom).min(74.0) * self.shrink[0];
-        let mid = ((108.0 / zoom).min(270.0) * self.shrink[1]).max(near * 1.6);
+        let near = (LIGHT / zoom).min(74.0) * self.shrink[0];
+        let mid = ((FLAT / zoom).min(150.0) * self.shrink[1]).max(near * 1.6);
         let count = [self.cells, self.cells_z];
         let cell = |v: f32, k: usize| ((v + self.half[k]) / CELL).floor().clamp(0.0, (count[k] - 1) as f32) as usize;
         let n = self.trees.len();
         let mut lv: [Vec<Vec<u32>>; 2] = [vec![vec![]; n], vec![vec![]; n]];
-        for y in cell(cz - mid, 1)..=cell(cz + mid, 1) {
-            for x in cell(cx - mid, 0)..=cell(cx + mid, 0) {
+        let far = mid / DEEP[0];
+        for y in cell(cz - far, 1)..=cell(cz + far, 1) {
+            for x in cell(cx - far, 0)..=cell(cx + far, 0) {
                 let k = y * self.cells + x;
                 let a = Vec3::new(x as f32 * CELL - self.half[0] - 4.0, self.cell_y[k][0] - 1.0, y as f32 * CELL - self.half[1] - 4.0);
                 let b = Vec3::new(a.x + CELL + 8.0, self.cell_y[k][1] + 27.0, a.z + CELL + 8.0);
@@ -955,12 +1039,16 @@ impl World {
                 }
                 for i in &self.cell_ix[self.cell_at[k] as usize..self.cell_at[k + 1] as usize] {
                     let t = &s.trees.data[*i as usize];
-                    let d = (t[0] - cx).hypot(t[2] - cz);
+                    if self.falling.contains_key(&(*i as usize)) {
+                        continue;
+                    }
+                    let d = eye.away(t[0], t[2], self.deep[*i as usize]);
+                    let flat = d.min((t[0] - cx).hypot(t[2] - cz) * zoom / BLUR * mid);
                     let kind = s.trees.kind[*i as usize] as usize;
                     if d < near * 1.2 {
                         lv[0][kind].push(*i);
                     }
-                    if d > near * 0.8 && d < mid + 1.0 && !self.trees[kind].sap {
+                    if d > near * 0.8 && flat < mid + 1.0 && !self.trees[kind].sap {
                         lv[1][kind].push(*i);
                     }
                 }
@@ -970,8 +1058,11 @@ impl World {
         for i in &self.saps {
             let t = &s.trees.data[*i as usize];
             let p = Vec3::new(t[0], t[1], t[2]);
+            if self.falling.contains_key(&(*i as usize)) {
+                continue;
+            }
             let d = (t[0] - cx).hypot(t[2] - cz);
-            if d > near * 0.8 && d < mid * 2.5 && eye.sees(p - Vec3::new(2.5, 1.0, 2.5), p + Vec3::new(2.5, 10.0, 2.5)) {
+            if eye.away(t[0], t[2], self.deep[*i as usize]) > near * 0.8 && d < mid * 4.5 && eye.sees(p - Vec3::new(2.5, 1.0, 2.5), p + Vec3::new(2.5, 10.0, 2.5)) {
                 lv[1][s.trees.kind[*i as usize] as usize].push(*i);
             }
         }
@@ -984,13 +1075,26 @@ impl World {
                 }
                 let a = out.inst.len() as u32;
                 let mode = if l == 1 && self.trees[k].sap { 4.0 } else { l as f32 + 1.0 };
-                out.inst.extend(lv[l][k].iter().map(|i| Inst { m: self.tree(s, *i as usize), ex: [mode, 0., 0., 0.] }));
+                out.inst.extend(lv[l][k].iter().map(|i| Inst { m: self.tree(s, *i as usize), ex: [mode, self.deep[*i as usize], 0., 0.] }));
                 let r = a..out.inst.len() as u32;
                 out.draws.extend(self.trees[k].levels[l].iter().map(|g| Draw { geo: *g, inst: r.clone() }));
             }
         }
+        let away = |f: &FarChunk| gap(f.lo, f.hi, eye.pos);
+        // Those knocked over have no flat picture that would show them lying.
+        for i in self.falling.keys() {
+            let t = &s.trees.data[*i];
+            let p = Vec3::new(t[0], t[1], t[2]);
+            let d = p.distance(eye.pos) * zoom;
+            if d < 900.0 && eye.sees(p - Vec3::splat(28.0), p + Vec3::splat(28.0)) {
+                let a = out.inst.len() as u32;
+                out.inst.push(Inst { m: self.tree(s, *i), ex: [0.0; 4] });
+                let l = (d > LIGHT) as usize;
+                out.draws.extend(self.trees[s.trees.kind[*i] as usize].levels[l].iter().map(|g| Draw { geo: *g, inst: a..a + 1 }));
+            }
+        }
         for (i, f) in self.far.iter().enumerate() {
-            if !eye.sees(f.lo, f.hi) || gap(f.lo, f.hi, eye.pos) * zoom > if i < self.hills { 3400.0 } else { 7000.0 } {
+            if !eye.sees(f.lo, f.hi) || away(f) * zoom > if i < self.hills { 3400.0 } else { 7000.0 } {
                 continue;
             }
             let murk = eye.murk(f.lo, f.hi);
@@ -1001,6 +1105,8 @@ impl World {
                 out.far.push((i, n));
             }
         }
+        // The nearest first: they hide much of the others.
+        out.far.sort_by_cached_key(|(i, _)| away(&self.far[*i]) as u32);
 
         // Tree shadows: models close by, flat pictures farther away.
         let flat_sun = Vec3::new(sun.x, 0.0, sun.z).normalize();
@@ -1030,7 +1136,7 @@ impl World {
                         if close || self.falling.contains_key(&(*i as usize)) {
                             full[kind].push(*i);
                         } else if !tr.sap {
-                            thin.entry(tr.species).or_default().push(flat_inst(t, tr, &self.species));
+                            thin.entry(tr.species).or_default().push(flat_inst(t, tr, &self.species, 0.0));
                         } else if l == 0 {
                             full[kind].push(*i);
                         }
@@ -1131,9 +1237,45 @@ impl World {
     }
 }
 
-fn flat_inst(t: &[f32; 5], tr: &Tree, sp: &[Species]) -> [f32; 8] {
+/// How much each tree is hidden from the road by others: 0 for the first row and those alone in a field,
+/// 1 for those with two or more before them.
+fn behind(s: &Stage, tall: impl Fn(usize) -> bool) -> Vec<f32> {
+    const SIDE: f32 = 8.0;
+    let t = &s.trees.data;
+    let key = |x: f32, z: f32| ((x / SIDE).floor() as i32, (z / SIDE).floor() as i32);
+    let mut near: HashMap<(i32, i32), Vec<Vec2>> = HashMap::new();
+    for (_, v) in t.iter().enumerate().filter(|(i, _)| tall(*i)) {
+        near.entry(key(v[0], v[2])).or_default().push(Vec2::new(v[0], v[2]));
+    }
+    t.iter()
+        .map(|v| {
+            let g = s.ground(v[0] as f64, v[2] as f64);
+            if g.s < 0.0 {
+                return 1.0;
+            }
+            let (k, a) = (g.s as usize, Vec2::new(v[0], v[2]));
+            let way = Vec2::new(s.x[k], s.z[k]) - a;
+            let (l, way) = (way.length(), way.normalize_or_zero());
+            let ((x0, z0), (x1, z1)) = (key(v[0], v[2]), key(s.x[k], s.z[k]));
+            let mut n = 0;
+            for x in x0.min(x1) - 1..=x0.max(x1) + 1 {
+                for z in z0.min(z1) - 1..=z0.max(z1) + 1 {
+                    n += near.get(&(x, z)).map_or(0, |c| {
+                        c.iter().filter(|p| (1.0..l).contains(&(**p - a).dot(way)) && (**p - a).perp_dot(way).abs() < 2.5).count()
+                    });
+                    if n > 1 {
+                        return 1.0;
+                    }
+                }
+            }
+            n as f32 / 2.0
+        })
+        .collect()
+}
+
+fn flat_inst(t: &[f32; 5], tr: &Tree, sp: &[Species], deep: f32) -> [f32; 8] {
     let v = sp[tr.species].size[tr.row];
-    [t[0], t[1] + v[2] * t[3], t[2], t[3], tr.row as f32, t[4], v[0], v[1]]
+    [t[0], t[1] + v[2] * t[3], t[2], t[3], tr.row as f32 + deep * 0.4, t[4], v[0], v[1]]
 }
 
 fn buffer<T: Pod>(dev: &wgpu::Device, d: &[T], usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -1152,8 +1294,16 @@ fn flat(b: &Build, j: &serde_json::Value, dir: &str, trans: f32, q: [f32; 2]) ->
         tex::upload(b.dev, b.q, &[tex::thrifty(b.dev, tex::mips(i, srgb))], srgb, false)
     };
     let (c, n) = (load("color", true), load("normal", false));
-    let u: [[f32; 4]; 2] =
-        [[f(&j["cols"]), f(&j["rows"]), j["blocks"].as_f64().unwrap_or(1.0) as f32, trans], [q[0], q[1], 0.0, 0.0]];
+    let u = [[f(&j["cols"]), f(&j["rows"]), j["blocks"].as_f64().unwrap_or(1.0) as f32, trans], [q[0], q[1], 0.0, 0.0]];
+    card(b, j, [&c, &n, &b.white], u)
+}
+/// A tree from an album.
+fn tree(b: &Build, j: &serde_json::Value, v: [wgpu::TextureView; 3], trans: f32) -> Species {
+    let rows = j["variants"].as_array().unwrap().len() as f32;
+    card(b, j, [&v[0], &v[1], &v[2]], [[SIDES as f32, rows, 1.0, trans], [0.0, 1.0, 0.0, 0.0]])
+}
+fn card(b: &Build, j: &serde_json::Value, [c, n, k]: [&wgpu::TextureView; 3], u: [[f32; 4]; 2]) -> Species {
+    let f = |v: &serde_json::Value| v.as_f64().unwrap() as f32;
     let ub = b.dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
         contents: bytemuck::cast_slice(&u),
@@ -1163,8 +1313,9 @@ fn flat(b: &Build, j: &serde_json::Value, dir: &str, trans: f32, q: [f32; 2]) ->
         label: Some("flat"),
         layout: &b.lay.imp,
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&c) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&n) },
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(c) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(n) },
+            wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(k) },
             wgpu::BindGroupEntry { binding: 4, resource: ub.as_entire_binding() },
         ],
     });

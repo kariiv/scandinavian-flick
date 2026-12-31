@@ -13,6 +13,8 @@ pub mod light;
 pub mod plants;
 pub mod sky;
 pub mod tex;
+mod snap;
+mod thin;
 mod wiper;
 mod tread;
 pub mod ui;
@@ -28,7 +30,7 @@ use bytemuck::{Pod, Zeroable};
 use dash::Dash;
 pub use dash::Trip;
 use fx::Fx;
-use glam::{Mat4, Quat, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
 use light::Condition;
 use wgpu::util::DeviceExt;
 pub use world::{Dressed, Paint, Tailor};
@@ -92,9 +94,11 @@ struct Frame {
     wind: [f32; 4],
     lod: [f32; 4],
     centre: [f32; 4],
-    /// Half a pixel's width one metre away; how many steps from clear to solid a thin blade has.
+    /// Half a pixel's width one metre away; how many steps from clear to solid a thin blade
+    /// has; how full a pixel of a flat tree must be to be drawn; `BLUR`.
     pixel: [f32; 4],
     push: [f32; 4],
+    rush: [f32; 4],
     disc: [f32; 4],
     ground: [f32; 4],
     lamps: [[f32; 4]; 4],
@@ -208,6 +212,7 @@ struct Pipes {
     leaf: wgpu::RenderPipeline,
     glass: wgpu::RenderPipeline,
     imp: wgpu::RenderPipeline,
+    flat: wgpu::RenderPipeline,
     land: wgpu::RenderPipeline,
     road: wgpu::RenderPipeline,
     cliff: wgpu::RenderPipeline,
@@ -307,6 +312,8 @@ pub struct Renderer {
     haze_layout: wgpu::BindGroupLayout,
     /// Where the camera was and looked in the last picture.
     seen: Option<(Vec3, Vec3)>,
+    /// How fast it moves over the ground.
+    rush: Vec2,
     lut: wgpu::TextureView,
     linear: wgpu::Sampler,
     targets: Option<Targets>,
@@ -330,6 +337,8 @@ pub struct Renderer {
     /// The shape of a chip, the chips, the spots.
     wreck_buf: [wgpu::Buffer; 3],
     pebble: (wgpu::Buffer, u32),
+    /// The two triangles of a flat picture's four corners.
+    corners: wgpu::Buffer,
     glow_buf: wgpu::Buffer,
     lens_u: wgpu::Buffer,
     lens_layout: wgpu::BindGroupLayout,
@@ -351,6 +360,7 @@ pub struct Half {
     shade: Shade,
     targets: Option<Targets>,
     seen: Option<(Vec3, Vec3)>,
+    rush: Vec2,
     time: f32,
     count: u32,
     fill: bool,
@@ -597,7 +607,7 @@ impl Renderer {
         // Models.
         let lay = Layouts {
             mesh: layout(&d, &[(0, D2), (1, D2), (2, UNI), (3, D2)]),
-            imp: layout(&d, &[(0, D2), (1, D2), (4, UNI)]),
+            imp: layout(&d, &[(0, D2), (1, D2), (4, UNI), (5, D2)]),
             car: layout(&d, &[(0, UNI), (1, RAW), (3, D2)]),
         };
         let dash = Dash::new(gpu, &paint.car);
@@ -800,6 +810,7 @@ impl Renderer {
             }),
             haze_layout,
             seen: None,
+            rush: Vec2::ZERO,
             lut,
             linear,
             targets: None,
@@ -822,6 +833,7 @@ impl Renderer {
                 vbuf((debris::SPOTS * debris::SIZE) as u64),
             ],
             fx_marks: made(bytemuck::cast_slice(&marks), wgpu::BufferUsages::INDEX),
+            corners: made(bytemuck::cast_slice(&[0u16, 1, 2, 2, 1, 3]), wgpu::BufferUsages::INDEX),
             pebble: (made(bytemuck::cast_slice(&peb), wgpu::BufferUsages::VERTEX), peb.len() as u32),
             glow_buf: vbuf(48 * 16),
             lens_u: d.create_buffer(&wgpu::BufferDescriptor {
@@ -1054,6 +1066,7 @@ impl Renderer {
             shade: (self.make_shade)(),
             targets: None,
             seen: None,
+            rush: Vec2::ZERO,
             time: self.time,
             count: 0,
             fill: true,
@@ -1072,6 +1085,7 @@ impl Renderer {
         swap(&mut self.shade, &mut h.shade);
         swap(&mut self.targets, &mut h.targets);
         swap(&mut self.seen, &mut h.seen);
+        swap(&mut self.rush, &mut h.rush);
         swap(&mut self.time, &mut h.time);
         swap(&mut self.count, &mut h.count);
         swap(&mut self.fill, &mut h.fill);
@@ -1174,11 +1188,23 @@ impl Renderer {
         let rows = [row(r, 1.0 / tx), row(u, 1.0 / ty), Vec4::new(0.0, 0.0, 0.0, v.near), row(f, 1.0)];
         let vp = Mat4::from_cols(rows[0], rows[1], rows[2], rows[3]).transpose();
         let fw = rows[3];
+        // How the view moves, evened out: trees that rush past are drawn more simply. A photo has none of that.
+        let go = match self.seen {
+            None => shot.car.map(|c| Vec2::new(c.vel[0] as f32, c.vel[2] as f32)),
+            Some((p, _)) => Some((v.pos - p).xz() / shot.dt.max(1e-4)).filter(|g| shot.dt > 0.0 && g.length() < 100.0),
+        };
+        if shot.lens.is_some_and(|l| l.fine) {
+            self.rush = Vec2::ZERO;
+        } else if let Some(go) = go {
+            let k = if self.seen.is_none() { 1.0 } else { 1.0 - (-shot.dt / 0.7).exp() };
+            self.rush += (go - self.rush) * k;
+        }
         let zoom = ty / 25f32.to_radians().tan() * shot.small * if shot.detail.scenery { 1.0 } else { 2.5 };
         let sight = Sight {
             pos: v.pos,
             planes: [fw + rows[0], fw - rows[0], fw + rows[1], fw - rows[1], fw],
             zoom,
+            rush: self.rush * world::HASTE,
             low: zoom.clamp(0.5, 4.0),
             fog: self.cond.fog,
             // Over mountains clear air is clearer, but rain and mist stay as they are.
@@ -1225,6 +1251,7 @@ impl Renderer {
         });
         let cast = [Some((at[0], REACH[0])), kept.is_none().then_some((at[1], REACH[1]))];
         let mut lists = std::mem::take(&mut self.lists);
+        self.world.fell(&self.q, s);
         let lod = self.world.gather(s, shot.car, &self.tread, &sight, sun, cast, self.fill, &mut lists);
         self.fill = false;
         if let Some(car) = shot.car {
@@ -1283,7 +1310,8 @@ impl Renderer {
             wind: [0.92, 0.0, 0.39, c.wind],
             lod: [lod[0], lod[1], lod[2], 55.0],
             centre: v4(v.pos, sight.low),
-            pixel: [ty / h as f32, if samples > 2 { samples as f32 } else { 1.0 }, 0.0, 0.0],
+            pixel: [ty / h as f32, if samples > 2 { samples as f32 } else { 1.0 }, if samples > 1 { 0.06 } else { 0.4 }, world::BLUR],
+            rush: [sight.rush.x, sight.rush.y, world::DEEP[0], world::DEEP[1]],
             push: v4(car, !self.tread.is_empty() as u8 as f32),
             disc: a4(c.disc(), self.water_y),
             ground: a4(c.ground(self.land), self.snow as u8 as f32),
@@ -1503,17 +1531,19 @@ impl Renderer {
                 rp.draw(0..self.pebble.1, 0..self.fx.batch.bits.len() as u32);
             }
             models(&mut rp, Pass::Leaf, &p.leaf);
-            rp.set_pipeline(&p.imp);
+            rp.set_pipeline(&p.flat);
             rp.set_vertex_buffer(0, wd.far_buf.slice(..));
+            rp.set_index_buffer(self.corners.slice(..), wgpu::IndexFormat::Uint16);
             for (i, n) in &lists.far {
                 let c = &wd.far[*i];
                 rp.set_bind_group(1, &wd.species[c.species].bind, &[]);
-                rp.draw(0..6, c.range.start..c.range.start + n);
+                rp.draw_indexed(0..6, 0, c.range.start..c.range.start + n);
             }
             if let Some((sp, b, n)) = &wd.people {
+                rp.set_pipeline(&p.imp);
                 rp.set_vertex_buffer(0, b.slice(..));
                 rp.set_bind_group(1, &wd.species[*sp].bind, &[]);
-                rp.draw(0..6, 0..*n);
+                rp.draw_indexed(0..6, 0, 0..*n);
             }
             if let Some((m, pieces, b)) = &self.range {
                 rp.set_pipeline(&p.range);
@@ -1992,6 +2022,7 @@ fn pipelines(
         leaf: main(&gm, "vs_mesh", "fs_leaf", &mesh, false, true, None),
         glass: main(&gm, "vs_mesh", "fs_glass", &mesh, false, false, blend),
         imp: main(&gi, "vs_imp", "fs_imp", &imp, false, false, None),
+        flat: main(&gi, "vs_imp", "fs_flat", &imp, false, true, None),
         land: main(&gg, "vs_land", "fs_land", &land, false, false, None),
         road: main(&gg, "vs_road", "fs_road", &road, false, false, None),
         cliff: main(&gg, "vs_cliff", "fs_cliff", &cliff, false, false, None),

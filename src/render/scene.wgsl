@@ -8,7 +8,7 @@ struct Frame {
   sunc: vec4f,                            // w: strength of the light from the sky
   foga: vec4f, fogt: vec4f, fogs: vec4f,  // w of the last two: haze, wetness
   skyp: vec4f, map: vec4f, shift: vec4f, wind: vec4f, lod: vec4f,  // z of shift: soft edges of shadows, 0 or 1; w: with real land beyond the edge how much of the haze there is
-  centre: vec4f, pixel: vec4f, push: vec4f, // w of push: there are tracks beside the road
+  centre: vec4f, pixel: vec4f, push: vec4f, rush: vec4f, // w of push: there are tracks beside the road; rush: see `treeAway`
   disc: vec4f, ground: vec4f,             // w: water level, snow
   lamps: array<vec4f, 4>,                 // two head lamps: position and strength, direction
   sh: array<vec4f, 9>,
@@ -174,6 +174,12 @@ struct MeshOut {
   @location(3) col: vec4f, @location(4) fade: vec2f,
 }
 // Where a tree changes from the full to the light model and from that to the flat picture: 0 to 1, how much of it. h: its own number.
+// How far away a tree counts as. One that stands behind others (deep: 0 to 1) counts as farther, and more so the faster it rushes past. The same as `Sight::away`.
+fn treeAway(org: vec3f, deep: f32) -> f32 {
+  let v = org.xz - F.cam.xz; let d = length(v); return (d + deep * abs(F.rush.x * v.y - F.rush.y * v.x) / max(d, 1.) * smoothstep(12., 30., d)) * mix(F.rush.z, F.rush.w, deep) * F.lod.z;
+}
+// The same for the change to a flat picture, which would look blurred close by.
+fn treeFlat(org: vec3f, away: f32) -> f32 { return min(away, distance(org.xz, F.cam.xz) * F.lod.z / F.pixel.w * F.lod.y); }
 fn treeNear(d: f32, h: f32) -> f32 { let m = F.lod.x * (.88 + .24 * h); return smoothstep(m - .07 * F.lod.x, m + .07 * F.lod.x, d); }
 fn treeFar(d: f32, h: f32) -> f32 { let m = F.lod.y * (.8 + .2 * h); return smoothstep(m - .12 * F.lod.y, m, d); }
 fn place(i: MeshIn) -> MeshOut {
@@ -185,11 +191,11 @@ fn place(i: MeshIn) -> MeshOut {
     p.x += a.x; p.z += a.y;
   }
   let d = distance(F.cam.xz, org.xz) * F.lod.z; let mode = i32(i.ex.x);
-  if (mode == 1) { o.fade.x = 1. - treeNear(d, o.fade.y); }
+  let away = treeAway(org, i.ex.y); if (mode == 1) { o.fade.x = 1. - treeNear(away, o.fade.y); }
   else if (mode == 2 || mode == 4) {
-    let a = treeNear(d, o.fade.y);
-    if (a < 1.) { o.fade.x = -a; } else if (mode == 2) { o.fade.x = 1. - treeFar(d, o.fade.y); }
-    else { let e = F.lod.y * (1.9 + .6 * o.fade.y); p *= 1. - smoothstep(.7 * e, e, d); }
+    let a = treeNear(away, o.fade.y);
+    if (a < 1.) { o.fade.x = -a; } else if (mode == 2) { o.fade.x = 1. - treeFar(treeFlat(org, away), o.fade.y); }
+    else { let e = F.lod.y * 1.8 * (1.9 + .6 * o.fade.y); p *= 1. - smoothstep(.7 * e, e, d); }
   } else if (mode == 3) { // undergrowth: each is seen as far as it says
     let far = fract(i.ex.x) * 1000.; let ds = distance(F.centre.xyz, org) * F.centre.w;
     thin = (1. - smoothstep(.72 * far, far, ds)) * (1. + .3 * smoothstep(45., 170., ds)); p *= thin;
@@ -293,17 +299,20 @@ fn foliage(alb: vec3f, n: vec3f, ng: vec3f, wp: vec3f, v: vec3f, direct: f32, tr
 // ---- flat trees and people seen from far away ----
 struct Imp { p: vec4f, q: vec4f } // p: columns, rows, blocks per row, light through leaves; q: near edge kind, lift
 @group(1) @binding(4) var<uniform> I: Imp;
+@group(1) @binding(5) var tKind: texture_2d<f32>; // of trees: how much of a leaf, how near
 struct ImpOut {
-  @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) c: vec2f, @location(2) f: vec3f, // view angle, row, fade
-  @location(3) r: vec3f, @location(4) fw: vec3f, @location(5) tint: f32,
+  @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) c: vec2f, @location(2) f: vec4f, // view angle, row, fade, how far it is turned
+  @location(3) r: vec3f, @location(4) fw: vec3f, @location(5) tint: f32, @location(6) wide: f32,
 }
 const QUAD = array<vec2f, 6>(vec2f(-.5, 0.), vec2f(.5, 0.), vec2f(.5, 1.), vec2f(-.5, 0.), vec2f(.5, 1.), vec2f(-.5, 1.));
+// Drawn with six indices for these four corners: far trees are so many that their corners cost more than their pixels.
+const CORNER = array<vec2f, 4>(vec2f(-.5, 0.), vec2f(.5, 0.), vec2f(-.5, 1.), vec2f(.5, 1.));
 @vertex fn vs_imp(@builtin(vertex_index) vi: u32, @location(0) pos: vec4f, @location(1) im: vec4f) -> ImpOut {
-  let q = QUAD[vi]; var o: ImpOut; let org = pos.xyz; let tc = F.cam.xyz - org; let fw = normalize(vec3f(tc.x, 0., tc.z) + vec3f(0., 0., 1e-5)); let rt = vec3f(fw.z, 0., -fw.x);
-  let d = distance(F.cam.xz, org.xz) * F.lod.z; var fade = treeFar(d, fract(sin(dot(org.xz, vec2f(12.9898, 78.233))) * 43758.5453)); if (I.q.x > .5) { fade = smoothstep(F.lod.w - 2., F.lod.w, d); }
+  let q = CORNER[vi]; var o: ImpOut; let org = pos.xyz; let tc = F.cam.xyz - org; let fw = normalize(vec3f(tc.x, 0., tc.z) + vec3f(0., 0., 1e-5)); let rt = vec3f(fw.z, 0., -fw.x);
+  let d = distance(F.cam.xz, org.xz) * F.lod.z; var fade = treeFar(treeFlat(org, treeAway(org, (im.x - floor(im.x + .5)) * 2.5)), fract(sin(dot(org.xz, vec2f(12.9898, 78.233))) * 43758.5453)); if (I.q.x > .5) { fade = smoothstep(F.lod.w - 2., F.lod.w, d); }
   var sc = pos.w; if (fade <= 0.) { sc = 0.; }
   o.wp = org + rt * q.x * im.z * sc + vec3f(0., q.y * im.w * sc, 0.); o.clip = F.vp * vec4f(o.wp, 1.);
-  let az = (atan2(fw.x, fw.z) - im.y) / 6.2831853 * I.p.x + I.p.x * 4.; o.c = vec2f(q.x + .5, q.y); o.f = vec3f(az - floor(az / I.p.x) * I.p.x, im.x, fade);
+  let az = (atan2(fw.x, fw.z) - im.y) / 6.2831853 * I.p.x + I.p.x * 4.; o.c = vec2f(q.x + .5, q.y); o.f = vec4f(az - floor(az / I.p.x) * I.p.x, im.x, fade, im.y); o.wide = im.z * sc;
   o.r = rt; o.fw = fw; o.tint = fract(sin(dot(org.xz, vec2f(12.9898, 78.233))) * 43758.5453); return o;
 }
 fn cell(c: f32, row0: f32, u: vec2f) -> vec2f {
@@ -320,6 +329,19 @@ fn cell(c: f32, row0: f32, u: vec2f) -> vec2f {
   let xy = nr.rg * 2. - 1.; let n = normalize(i.r * xy.x + vec3f(0., xy.y, 0.) + i.fw * sqrt(max(.05, 1. - dot(xy, xy)))); let v = normalize(F.cam.xyz - i.wp);
   var o: Cut; let direct = mix(.06, .72, ao * ao);
   o.c = vec4f(fog(foliage(alb, n, n, i.wp, v, direct, I.p.w * mix(.1, .8, ao) / max(direct, .01), .4, 1.3, mix(.12, .9, ao), ao), i.wp), 0.); return o;
+}
+
+// A tree, from pictures of its light model (snap.wgsl), lit as that is in `fs_leaf` and `fs_mesh`.
+@fragment fn fs_flat(i: ImpOut) -> Cut {
+  let k = vec2f(1. / I.p.x, -1. / I.p.y); let gx = dpdx(i.c) * k; let gy = dpdy(i.c) * k;
+  let dz = ign(i.clip.xy); if (i.f.z < .999 && dz < 1. - i.f.z) { discard; }
+  let c0 = floor(i.f.x); let t = clamp((i.f.x - c0 - .5) * 8. + .5, 0., 1.); let uv = cell(select(c0, c0 + 1., t > dz), i.f.y, i.c);
+  let c = textureSampleGrad(tBase, sFine, uv, gx, gy); if (c.a < F.pixel.z) { discard; }
+  let q = textureSampleGrad(tNorm, sFine, uv, gx, gy) / c.a; let kd = textureSampleGrad(tKind, sFine, uv, gx, gy).rg / c.a; let ao = q.w; let leaf = kd.x;
+  let m = normalize(q.xyz * 2. - 1.); let a = sin(i.f.w); let b = cos(i.f.w); let n = vec3f(m.x * b + m.z * a, m.y, m.z * b - m.x * a);
+  let alb = c.rgb / c.a * mix(vec3f(1.), mix(vec3f(.82, .88, .86), vec3f(1.2, 1.1, .96), i.tint), leaf); let v = normalize(F.cam.xyz - i.wp);
+  let wp = i.wp + i.fw * (kd.y - .5) * 1.2 * i.wide;
+  var o: Cut; o.c = vec4f(fog(foliage(alb, n, n, wp, v, mix(mix(.5, 1., ao), mix(.8, 1., ao), leaf), I.p.w * leaf, .45, 1.4, mix(ao, mix(.3, 1., ao), leaf), ao), i.wp), c.a); return o;
 }
 
 // ---- ground ----
