@@ -46,6 +46,8 @@ const AGAVE: usize = 28;
 const MORE: usize = 29;
 /// How far undergrowth is seen with a normal lens.
 pub const REACH: f64 = 230.0;
+/// From here on their light models are drawn, metres.
+pub const LIGHT: f64 = 24.0;
 /// How far a plant is seen: all of them close by, ever fewer farther away. `v`: 0 to 1, its own.
 fn reach(k: usize, v: f64) -> f32 {
     let large = matches!(k, JUN_A | JUN_B | FIRE | LOG_A | LOG_B | STUMP | STONE2 | BUSH..=AGAVE) || k > MORE + 1;
@@ -63,8 +65,8 @@ pub fn pebble(k: usize) -> bool {
 /// Tells the shader how wide blades and stalks of grass are, so that it can keep them from getting
 /// thinner than a pixel: `col[3]` is the way across, a turn being 254, and `col[2]` half the width in
 /// tenths of a millimetre, odd for a stalk. A blade is seven points: three pairs and the tip, which
-/// becomes a pair too; a stalk is two pairs.
-pub fn blades(v: &mut Vec<Vertex>, idx: &mut Vec<u32>) {
+/// becomes a pair too; a stalk is two pairs. `light`: one of the pairs in between goes, the one that matters less.
+pub fn blades(v: &mut Vec<Vertex>, idx: &mut Vec<u32>, light: bool) {
     let mark = |v: &mut Vertex, way: Vec3, half: f32, stalk: bool| {
         v.col[3] = (way.z.atan2(way.x).rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU * 254.0).round() as u8 % 254;
         v.col[2] = ((half * 1e4).round().min(254.0) as u8) & 254 | stalk as u8;
@@ -92,8 +94,20 @@ pub fn blades(v: &mut Vec<Vertex>, idx: &mut Vec<u32>) {
             let mut tip = v[b + 6];
             mark(&mut v[b + 6], -way, 0.0, false);
             mark(&mut tip, way, 0.0, false);
-            more.extend([a + 6, v.len() as u32, a + 5]);
+            let end = v.len() as u32;
             v.push(tip);
+            if light {
+                let mid = |k: usize| (at(&v[k]) + at(&v[k + 1])) / 2.0;
+                let bow = |p: Vec3, a: Vec3, b: Vec3| (p - a).cross(b - a).length() / a.distance(b).max(1e-6);
+                let [p, q, r, s] = [mid(b), mid(b + 2), mid(b + 4), at(&v[b + 6])];
+                let m = if bow(q, p, r) < bow(r, q, s) { a + 4 } else { a + 2 };
+                // The same way round as the first triangle of the file.
+                let way = [m, a + 1, a, m, m + 1, a + 1, a + 6, m + 1, m, a + 6, end, m + 1];
+                idx.splice(t..t + 15, way);
+                t += 12;
+                continue;
+            }
+            more.extend([a + 6, end, a + 5]);
         }
         t += if blade { 15 } else { 6 };
     }
@@ -184,16 +198,33 @@ impl Plants {
                 if near > 40.0 && !eye.clear(lo, hi) {
                     continue;
                 }
-                q.push((have.is_some(), Seen { at: (a, b), near, shown: eye.sees(lo, hi) }));
+                q.push((have.is_some(), Seen { at: (a, b), near, shown: eye.shows(lo, hi) }));
             }
         }
         let late = |v: &Seen| v.near + if v.shown || v.near < 40.0 { 0.0 } else { 1000.0 };
         let mut new: Vec<&Seen> = q.iter().filter(|v| !v.0).map(|v| &v.1).collect();
         new.sort_by(|a, b| late(a).total_cmp(&late(b)));
-        for v in new.iter().take(budget) {
-            let made = self.make(s, v.at.0, v.at.1);
-            self.squares.insert(v.at, made);
-        }
+        let new = &new[..budget.min(new.len())];
+        let make = |l: &[&Seen]| -> Vec<_> { l.iter().map(|v| (v.at, self.make(s, v.at.0, v.at.1))).collect() };
+        // All of them at once after a start or a jump: there every core helps.
+        let made = if new.len() < 40 {
+            make(new)
+        } else {
+            let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+            std::thread::scope(|sc| {
+                // Every thread gets a part of the near ones, which hold the most.
+                let l: Vec<_> = (0..cores)
+                    .map(|c| {
+                        let part: Vec<_> = new.iter().skip(c).step_by(cores).copied().collect();
+                        sc.spawn(move || make(&part))
+                    })
+                    .collect();
+                l.into_iter().flat_map(|t| t.join().unwrap()).collect()
+            })
+        };
+        self.squares.extend(made);
+        // The nearest first: they hide much of the others.
+        q.sort_by(|a, b| a.1.near.total_cmp(&b.1.near));
         for (_, v) in &q {
             let Some(e) = self.squares.get_mut(&v.at) else { continue };
             e.used = self.tick;

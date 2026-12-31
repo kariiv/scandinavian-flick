@@ -15,6 +15,7 @@ pub mod sky;
 pub mod tex;
 mod snap;
 mod thin;
+mod veil;
 mod wiper;
 mod tread;
 pub mod ui;
@@ -199,6 +200,8 @@ struct RoadPiece {
 
 struct Pipes {
     car: wgpu::RenderPipeline,
+    /// For a car that is torn: the depth of what is left, and the paint on just that.
+    car_torn: [wgpu::RenderPipeline; 2],
     car_glass: wgpu::RenderPipeline,
     sh_car: wgpu::RenderPipeline,
     ghost: [wgpu::RenderPipeline; 2],
@@ -209,6 +212,7 @@ struct Pipes {
     haze: [wgpu::RenderPipeline; 6],
     expose: wgpu::RenderPipeline,
     solid: wgpu::RenderPipeline,
+    solid_whole: wgpu::RenderPipeline,
     leaf: wgpu::RenderPipeline,
     glass: wgpu::RenderPipeline,
     imp: wgpu::RenderPipeline,
@@ -295,6 +299,7 @@ pub struct Renderer {
     /// For drawing the shadow maps, for each entry of `SLANT`.
     bind_sh: [[wgpu::BindGroup; 2]; 4],
     land_tiles: Vec<([f32; 2], Vec3, Vec3)>,
+    veil: veil::Veil,
     land_mesh: Vec<(Mesh, wgpu::BindGroup)>,
     land_inst: wgpu::Buffer,
     roads: Vec<RoadPiece>,
@@ -787,6 +792,7 @@ impl Renderer {
             bind_sh,
             land_inst: vbuf((land_tiles.len() * 8) as u64),
             land_tiles,
+            veil: veil::Veil::new(s),
             land_mesh,
             roads,
             cliffs,
@@ -864,7 +870,8 @@ impl Renderer {
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage: if samples > 1 && format != DEPTH {
-                    wgpu::TextureUsages::RENDER_ATTACHMENT
+                    // Only its average is kept, so some cards need no memory for it.
+                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TRANSIENT_ATTACHMENT
                 } else {
                     wgpu::TextureUsages::RENDER_ATTACHMENT
                         | wgpu::TextureUsages::TEXTURE_BINDING
@@ -1200,7 +1207,10 @@ impl Renderer {
             self.rush += (go - self.rush) * k;
         }
         let zoom = ty / 25f32.to_radians().tan() * shot.small * if shot.detail.scenery { 1.0 } else { 2.5 };
+        let mut veil = std::mem::take(&mut self.veil);
+        veil.look(s, v.pos, f, tx.hypot(ty).atan() * 1.1);
         let sight = Sight {
+            veil: &veil,
             pos: v.pos,
             planes: [fw + rows[0], fw - rows[0], fw + rows[1], fw - rows[1], fw],
             zoom,
@@ -1337,7 +1347,7 @@ impl Renderer {
         fill(&mut self.flat, bytemuck::cast_slice(&lists.flat));
         let mut by: [Vec<[f32; 2]>; 4] = Default::default();
         for (p, lo, hi) in &self.land_tiles {
-            if sight.sees(*lo, *hi) {
+            if sight.shows(*lo, *hi) {
                 let d = (v.pos.clamp(*lo, *hi) - v.pos).length() * sight.zoom;
                 by[if d < 200.0 { 0 } else if d < 430.0 { 1 } else if d < 900.0 && sight.clear(*lo, *hi) { 2 } else { 3 }].push(*p);
             }
@@ -1349,9 +1359,12 @@ impl Renderer {
         fill(&mut self.fx_buf[1], bytemuck::cast_slice(&b.streaks));
         fill(&mut self.fx_buf[2], bytemuck::cast_slice(&b.flames));
         fill(&mut self.fx_buf[3], bytemuck::cast_slice(&b.bits));
-        for (at, m) in b.marks.drain(..) {
-            self.q.write_buffer(&self.fx_buf[4], (at * fx::SEGMENT * 40) as u64, bytemuck::cast_slice(&m));
+        // Rows that follow each other go in one piece: thousands are cleared at every start.
+        for l in b.marks.chunk_by(|a, b| a.0 + 1 == b.0) {
+            let data: Vec<_> = l.iter().map(|v| v.1).collect();
+            self.q.write_buffer(&self.fx_buf[4], (l[0].0 * fx::SEGMENT * 40) as u64, bytemuck::cast_slice(&data));
         }
+        b.marks.clear();
         for (b, r) in self.wreck_buf[1..].iter().zip([&mut self.wreck.chips, &mut self.wreck.spots]) {
             if let Some((at, d)) = r.changed() {
                 self.q.write_buffer(b, (at * debris::SIZE) as u64, bytemuck::cast_slice(d));
@@ -1463,23 +1476,29 @@ impl Renderer {
                 ..Default::default()
             });
             rp.set_bind_group(0, &self.shade.bind[slant], &[]);
-            let models = |rp: &mut wgpu::RenderPass, pass: Pass, pipe: &wgpu::RenderPipeline| {
+            let models = |rp: &mut wgpu::RenderPass, pass: Pass, pipe: &wgpu::RenderPipeline, fades: bool| {
                 rp.set_pipeline(pipe);
                 rp.set_vertex_buffer(0, wd.vb.slice(..));
                 rp.set_vertex_buffer(1, self.inst.slice(..));
                 rp.set_index_buffer(wd.ib.slice(..), wgpu::IndexFormat::Uint32);
-                for x in lists.draws.iter().filter(|x| wd.mats[x.geo.mat].pass == pass) {
+                for x in lists.draws.iter().filter(|x| wd.mats[x.geo.mat].pass == pass && (pass != Pass::Solid || x.fades == fades)) {
                     rp.set_bind_group(1, &wd.mats[x.geo.mat].bind, &[]);
                     rp.draw_indexed(x.geo.first..x.geo.first + x.geo.count, x.geo.base, x.inst.clone());
                 }
             };
-            models(&mut rp, Pass::Solid, &p.solid);
-            body(&mut rp, Pass::Solid, &p.car, (less && !v.inside).then_some(0));
+            models(&mut rp, Pass::Solid, &p.solid_whole, false);
+            models(&mut rp, Pass::Solid, &p.solid, true);
+            let rough = (less && !v.inside).then_some(0);
+            if wd.car.whole() {
+                body(&mut rp, Pass::Solid, &p.car, rough);
+            } else {
+                p.car_torn.iter().for_each(|pipe| body(&mut rp, Pass::Solid, pipe, rough));
+            }
             rp.set_pipeline(&p.road);
             rp.set_bind_group(1, &self.land_mesh[0].1, &[]);
             for x in &self.roads {
                 let d = (v.pos.clamp(x.lo, x.hi) - v.pos).length() * sight.zoom;
-                if d < 2600.0 && sight.sees(x.lo, x.hi) {
+                if d < 2600.0 && sight.shows(x.lo, x.hi) {
                     let m = if d < 130.0 { &x.near } else { &x.far };
                     m.bind(&mut rp);
                     rp.draw_indexed(0..m.n, 0, 0..1);
@@ -1491,7 +1510,7 @@ impl Renderer {
                 rp.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint16);
                 for x in pieces {
                     let d = (v.pos.clamp(x.lo, x.hi) - v.pos).length() * sight.zoom;
-                    if d < 700.0 && sight.sees(x.lo, x.hi) {
+                    if d < 700.0 && sight.shows(x.lo, x.hi) {
                         rp.draw_indexed(x.levels[if d < 45.0 { 0 } else if d < 130.0 { 1 } else { 2 }].clone(), x.base, 0..1);
                     }
                 }
@@ -1530,7 +1549,7 @@ impl Renderer {
                 rp.set_vertex_buffer(1, self.fx_buf[3].slice(..));
                 rp.draw(0..self.pebble.1, 0..self.fx.batch.bits.len() as u32);
             }
-            models(&mut rp, Pass::Leaf, &p.leaf);
+            models(&mut rp, Pass::Leaf, &p.leaf, true);
             rp.set_pipeline(&p.flat);
             rp.set_vertex_buffer(0, wd.far_buf.slice(..));
             rp.set_index_buffer(self.corners.slice(..), wgpu::IndexFormat::Uint16);
@@ -1549,7 +1568,7 @@ impl Renderer {
                 rp.set_pipeline(&p.range);
                 rp.set_bind_group(1, b, &[]);
                 m.bind(&mut rp);
-                for x in pieces.iter().filter(|x| sight.sees(x.lo, x.hi)) {
+                for x in pieces.iter().filter(|x| sight.shows(x.lo, x.hi)) {
                     let i = if shot.detail.scenery && sight.clear(x.lo, x.hi) { &x.fine } else { &x.rough };
                     rp.draw_indexed(i.clone(), 0, 0..1);
                 }
@@ -1565,7 +1584,7 @@ impl Renderer {
                 m.bind(&mut rp);
                 rp.draw_indexed(0..m.n, 0, 0..1);
             }
-            models(&mut rp, Pass::Glass, &p.glass);
+            models(&mut rp, Pass::Glass, &p.glass, true);
             body(&mut rp, Pass::Glass, &p.car_glass, None);
             for i in 0..ghosts.len() {
                 let c = &wd.car;
@@ -1583,11 +1602,11 @@ impl Renderer {
                 }
             }
         }
-        for i in 0..6 {
+        for i in 0..5 {
             // Without shade the picture of it is just white.
             let shade = shot.detail.shade;
             let bare = !shade && i == 2;
-            if [shade || beams, shade, true, beams, beams, true][i] {
+            if [shade || beams, shade, true, beams, beams][i] {
                 let mut rp = e.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(HAZE[i].0),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1614,11 +1633,15 @@ impl Renderer {
                     view: &t.hdr,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                 })],
                 ..Default::default()
             });
             rp.set_bind_group(0, &self.shade.bind[slant], &[]);
+            // The scene with shade and sunbeams first, in the same pass: the picture is written only once.
+            rp.set_pipeline(&p.haze[5]);
+            rp.set_bind_group(1, &t.haze[5], &[]);
+            rp.draw(0..3, 0..1);
             rp.set_bind_group(1, &t.fx, &[]);
             let b = &self.fx.batch;
             for (k, pipe, verts, n) in
@@ -1684,6 +1707,7 @@ impl Renderer {
         full(&mut e, out, &p.last, &t.last[now], spot.is_some(), spot);
         self.q.submit([e.finish()]);
         self.lists = lists;
+        self.veil = veil;
     }
 }
 
@@ -1994,15 +2018,15 @@ fn pipelines(
             coverage: false,
         })
     };
-    let haunt = |fs, blend, write| {
+    let haunt = |fs, blend: Option<wgpu::BlendState>, compare, write| {
         make(P {
             module: &car,
             groups: &gc,
             vs: "vs_car",
             fs: Some(fs),
             buffers: &body,
-            target: Some((HDR, Some(solid(blend)))),
-            depth: Some((wgpu::CompareFunction::GreaterEqual, write)),
+            target: Some((HDR, blend.map(solid))),
+            depth: Some((compare, write)),
             cull: false,
             samples,
             coverage: false,
@@ -2010,15 +2034,20 @@ fn pipelines(
     };
     Pipes {
         ghost: [
-            haunt("fs_ghost_depth", DARK, true),
-            haunt("fs_ghost", wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, false),
+            haunt("fs_ghost_depth", Some(DARK), wgpu::CompareFunction::GreaterEqual, true),
+            haunt("fs_ghost", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), wgpu::CompareFunction::GreaterEqual, false),
         ],
         glow: air("vs_glow", "fs_glow", &[vb(48, &four[..3], true)]),
         lens: ["half", "tile", "gather", "over"].map(|n| screen(n, HDR, None)),
         car: main(&gc, "vs_car", "fs_car", &body, false, false, None),
+        car_torn: [
+            haunt("fs_car_depth", Some(DARK), wgpu::CompareFunction::GreaterEqual, true),
+            haunt("fs_car", None, wgpu::CompareFunction::Equal, false),
+        ],
         car_glass: main(&gc, "vs_car", "fs_car_glass", &body, false, false, blend),
         sh_car: shadow(&sc, "vs_sh_car", Some("fs_sh_car"), &body),
         solid: main(&gm, "vs_mesh", "fs_mesh", &mesh, false, false, None),
+        solid_whole: main(&gm, "vs_mesh", "fs_mesh_whole", &mesh, false, false, None),
         leaf: main(&gm, "vs_mesh", "fs_leaf", &mesh, false, true, None),
         glass: main(&gm, "vs_mesh", "fs_glass", &mesh, false, false, blend),
         imp: main(&gi, "vs_imp", "fs_imp", &imp, false, false, None),

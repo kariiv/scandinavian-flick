@@ -232,9 +232,11 @@ fn dither(fade: f32, p: vec2f) -> bool {
   if (fade >= 0.) { return z > fade; } return z < 1. + fade;
 }
 
-@fragment fn fs_mesh(i: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+// What never fades has a shader without `discard`: only then does the card skip what lies hidden.
+@fragment fn fs_mesh(i: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4f { let c = solid(i, front); if (dither(i.fade.x, i.clip.xy)) { discard; } return c; }
+@fragment fn fs_mesh_whole(i: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4f { return solid(i, front); }
+fn solid(i: MeshOut, front: bool) -> vec4f {
   let dpx = dpdx(i.wp); let dpy = dpdy(i.wp); let dux = dpdx(i.uv); let duy = dpdy(i.uv);
-  if (dither(i.fade.x, i.clip.xy)) { discard; }
   let kind = i32(M.p.w); var ng = normalize(i.n); if (!front) { ng = -ng; } var n = ng;
   if (M.q.y > .5) { n = bend(ng, textureSampleGrad(tNorm, sFine, i.uv, dux, duy).xy * 2. - 1., i.wp, i.uv, dpx, dpy, dux, duy); }
   var alb = M.color.rgb; if (M.q.z > .5) { alb *= textureSampleGrad(tBase, sFine, i.uv, dux, duy).rgb; }

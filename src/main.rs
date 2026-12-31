@@ -2963,14 +2963,16 @@ impl ApplicationHandler for App {
                 self.scripted(el);
                 if let Some(limit) = self.bench {
                     if self.times.iter().sum::<f64>() >= limit {
+                        // The first pictures after loading prepare things and are not like the others.
+                        self.times.drain(..self.times.len().min(10));
                         self.times.sort_by(f64::total_cmp);
-                        let n = self.times.len();
+                        let n = self.times.len().max(1);
                         let mean = self.times.iter().sum::<f64>() / n as f64;
                         println!(
                             "{} · {n} frames · {:.0} a second · slowest 1% {:.1} ms",
                             self.game.title(),
                             1.0 / mean,
-                            self.times[n * 99 / 100] * 1e3
+                            self.times.get(n * 99 / 100).map_or(0.0, |t| t * 1e3)
                         );
                         self.bench = None;
                         el.exit();

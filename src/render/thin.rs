@@ -1,10 +1,10 @@
-//! The light model of a tree, cut from its detailed one while a stage loads: every leaf card and branch
+//! The light model of a tree or plant, cut from its detailed one while a stage loads: every leaf card and branch
 //! stays where it is, with fewer triangles. So nothing jumps when one takes the place of the other.
 use super::glb::Vertex;
 use glam::Vec3;
 
-/// How far a part may move, metres. About a pixel where the light model comes in.
-const OFF: f32 = 0.05;
+/// How far parts of a tree may move, metres. About a pixel where its light model comes in.
+pub const OFF: f32 = 0.05;
 
 /// All cards and branches are grids whose points lie in the file row by row.
 struct Grid {
@@ -47,7 +47,8 @@ fn parts(idx: &[u32]) -> Vec<&[u32]> {
     out
 }
 
-pub fn thin(v: &[Vertex], idx: &[u32]) -> (Vec<Vertex>, Vec<u32>) {
+/// `off`: how far a part may move, metres.
+pub fn thin(v: &[Vertex], idx: &[u32], off: f32) -> (Vec<Vertex>, Vec<u32>) {
     let (mut out, mut tris) = (vec![], vec![]);
     for part in parts(idx) {
         let Some(g) = grid(part) else {
@@ -69,7 +70,7 @@ pub fn thin(v: &[Vertex], idx: &[u32]) -> (Vec<Vertex>, Vec<u32>) {
             (a + 1..b).all(|r| {
                 let first = pos(a, cols[0]).distance(pos(b, cols[0])).max(1e-6);
                 let t = (pos(a, cols[0]).distance(pos(r, cols[0])) / first).min(1.0);
-                cols.iter().all(|c| pos(a, *c).lerp(pos(b, *c), t).distance(pos(r, *c)) < OFF)
+                cols.iter().all(|c| pos(a, *c).lerp(pos(b, *c), t).distance(pos(r, *c)) < off)
             })
         };
         let mut rows = vec![0];
@@ -103,7 +104,7 @@ mod tests {
             let m = Model::load(format!("assets/veg/{f}.model"));
             for n in m.nodes.iter().filter(|n| n.name.ends_with("_LOD0") && !n.name.contains("sap")) {
                 for p in &m.meshes[n.mesh.unwrap()] {
-                    let (v, i) = thin(&p.verts, &p.idx);
+                    let (v, i) = thin(&p.verts, &p.idx, OFF);
                     let area = |v: &[Vertex], i: &[u32]| -> f32 {
                         let at = |k: u32| Vec3::from(v[k as usize].pos);
                         i.chunks(3).map(|t| (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0])).length() / 2.0).sum()

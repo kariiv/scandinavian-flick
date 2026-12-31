@@ -26,7 +26,7 @@ struct In {
   @location(11) off: vec4f, @location(12) turn: vec4f, // how far the part has moved; off.w: over 1 crazed
 }
 struct Out {
-  @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) @interpolate(perspective, centroid) n: vec3f, @location(2) uv: vec2f, @location(3) @interpolate(perspective, centroid) col: vec4f,
+  @builtin(position) @invariant clip: vec4f, @location(0) wp: vec3f, @location(1) @interpolate(perspective, centroid) n: vec3f, @location(2) uv: vec2f, @location(3) @interpolate(perspective, centroid) col: vec4f,
   @location(4) rest: vec3f, @location(5) no: vec3f, @location(6) wear: vec4f, // strain, scrape, torn off, state of the part
   @location(7) pl: vec2f, @location(8) @interpolate(flat) kind: vec2u, @location(9) shred: f32,
 }
@@ -161,17 +161,31 @@ fn grimed(p: Plane, e: f32) -> Soil {
 }
 fn thicker(a: f32, n: vec3f, v: vec3f) -> f32 { return 1. - pow(1. - min(a, .985), mix(1., 1. / max(abs(dot(n, v)), .28), .5)); } // seen along the surface
 
-@fragment fn fs_car(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-  let dpx = dpdx(i.wp); let dpy = dpdy(i.wp); let dux = dpdx(i.uv); let duy = dpdy(i.uv); let ra = dpdx(i.rest); let rb = dpdy(i.rest);
-  let bent = C.a.x > .5; var gone = false; var dent = 0.; var scr = 0.; let kind = i.kind.x;
-  if (bent) {
-    if ((kind == INNER || kind == STRUCT) && !front) { gone = true; } // the inner side lies 1 mm under the paint and would come through it in a bend
-    if (i.wear.w <= 1.001) { dent = sat(i.wear.x); scr = sat(i.wear.y); }
+// Whether metal or rubber is torn away here. A shader that may leave out pixels makes the graphics card work on all that
+// lies hidden behind the paint too, so only this small one does: it goes first over a car that is not whole, for the depth alone.
+fn lacks(i: Out, front: bool) -> bool {
+  let kind = i.kind.x; let ra = dpdx(i.rest); let rb = dpdy(i.rest); let dpx = dpdx(i.wp); let dpy = dpdy(i.wp);
+  if (C.a.x > .5) {
+    if ((kind == INNER || kind == STRUCT) && !front) { return true; } // the inner side lies 1 mm under the paint and would come through it in a bend
+    let dent = select(0., sat(i.wear.x), i.wear.w <= 1.001);
     if (max(dent, i.wear.z) > .02 && i.wear.w < 1.001) {
       let nz = textureSampleLevel(tWear, sRep, i.rest.zy * 3.1 + i.rest.x * 2.3, 0.).r + .25 * textureSampleLevel(tWear, sRep, i.rest.xz * 11.7 + i.rest.y * 7., 0.).r;
-      if (i.wear.z > .3 + .3 * nz || (dent > .35 && stretched(ra, rb, dpx, dpy) > 2.3 + .8 * nz)) { gone = true; }
+      if (i.wear.z > .3 + .3 * nz || (dent > .35 && stretched(ra, rb, dpx, dpy) > 2.3 + .8 * nz)) { return true; }
     }
   }
+  if (i.shred > .12 && kind == TYRE) { let t = tread(i); return t.x < t.y; }
+  return false;
+}
+fn tread(i: Out) -> vec2f { // pieces of it go first, the wall with the bead last
+  let an = atan2(i.rest.z, i.rest.y); let r = length(i.rest.yz) / C.a.z;
+  let nz = textureSampleLevel(tWear, sRep, vec2f(an * .31831, i.rest.x * 1.4 + .3), 0.).r * .72 + textureSampleLevel(tWear, sRep, vec2f(an * 1.90986, i.rest.x * 6. + r * 3.), 0.).g * .28;
+  return vec2f(nz, i.shred * 1.12 - .16 - .42 * (1. - smoothstep(.72, .93, r)) - .30 * (1. - smoothstep(.62, .72, r)));
+}
+@fragment fn fs_car_depth(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4f { if (lacks(i, front)) { discard; } return vec4f(0.); }
+@fragment fn fs_car(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  let dpx = dpdx(i.wp); let dpy = dpdy(i.wp); let dux = dpdx(i.uv); let duy = dpdy(i.uv); let ra = dpdx(i.rest); let rb = dpdy(i.rest);
+  let bent = C.a.x > .5; var dent = 0.; var scr = 0.; let kind = i.kind.x;
+  if (bent && i.wear.w <= 1.001) { dent = sat(i.wear.x); scr = sat(i.wear.y); }
   var alb = M.color.rgb; if (M.q.z > .5) { alb *= textureSampleGrad(tBase, sFine, i.uv, dux, duy).rgb; }
   if (M.p.w > 5.5 && M.q.w > 0.) { alb = mix(alb, M.color.rgb * textureSampleGrad(tNext, sFine, i.uv, dux, duy).rgb, M.q.w); }
   var ng = normalize(i.n); if (!front) { ng = -ng; } var n = ng;
@@ -181,12 +195,7 @@ fn thicker(a: f32, n: vec3f, v: vec3f) -> f32 { return 1. - pow(1. - min(a, .985
     let g = textureSampleLevel(tWear, sRep, i.rest.zy * .83 + i.rest.x * vec2f(.61, .37), 1.5).r * .6 + textureSampleLevel(tWear, sRep, i.rest.xz * 3.7 + i.rest.y * 2.9, 1.5).r * .4; let k = smoothstep(.30, .72, g + .28 - i.rest.y * .32);
     alb = mix(C.shell.rgb * .8, vec3f(.052, .046, .040) + C.shell.rgb * .06, k * .78) * (1. - .3 * dent); rough = mix(rough, .92, k);
   }
-  if (i.shred > .12 && kind == TYRE) { // pieces of tread go first, the wall with the bead last
-    let an = atan2(i.rest.z, i.rest.y); let r = length(i.rest.yz) / C.a.z;
-    let nz = textureSampleLevel(tWear, sRep, vec2f(an * .31831, i.rest.x * 1.4 + .3), 0.).r * .72 + textureSampleLevel(tWear, sRep, vec2f(an * 1.90986, i.rest.x * 6. + r * 3.), 0.).g * .28;
-    let th = i.shred * 1.12 - .16 - .42 * (1. - smoothstep(.72, .93, r)) - .30 * (1. - smoothstep(.62, .72, r));
-    if (nz < th) { gone = true; } if (nz < th + .12) { alb = mix(alb, vec3f(.16, .15, .14), .6); }
-  }
+  if (i.shred > .12 && kind == TYRE) { let t = tread(i); if (t.x < t.y + .12) { alb = mix(alb, vec3f(.16, .15, .14), .6); } }
   if (i.shred > .45 && kind == RIM) { // running on the rim: ground down to dull metal
     let r = length(i.rest.yz) / C.a.z; let e = smoothstep(.45, .9, i.shred) * smoothstep(.555, .625, r + .03 * textureSampleLevel(tWear, sRep, vec2f(atan2(i.rest.z, i.rest.y) * .95493, i.rest.x * 3.), 0.).r);
     alb = mix(alb, vec3f(.33, .32, .30), e); metal = mix(metal, .75, e); rough = mix(rough, .5, e); coat *= 1. - e;
@@ -220,7 +229,6 @@ fn thicker(a: f32, n: vec3f, v: vec3f) -> f32 { return 1. - pow(1. - min(a, .985
   if (abs(hx) + abs(hy) > 0.) {
     let R1 = cross(dpy, n); let R2 = cross(n, dpx); let det = dot(dpx, R1); let g = sign(det) * (hx * R1 + hy * R2) / max(abs(det), 1e-12); n = normalize(n - g / sqrt(1. + dot(g, g) * .7));
   }
-  if (gone) { discard; }
   alb = mix(alb, vec3f(dot(alb, vec3f(.3, .5, .2))), min(i.pl.y * 1.5, 1.) * min(dirt.a, .7)); // dust greys the paint, it does not tint it
   alb = mix(alb, dirt.c, dirt.a); rough = mix(rough, select(.94, .72, C.dirt.z > .2), dirt.a); metal *= 1. - dirt.a; coat *= 1. - smoothstep(0., .75, dirt.a);
   var m: Lit; m.rough = rough; m.metal = metal; m.spec = 1.; 

@@ -297,6 +297,8 @@ pub struct Body {
     seen: Vec<u32>,
     moves: bool,
     bent: bool,
+    /// The worst tyre.
+    shred: f32,
     flat: [f32; 4],
     pod: bool,
     /// Which wheels and brakes are still to be drawn.
@@ -602,6 +604,7 @@ impl Body {
             seen: vec![u32::MAX; data.parts.len()],
             moves: false,
             bent: true,
+            shred: 0.0,
             flat: [0.0; 4],
             pod: pod(id, night),
             shown: [true; 9],
@@ -663,6 +666,7 @@ impl Body {
             }
             self.flat[i] = if w.punctured && !w.lost { (self.flat[i] + dt * 4.0).min(1.0) } else { 0.0 };
             let shred = if w.lost { 0.0 } else { dmg.faults.shred[i] as f32 };
+            self.shred = if i == 0 { shred } else { self.shred.max(shred) };
             let ex = [0.0, 0.0, self.flat[i], shred];
             let spun = turn * Quat::from_rotation_x(w.spin as f32);
             inst[1 + i] = Inst { m: super::plants::rows(&(body * Mat4::from_rotation_translation(spun, at))), ex };
@@ -913,6 +917,10 @@ impl Body {
                 return Some((to, at));
             }
         })
+    }
+    /// Whether nothing of it is torn or in shreds.
+    pub fn whole(&self) -> bool {
+        !self.bent && self.shred < 0.1
     }
     pub fn haunting(&self, rp: &mut wgpu::RenderPass, i: usize) {
         rp.set_bind_group(2, &self.ghosts[i].bind, &[]);

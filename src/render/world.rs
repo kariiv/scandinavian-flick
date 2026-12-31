@@ -54,6 +54,8 @@ type Mesh = Vec<Geo>;
 pub struct Draw {
     pub geo: Geo,
     pub inst: Range<u32>,
+    /// Trees that change to another model.
+    pub fades: bool,
 }
 
 /// Flat pictures of one tree species or the crowd.
@@ -84,7 +86,9 @@ pub struct Lists {
 /// So much fog leaves one part in a hundred.
 const GONE: f32 = 4.6;
 
-pub struct Sight {
+pub struct Sight<'a> {
+    /// What hills hide.
+    pub veil: &'a super::veil::Veil,
     pub pos: Vec3,
     pub planes: [Vec4; 5],
     /// How much larger things look than with a normal lens, inverted.
@@ -107,7 +111,7 @@ pub const HASTE: f32 = 1.5;
 /// How much farther away than it is a tree counts as: in the first row by the road, and behind others.
 pub const DEEP: [f32; 2] = [0.65, 1.8];
 
-impl Sight {
+impl Sight<'_> {
     /// How far away a tree counts as: the same as `treeAway` in the shader. `deep`: how much it stands behind others.
     fn away(&self, x: f32, z: f32, deep: f32) -> f32 {
         let v = Vec2::new(x - self.pos.x, z - self.pos.z);
@@ -130,6 +134,10 @@ impl Sight {
         }
         let m = if t.abs() > 1e-3 { (1.0 - (-t).exp()) / t } else { 1.0 - 0.5 * t };
         near * thick * (-k * (self.pos.y - y).clamp(-30.0, 900.0)).exp() * m + far * haze
+    }
+    /// In the picture, and not behind a hill.
+    pub fn shows(&self, lo: Vec3, hi: Vec3) -> bool {
+        self.sees(lo, hi) && !self.veil.hides(lo, hi)
     }
     pub fn sees(&self, lo: Vec3, hi: Vec3) -> bool {
         self.planes.iter().all(|p| {
@@ -231,6 +239,8 @@ pub struct World {
     crowd: HashMap<usize, Vec<Mesh>>,
     plants: Plants,
     plant_mesh: Vec<Mesh>,
+    /// The same for farther away.
+    plant_light: Vec<Mesh>,
     /// The young trees.
     saps: Vec<u32>,
     pub car: Body,
@@ -424,6 +434,9 @@ impl Build<'_> {
     }
 
     fn node(&mut self, m: &Model, name: &str, mats: usize) -> Option<Mesh> {
+        self.plant(m, name, mats, false)
+    }
+    fn plant(&mut self, m: &Model, name: &str, mats: usize, light: bool) -> Option<Mesh> {
         let n = &m.nodes[m.find(name)?];
         Some(
             m.meshes[n.mesh?]
@@ -431,8 +444,11 @@ impl Build<'_> {
                 .map(|p| {
                     let mut v = transform(&p.verts, &n.world);
                     let mut i = p.idx.clone();
+                    if light {
+                        (v, i) = super::thin::thin(&v, &i, 0.01);
+                    }
                     if plants::GRASS.contains(&name) {
-                        plants::blades(&mut v, &mut i);
+                        plants::blades(&mut v, &mut i, light);
                     }
                     self.push(&v, &i, mats + p.mat)
                 })
@@ -446,7 +462,7 @@ impl Build<'_> {
         m.meshes[n.mesh.unwrap()]
             .iter()
             .map(|p| {
-                let (v, i) = super::thin::thin(&transform(&p.verts, &n.world), &p.idx);
+                let (v, i) = super::thin::thin(&transform(&p.verts, &n.world), &p.idx, super::thin::OFF);
                 self.push(&v, &i, mats + p.mat)
             })
             .collect()
@@ -554,15 +570,20 @@ impl World {
         let mb = bushes.as_mut().map(|m| b.materials(m, |_| PROP, snow));
         let (mu, mr, mw) =
             (b.materials(&mut under, cover, snow), b.materials(&mut rocks, cover, snow), b.materials(&mut wood, cover, snow));
-        let plant_mesh = plants::KINDS
+        let mut grown = |n: &str, light: bool| {
+            b.plant(&under, n, mu, light)
+                .or_else(|| b.plant(&rocks, n, mr, light))
+                .or_else(|| b.plant(&wood, n, mw, light))
+                .or_else(|| b.plant(bushes.as_ref()?, n, mb?, light))
+        };
+        // Those of a desert are only there.
+        let plant_mesh = plants::KINDS.iter().map(|n| grown(n, false).unwrap_or_default()).collect();
+        let plant_light = plants::KINDS
             .iter()
             .map(|n| {
-                b.node(&under, n, mu)
-                    .or_else(|| b.node(&rocks, n, mr))
-                    .or_else(|| b.node(&wood, n, mw))
-                    .or_else(|| b.node(bushes.as_ref()?, n, mb?))
-                    // Those of a desert are only there.
-                    .unwrap_or_default()
+                // Stones and wood have lighter models of their own.
+                let less = n.replace("LOD1", "LOD2").replace("LOD0", "LOD1");
+                grown(&less, true).or_else(|| grown(n, true)).unwrap_or_default()
             })
             .collect();
 
@@ -671,7 +692,7 @@ impl World {
             next[k] += 1;
         }
         let deep = behind(s, |i| !trees[s.trees.kind[i] as usize].sap);
-        const BLOCK: usize = 10;
+        const BLOCK: usize = 5;
         let mut far = vec![];
         let mut stands = HashMap::new();
         let mut data: Vec<[f32; 8]> = vec![];
@@ -774,6 +795,7 @@ impl World {
             saps: (0..s.trees.kind.len() as u32).filter(|i| young[s.trees.kind[*i as usize] as usize]).collect(),
             plants: Plants::new(s),
             plant_mesh,
+            plant_light,
             car,
             skin,
             shrink: [1.0; 2],
@@ -1034,7 +1056,7 @@ impl World {
                 let k = y * self.cells + x;
                 let a = Vec3::new(x as f32 * CELL - self.half[0] - 4.0, self.cell_y[k][0] - 1.0, y as f32 * CELL - self.half[1] - 4.0);
                 let b = Vec3::new(a.x + CELL + 8.0, self.cell_y[k][1] + 27.0, a.z + CELL + 8.0);
-                if self.cell_at[k] == self.cell_at[k + 1] || !eye.sees(a, b) {
+                if self.cell_at[k] == self.cell_at[k + 1] || !eye.shows(a, b) {
                     continue;
                 }
                 for i in &self.cell_ix[self.cell_at[k] as usize..self.cell_at[k + 1] as usize] {
@@ -1073,13 +1095,32 @@ impl World {
                 if lv[l][k].is_empty() {
                     continue;
                 }
+                // Those that are not just changing first (see `treeNear`, `treeFar`), and of each the nearest: they hide much of the others.
+                let mut still = 0;
+                lv[l][k].sort_by_cached_key(|i| {
+                    let t = &s.trees.data[*i as usize];
+                    let far = (t[0] - cx).hypot(t[2] - cz);
+                    let d = eye.away(t[0], t[2], self.deep[*i as usize]) * zoom;
+                    let [near, mid] = [near * zoom, mid * zoom];
+                    let calm = if l == 0 { d < near * 0.8 } else { d > near * 1.2 && d.min(far * zoom / BLUR * mid) < mid * 0.67 };
+                    still += calm as u32;
+                    (!calm, (far * 8.0) as u32)
+                });
                 let a = out.inst.len() as u32;
                 let mode = if l == 1 && self.trees[k].sap { 4.0 } else { l as f32 + 1.0 };
                 out.inst.extend(lv[l][k].iter().map(|i| Inst { m: self.tree(s, *i as usize), ex: [mode, self.deep[*i as usize], 0., 0.] }));
                 let r = a..out.inst.len() as u32;
-                out.draws.extend(self.trees[k].levels[l].iter().map(|g| Draw { geo: *g, inst: r.clone() }));
+                for g in &self.trees[k].levels[l] {
+                    if self.mats[g.mat].pass == Pass::Solid && !self.trees[k].sap {
+                        out.draws.push(Draw { geo: *g, inst: r.start..r.start + still, fades: false });
+                        out.draws.push(Draw { geo: *g, inst: r.start + still..r.end, fades: true });
+                    } else {
+                        out.draws.push(Draw { geo: *g, inst: r.clone(), fades: true });
+                    }
+                }
             }
         }
+        out.draws.retain(|d| !d.inst.is_empty());
         let away = |f: &FarChunk| gap(f.lo, f.hi, eye.pos);
         // Those knocked over have no flat picture that would show them lying.
         for i in self.falling.keys() {
@@ -1090,11 +1131,11 @@ impl World {
                 let a = out.inst.len() as u32;
                 out.inst.push(Inst { m: self.tree(s, *i), ex: [0.0; 4] });
                 let l = (d > LIGHT) as usize;
-                out.draws.extend(self.trees[s.trees.kind[*i] as usize].levels[l].iter().map(|g| Draw { geo: *g, inst: a..a + 1 }));
+                out.draws.extend(self.trees[s.trees.kind[*i] as usize].levels[l].iter().map(|g| Draw { geo: *g, inst: a..a + 1, fades: false }));
             }
         }
         for (i, f) in self.far.iter().enumerate() {
-            if !eye.sees(f.lo, f.hi) || away(f) * zoom > if i < self.hills { 3400.0 } else { 7000.0 } {
+            if away(f) * zoom > if i < self.hills { 3400.0 } else { 7000.0 } || !eye.shows(f.lo, f.hi) {
                 continue;
             }
             let murk = eye.murk(f.lo, f.hi);
@@ -1147,7 +1188,7 @@ impl World {
                 let a = out.inst.len() as u32;
                 out.inst.extend(list.iter().map(|i| Inst { m: self.tree(s, *i as usize), ex: [0.0; 4] }));
                 let r = a..out.inst.len() as u32;
-                out.shadow[l].extend(self.trees[k].levels[1].iter().map(|g| Draw { geo: *g, inst: r.clone() }));
+                out.shadow[l].extend(self.trees[k].levels[1].iter().map(|g| Draw { geo: *g, inst: r.clone(), fades: false }));
             }
             for (sp, list) in thin {
                 let a = out.flat.len() as u32;
@@ -1167,11 +1208,11 @@ impl World {
             for g in mesh {
                 for l in 0..2 {
                     if shadow[l] && self.mats[g.mat].pass != Pass::Glass {
-                        out.shadow[l].push(Draw { geo: *g, inst: r.clone() });
+                        out.shadow[l].push(Draw { geo: *g, inst: r.clone(), fades: false });
                     }
                 }
                 if seen {
-                    out.draws.push(Draw { geo: *g, inst: r.clone() });
+                    out.draws.push(Draw { geo: *g, inst: r.clone(), fades: false });
                 }
             }
         };
@@ -1216,7 +1257,7 @@ impl World {
         }
 
         // Undergrowth.
-        let mut grow: Vec<Vec<Inst>> = vec![vec![]; self.plant_mesh.len()];
+        let mut grow: [Vec<Vec<Inst>>; 2] = [0; 2].map(|_| vec![vec![]; self.plant_mesh.len()]);
         let k = eye.low as f64;
         self.plants.around(s, eye, plants::REACH / k, k, if fill { 400 } else { 6 }, |v, kind, l| {
             let lie = kind < plants::STIFF && tread.knows(v.at);
@@ -1224,13 +1265,15 @@ impl World {
                 return;
             }
             // The whole part of `ex.x` says how it fades, the rest how many kilometres it is seen.
-            grow[kind].extend(l.iter().map(|(far, m)| {
+            grow[(v.near * k > plants::LIGHT) as usize][kind].extend(l.iter().map(|(far, m)| {
                 let [x, z, up] = if lie { tread.bent(m[0][3], m[2][3]) } else { [0.0; 3] };
                 Inst { m: *m, ex: [3.0 + far / 1000.0, x, z, up] }
             }));
         });
-        for (k, l) in grow.into_iter().enumerate() {
-            add(out, &self.plant_mesh[k], l, [plants::casts(k), false], true);
+        for (l, mesh) in grow.into_iter().zip([&self.plant_mesh, &self.plant_light]) {
+            for (k, l) in l.into_iter().enumerate() {
+                add(out, &mesh[k], l, [plants::casts(k), false], true);
+            }
         }
 
         [near * zoom, mid * zoom, zoom]

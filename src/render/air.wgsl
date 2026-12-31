@@ -54,8 +54,10 @@ fn Q(q: vec2i) -> vec4f { let p = clamp(q, vec2i(0), vec2i(textureDimensions(tA)
 @fragment fn beams(@builtin(position) at: vec4f) -> @location(0) vec4f { // sun on the dust, mist and frost in the air
   let p = vec2i(at.xy); let z = textureLoad(tA, p, 0).r; let q = ray(p); let v = F.fwd.xyz + F.right.xyz * q.x + F.up.xyz * q.y; let len = length(v); let d = v / len; let T = min(z * len, A.a.y); let mu = dot(d, F.sun.xyz);
   let ph = .085 + .34 * pow(max(mu, 0.), 6.) + .75 * pow(max(mu, 0.), 40.) + .05 * mu * mu; let jit = bayer4(p); var sum = 0.; var od = 0.; var t0 = 0.;
-  for (var i = 0; i < BEAM; i++) {
-    let t1 = T * pow(f32(i + 1) / f32(BEAM), 1.6); let t = mix(t0, t1, jit); let dt = t1 - t0; t0 = t1; let w = F.cam.xyz + d * t; var s = 1.;
+  // A short way through the air needs fewer steps for the same picture.
+  let n = i32(ceil(f32(BEAM) * clamp(sqrt(T / A.a.y), .3, 1.)));
+  for (var i = 0; i < n; i++) {
+    let t1 = T * pow(f32(i + 1) / f32(n), 1.6); let t = mix(t0, t1, jit); let dt = t1 - t0; t0 = t1; let w = F.cam.xyz + d * t; var s = 1.;
     let a = (F.light0 * vec4f(w, 1.)).xyz; let b = (F.light1 * vec4f(w, 1.)).xyz; let g = abs(b.xy - F.shift.xy); let kb = max(g.x, g.y);
     if (max(abs(a.x), abs(a.y)) < .98 && a.z < 1.) { s = pcf(0, a.xy * vec2f(.5, -.5) + .5, a.z - .0004, false); }
     else {
@@ -68,7 +70,7 @@ fn Q(q: vec2i) -> vec4f { let p = clamp(q, vec2i(0), vec2i(textureDimensions(tA)
 }
 @fragment fn blur_beams(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let p = vec2i(at.xy); let s = vec2i(textureDimensions(tA)) - 1; let z = textureLoad(tA, p, 0).a; var a = vec3f(0.); var w = 0.;
-  for (var j = -2; j <= 2; j++) { for (var i = -2; i <= 2; i++) { let q = textureLoad(tA, clamp(p + vec2i(i, j), vec2i(0), s), 0); let k = max(1e-3, 1. - abs(q.a - z) / (.06 * z + .1)); a += q.rgb * k; w += k; } }
+  for (var j = -2; j < 2; j++) { for (var i = -2; i < 2; i++) { let q = textureLoad(tA, clamp(p + vec2i(i, j), vec2i(0), s), 0); let k = max(1e-3, 1. - abs(q.a - z) / (.06 * z + .1)); a += q.rgb * k; w += k; } }
   return vec4f(a / w, z);
 }
 
