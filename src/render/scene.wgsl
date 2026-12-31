@@ -8,7 +8,7 @@ struct Frame {
   sunc: vec4f,                            // w: strength of the light from the sky
   foga: vec4f, fogt: vec4f, fogs: vec4f,  // w of the last two: haze, wetness
   skyp: vec4f, map: vec4f, shift: vec4f, wind: vec4f, lod: vec4f,  // z of shift: soft edges of shadows, 0 or 1; w: with real land beyond the edge how much of the haze there is
-  centre: vec4f, centre2: vec4f, push: vec4f, // w of push: there are tracks beside the road
+  centre: vec4f, pixel: vec4f, push: vec4f, // w of push: there are tracks beside the road
   disc: vec4f, ground: vec4f,             // w: water level, snow
   lamps: array<vec4f, 4>,                 // two head lamps: position and strength, direction
   sh: array<vec4f, 9>,
@@ -177,11 +177,11 @@ struct MeshOut {
 fn treeNear(d: f32, h: f32) -> f32 { let m = F.lod.x * (.88 + .24 * h); return smoothstep(m - .07 * F.lod.x, m + .07 * F.lod.x, d); }
 fn treeFar(d: f32, h: f32) -> f32 { let m = F.lod.y * (.8 + .2 * h); return smoothstep(m - .12 * F.lod.y, m, d); }
 fn place(i: MeshIn) -> MeshOut {
-  var p = i.pos; let org = vec3f(i.r0.w, i.r1.w, i.r2.w); let kind = i32(M.p.w); let t = F.cam.w; let w = i.col.g;
+  var p = i.pos; let org = vec3f(i.r0.w, i.r1.w, i.r2.w); let kind = i32(M.p.w); let t = F.cam.w; let w = i.col.g; var thin = 1.; let own = select(.5, i.col.b, i.col.a > .998);
   var o: MeshOut; o.fade = vec2f(1., fract(sin(dot(org.xz, vec2f(12.9898, 78.233))) * 43758.5453));
   if (kind == LEAF || kind == BARK) {
     let ph = dot(org.xz, vec2f(.13, .17)); let sway = sin(t * .9 + ph) * .6 + sin(t * 2.1 + ph * 2.3) * .3;
-    let flut = sin(t * 5.3 + i.col.b * 31. + ph * 7.) * .06; let a = F.wind.xz * F.wind.w * (w * w * (1. + sway) + w * flut);
+    let flut = sin(t * 5.3 + own * 31. + ph * 7.) * .06; let a = F.wind.xz * F.wind.w * (w * w * (1. + sway) + w * flut);
     p.x += a.x; p.z += a.y;
   }
   let d = distance(F.cam.xz, org.xz) * F.lod.z; let mode = i32(i.ex.x);
@@ -192,7 +192,7 @@ fn place(i: MeshIn) -> MeshOut {
     else { let e = F.lod.y * (1.9 + .6 * o.fade.y); p *= 1. - smoothstep(.7 * e, e, d); }
   } else if (mode == 3) { // undergrowth: each is seen as far as it says
     let far = fract(i.ex.x) * 1000.; let ds = distance(F.centre.xyz, org) * F.centre.w;
-    p *= (1. - smoothstep(.72 * far, far, ds)) * (1. + .3 * smoothstep(45., 170., ds));
+    thin = (1. - smoothstep(.72 * far, far, ds)) * (1. + .3 * smoothstep(45., 170., ds)); p *= thin;
     let q = org.xz - F.push.xz; let l = length(q); let k = smoothstep(1.7, .7, l) * step(abs(F.push.y - org.y), 1.5);
     p.y *= 1. - .8 * k; let g = q / max(l, .01) * k * .25 * w; p.x += g.x; p.z += g.y;
   }
@@ -210,7 +210,14 @@ fn place(i: MeshIn) -> MeshOut {
     let k = length(i.ex.yz); let g = i.ex.yz / k; let a = min(k, 1.) * 1.38; let s = sin(a); let c = cos(a); let up = max(o.wp.y - org.y, 0.);
     o.wp += vec3f(g.x * up * s, up * (c - 1. + s * i.ex.w), g.y * up * s); let e = dot(o.n.xz, g); let f = e * c + o.n.y * s; o.n = vec3f(o.n.x + g.x * (f - e), o.n.y * c - e * s, o.n.z + g.y * (f - e));
   }
-  o.uv = i.uv; o.col = i.col; return o;
+  o.uv = i.uv; o.col = i.col;
+  if (kind == LEAF && i.col.a < .998) { // a blade of grass is never thinner than a pixel, but lets through more (see `blades` in plants.rs)
+    let a = i.col.a * 255. / 254. * 6.2831853; let s = vec3f(cos(a), 0., sin(a)); let sw = vec3f(dot(i.r0.xyz, s), dot(i.r1.xyz, s), dot(i.r2.xyz, s));
+    let to = F.cam.xyz - o.wp; let r = normalize(vec3f(to.z, 0., -to.x) + vec3f(1e-5, 0., 0.)); let side = dot(sw, r); let have = abs(side) * i.col.b * .0255 * thin; let stalk = fract(i.col.b * 127.5 + .001) > .25; let need = length(to) * F.pixel.x * select(1.25, 1., stalk); let wide = max(have, need);
+    o.wp += r * select(-1., 1., side >= 0.) * (wide - have); o.col.a = have / wide; o.col.b = .5; o.col.g = fract(floor(i.col.a * 255. + .5) % 127. * .618034 + o.fade.y * 7.);
+    if (stalk) { o.col.g += .9 * smoothstep(.2, .5, o.col.a); } // a stalk carries something: near ones are always there
+  }
+  return o;
 }
 @vertex fn vs_mesh(i: MeshIn) -> MeshOut { var o = place(i); o.clip = F.vp * vec4f(o.wp, 1.); return o; }
 
@@ -265,8 +272,10 @@ struct Cut { @location(0) c: vec4f }
   var t = textureSampleGrad(tBase, sFine, i.uv, dux * g2, duy * g2); let lo = textureSampleLevel(tBase, sFine, i.uv, mip + 3.);
   let crisp = M.q.w; let lw = vec3f(.3, .5, .2); let g = smoothstep(.2, 1.6, mip + .5) * crisp;
   var a = sat(t.a + (t.a - lo.a) * 1.5 * g); var alb = t.rgb * M.color.rgb * pow(clamp((dot(t.rgb, lw) + .004) / (dot(lo.rgb, lw) + .004), .45, 2.2), 1.3 * g);
-  a *= 1. + mip * .06; let v = normalize(F.cam.xyz - i.wp); let gn = normalize(cross(dpx, dpy)); a *= smoothstep(.04, .22, abs(dot(gn, v)));
+  a *= 1. + mip * .06; let v = normalize(F.cam.xyz - i.wp); let gn = normalize(cross(dpx, dpy)); if (i.col.a > .998) { a *= smoothstep(.04, .22, abs(dot(gn, v))); }
   let sharp = sat((a - .4) / max(fwidth(a), .0001) + .5); a = mix(sharp, smoothstep(.08, .92, a), smoothstep(.6, 2.2, mip));
+  // whole samples of a pixel, or it would be dots; a number of the blade's own decides about the rest
+  if (i.col.a < .998) { a = min(floor(a * i.col.a * F.pixel.y + i.col.g) / F.pixel.y, 1.); }
   if (a <= .03 || dither(i.fade.x, i.clip.xy)) { discard; }
   let ao = i.col.r; alb *= (1. + (i.col.b - .5) * vec3f(.256, .16, .064)) * mix(vec3f(.82, .88, .86), vec3f(1.2, 1.1, .96), i.fade.y);
   let ng = normalize(i.n); let n = bend(ng, textureSampleGrad(tNorm, sFine, i.uv, dux, duy).xy * 2. - 1., i.wp, i.uv, dpx, dpy, dux, duy);

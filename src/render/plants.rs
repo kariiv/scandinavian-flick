@@ -1,5 +1,5 @@
 //! Grass, ferns, stones and fallen wood around the camera, made in 16 m squares.
-use super::world::Sight;
+use super::{glb::Vertex, world::Sight};
 use crate::jsmath::*;
 use crate::stage::{noise::{gradient, Rng}, roads::Cover, Stage};
 use glam::{EulerRot, Mat4, Quat, Vec3};
@@ -16,6 +16,8 @@ pub const KINDS: [&str; 33] = [
     // More stones.
     "rock_f_LOD2", "rock_j_LOD2", "rock_c_LOD1", "rock_l_LOD1",
 ];
+/// Those made of blades.
+pub const GRASS: [&str; 5] = [KINDS[0], KINDS[1], KINDS[2], KINDS[3], KINDS[4]];
 const GREEN_A: usize = 0;
 const GREEN_B: usize = 1;
 const DRY: usize = 2;
@@ -56,6 +58,46 @@ pub fn casts(k: usize) -> bool {
 /// Small stones, which cast no shadow of their own.
 pub fn pebble(k: usize) -> bool {
     k == STONE || k == MORE || k == MORE + 1
+}
+
+/// Tells the shader how wide blades and stalks of grass are, so that it can keep them from getting
+/// thinner than a pixel: `col[3]` is the way across, a turn being 254, and `col[2]` half the width in
+/// tenths of a millimetre, odd for a stalk. A blade is seven points: three pairs and the tip, which
+/// becomes a pair too; a stalk is two pairs.
+pub fn blades(v: &mut Vec<Vertex>, idx: &mut Vec<u32>) {
+    let mark = |v: &mut Vertex, way: Vec3, half: f32, stalk: bool| {
+        v.col[3] = (way.z.atan2(way.x).rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU * 254.0).round() as u8 % 254;
+        v.col[2] = ((half * 1e4).round().min(254.0) as u8) & 254 | stalk as u8;
+    };
+    let at = |v: &Vertex| Vec3::from(v.pos);
+    let mut more = vec![];
+    let mut t = 0;
+    while t < idx.len() {
+        let a = idx[t..].iter().take(3).copied().min().unwrap();
+        let made_of = |tris: usize, n: u32| idx.get(t..t + tris * 3).is_some_and(|q| q.iter().all(|i| (a..a + n).contains(i)));
+        let b = a as usize;
+        let (blade, stalk) = (made_of(5, 7), made_of(2, 4) && at(&v[b]).distance(at(&v[b + 1])) < 0.01);
+        if !blade && !stalk {
+            t += 3;
+            continue;
+        }
+        // The same way for all of it: it is its own number too.
+        let way = (at(&v[b + 1]) - at(&v[b])).normalize_or(Vec3::X);
+        for k in [b, b + 2, b + 4].into_iter().take(if blade { 3 } else { 2 }) {
+            let half = at(&v[k + 1]).distance(at(&v[k])) / 2.0;
+            mark(&mut v[k], -way, half, stalk && !blade);
+            mark(&mut v[k + 1], way, half, stalk && !blade);
+        }
+        if blade {
+            let mut tip = v[b + 6];
+            mark(&mut v[b + 6], -way, 0.0, false);
+            mark(&mut tip, way, 0.0, false);
+            more.extend([a + 6, v.len() as u32, a + 5]);
+            v.push(tip);
+        }
+        t += if blade { 15 } else { 6 };
+    }
+    idx.extend(more);
 }
 
 /// The first plant that does not bend.

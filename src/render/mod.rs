@@ -92,7 +92,8 @@ struct Frame {
     wind: [f32; 4],
     lod: [f32; 4],
     centre: [f32; 4],
-    centre2: [f32; 4],
+    /// Half a pixel's width one metre away; how many steps from clear to solid a thin blade has.
+    pixel: [f32; 4],
     push: [f32; 4],
     disc: [f32; 4],
     ground: [f32; 4],
@@ -1282,7 +1283,7 @@ impl Renderer {
             wind: [0.92, 0.0, 0.39, c.wind],
             lod: [lod[0], lod[1], lod[2], 55.0],
             centre: v4(v.pos, sight.low),
-            centre2: v4(v.pos, 1.0),
+            pixel: [ty / h as f32, if samples > 2 { samples as f32 } else { 1.0 }, 0.0, 0.0],
             push: v4(car, !self.tread.is_empty() as u8 as f32),
             disc: a4(c.disc(), self.water_y),
             ground: a4(c.ground(self.land), self.snow as u8 as f32),

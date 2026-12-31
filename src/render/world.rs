@@ -403,8 +403,12 @@ impl Build<'_> {
             m.meshes[n.mesh?]
                 .iter()
                 .map(|p| {
-                    let v = transform(&p.verts, &n.world);
-                    self.push(&v, &p.idx, mats + p.mat)
+                    let mut v = transform(&p.verts, &n.world);
+                    let mut i = p.idx.clone();
+                    if plants::GRASS.contains(&name) {
+                        plants::blades(&mut v, &mut i);
+                    }
+                    self.push(&v, &i, mats + p.mat)
                 })
                 .collect(),
         )
