@@ -27,6 +27,8 @@ struct Frame {
 @group(0) @binding(9) var sFine: sampler; // for surfaces seen at a slant
 @group(0) @binding(10) var tTread: texture_2d<f32>; // tracks beside the road: pressed down, torn; repeats every 256 m
 
+@group(0) @binding(11) var tShades: texture_2d<f32>; // how much sun trees and houses let through to the ground, everywhere
+
 const PI = 3.14159265;
 
 fn sat(x: f32) -> f32 { return clamp(x, 0., 1.); }
@@ -94,6 +96,16 @@ fn sunShadow(wp: vec3f, n: vec3f, wide: bool, c: vec4f) -> f32 { // c: from cano
   } else { s = pcf(1, ub, b.z - .0007, wide); }
   s *= c.b;
   return mix(s, far, smoothstep(.72, .9, kb));
+}
+
+// What `canopyAt` says of the ground, with the shadows of single trees and houses where the shadow maps end.
+fn shadesAt(wp: vec3f, n: vec3f, c: vec4f) -> vec4f {
+  let b = abs((F.light1 * vec4f(wp + n * .1, 1.)).xy - F.shift.xy);
+  if (max(b.x, b.y) < .72) { return c; }
+  // The ground is seen at a slant: long towards the camera, narrow across.
+  let v = F.cam.xyz - wp; let d = length(v); let e = d * F.pixel.x * 2. * F.map.zw; let to = v.xz / max(length(v.xz), .01);
+  let long = d / max(abs(dot(v, n)), .06 * d);
+  return vec4f(c.r, c.b * textureSampleGrad(tShades, sFine, (wp.xz - F.map.xy) * F.map.zw, to * e * long, vec2f(-to.y, to.x) * e).r, c.ba);
 }
 
 // The same for a surface lit from one side: nothing to look up where it faces away from the sun.
@@ -464,7 +476,7 @@ fn finish(wp: vec3f, N: vec3f, far: f32, dist: f32, nz: vec4f, pol: f32, wet: f3
     let dk = wet * (1. - .35 * S.h); S.c *= mix(1., .52, dk); S.r = mix(S.r, .46 + .3 * S.h, wet * .8); if (F.fogs.w > .9) { S.r = mix(S.r, .17 + .34 * S.h, smoothstep(.7, .85, wet) * .85 * film); S.c *= mix(.72, 1., film); } let p = max(puddle0 * smoothstep(.62, .30, S.h), pool * smoothstep(1.25, .85, S.h + 1. - pool)); S.r = mix(S.r, .05, p); S.c *= mix(1., .55, p); S.n *= 1. - p * .97;
     if (F.fogs.w > .9 && p > .05 && dist < 26.) { S.n += (rings(wp.xz * 4.3) + rings(wp.zx * 6.1 + 3.7)) * p * smoothstep(26., 8., dist); }
   }
-  var m: Lit; m.alb = S.c; m.n = normalize(vec3f(N.x + S.n.x, N.y, N.z + S.n.y)); m.wp = wp; m.rough = S.r; m.metal = 0.; m.spec = 1.; m.ao = min(1., mix(1., .45 + .75 * S.h, .55 * (1. - .6 * far))); m.aoDirect = 1.; m.cover = cover; m.sh = sunOn(wp, N, m.n, cover);
+  var m: Lit; m.alb = S.c; m.n = normalize(vec3f(N.x + S.n.x, N.y, N.z + S.n.y)); m.wp = wp; m.rough = S.r; m.metal = 0.; m.spec = 1.; m.ao = min(1., mix(1., .45 + .75 * S.h, .55 * (1. - .6 * far))); m.aoDirect = 1.; m.cover = cover; m.sh = sunOn(wp, N, m.n, shadesAt(wp, N, cover));
   var c = shade(m);
   if (snow && dist < 34.) { // crystals that catch the sun
     let q = floor(wp.xz * 55.); let h = fract(sin(vec3f(dot(q, vec2f(127.1, 311.7)), dot(q, vec2f(269.5, 183.3)), dot(q, vec2f(419.2, 371.9)))) * 43758.5453); let fn1 = normalize(vec3f(h.x - .5, .55 + h.z * .5, h.y - .5));
@@ -557,15 +569,22 @@ struct RangeOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @locat
   let sea = smoothstep(.4, .6, i.kind.w); let grass = sat(i.kind.z + r * .5);
   // Meadows and heath, with bushes.
   var col = mix(vec3f(.085, .080, .036), mix(vec3f(.135, .118, .048), vec3f(.085, .105, .034), big.b), grass) * (.7 + .6 * mid.b) * (.85 + .3 * fin.a);
+  let snowy = F.ground.w > .5;
+  if (DRY) { // Earth, paler where nothing grows.
+    let soil = mix(vec3f(.41, .285, .17), vec3f(.53, .39, .245), mid.b); let field = mix(vec3f(.31, .25, .14), vec3f(.20, .19, .09), big.b);
+    col = mix(soil, field, sat(grass * .8 - .1)) * (.72 + .4 * mid.a + .2 * fin.a);
+  } else if (snowy) { col = vec3f(.80, .84, .90) * (.9 + .1 * fin.a); }
   var n = n0; var ao = 1.;
-  let bush = smoothstep(.42, .62, u.b * (1.35 - grass * .7) - .1 + r * .3) * (1. - rock); col = mix(col, vec3f(.034, .046, .017), bush * .85);
+  let bush = smoothstep(.42, .62, u.b * (1.35 - grass * .7) - .1 + r * .3) * (1. - rock); col = mix(col, vec3f(.034, .046, .017), bush * select(.85, .2, DRY || snowy));
   n = normalize(n + vec3f(u.x - .5, 0., u.y - .5) * bush * .9);
   // Pale limestone in layers.
   let lay = textureSample(tNoise, sRep, vec2f(q.x + q.y, wp.y * 7. + mid.r * 40.) / 260.);
-  let stone = mix(vec3f(.115, .105, .088), vec3f(.235, .215, .18), lay.b * .7 + fin.g * .3) * (.55 + .7 * fin.b);
+  var stone = mix(vec3f(.115, .105, .088), vec3f(.235, .215, .18), lay.b * .7 + fin.g * .3) * (.55 + .7 * fin.b);
+  if (DRY) { stone = mix(vec3f(.165, .115, .075), vec3f(.27, .20, .135), lay.b * .7 + fin.g * .3) * (.65 + .55 * fin.b); }
   col = mix(col, stone, rock); n = normalize(n + (vec3f(fin.r, lay.g, fin.a) - .5) * rock * .9);
   // Woods: each crown has a light side and dark around it.
-  let kinds = mix(vec3f(.040, .050, .020), vec3f(.074, .088, .028), sat(big.g * 1.6 - .45 + (mid.b - .5) * .8 + (t.a - .5) * .7)) * (.7 + .6 * t.a);
+  var kinds = mix(vec3f(.040, .050, .020), vec3f(.074, .088, .028), sat(big.g * 1.6 - .45 + (mid.b - .5) * .8 + (t.a - .5) * .7)) * (.7 + .6 * t.a);
+  if (snowy) { kinds = mix(vec3f(.060, .078, .068), vec3f(.20, .22, .22), sat(t.b * 1.1 - .45 + (t.a - .5) * .5)) * (.8 + .4 * t.a); }
   col = mix(col, kinds, wood); n = normalize(mix(n, normalize(n0 + vec3f(t.x - .5, 0., t.y - .5) * 2.2), wood)); ao *= mix(1., .30 + .85 * t.b, wood);
   // Houses with tiled roofs.
   let hc = floor(q / 17.); let hh = fract(sin(dot(hc, vec2f(12.9898, 78.233))) * 43758.5453); let hp = abs(fract(q / 17.) - .5);
@@ -574,7 +593,8 @@ struct RangeOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @locat
   let sky = irradiance(n) * i.light.y; let sun = F.sunc.rgb * sat(dot(n, F.sun.xyz)) * sat(dot(n0, F.sun.xyz) * 6. + .4) * i.light.x / PI;
   var l = col * (sun * mix(1., ao, .8) + sky * ao);
   let v = normalize(wp - F.cam.xyz);
-  l = mix(l, skyTex(reflect(v, vec3f(0., 1., 0.)), 4.) * .45 + vec3f(.006, .014, .022) * irradiance(vec3f(0., 1., 0.)), sea);
+  // Lakes are frozen where it is winter.
+  if (!snowy) { l = mix(l, skyTex(reflect(v, vec3f(0., 1., 0.)), 4.) * .45 + vec3f(.006, .014, .022) * irradiance(vec3f(0., 1., 0.)), sea); }
   return vec4f(fog(l, wp), 0.);
 }
 struct WaterOut { @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) d: f32 }

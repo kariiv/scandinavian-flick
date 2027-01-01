@@ -1280,6 +1280,50 @@ impl World {
     }
 }
 
+/// What throws a shadow that is seen from far away: grown trees as flat pictures, and houses.
+pub struct Casts {
+    /// By species: place, height, and how it is drawn.
+    flat: BTreeMap<usize, Vec<(Vec3, f32, [f32; 8])>>,
+    solid: Vec<(Mesh, Vec<Placed>)>,
+}
+type Drawn<T, K> = (Vec<T>, Vec<(K, std::ops::Range<u32>)>);
+impl Casts {
+    /// Those for which `near` holds, given a place and a size, ready to be drawn.
+    pub fn near(&self, near: impl Fn(Vec3, f32) -> bool) -> (Drawn<[f32; 8], usize>, Drawn<Inst, Geo>) {
+        let (mut flat, mut solid): (Drawn<_, _>, Drawn<_, _>) = Default::default();
+        for (sp, l) in &self.flat {
+            let a = flat.0.len() as u32;
+            flat.0.extend(l.iter().filter(|(p, r, _)| near(*p, *r)).map(|t| t.2));
+            flat.1.push((*sp, a..flat.0.len() as u32));
+        }
+        for (mesh, l) in &self.solid {
+            let a = solid.0.len() as u32;
+            solid.0.extend(l.iter().filter(|p| near(p.p, 20.0)).map(|p| Inst { m: rows(&p.m), ex: [0.0; 4] }));
+            let r = a..solid.0.len() as u32;
+            if !r.is_empty() {
+                solid.1.extend(mesh.iter().map(|g| (*g, r.clone())));
+            }
+        }
+        flat.1.retain(|(_, r)| !r.is_empty());
+        (flat, solid)
+    }
+}
+impl World {
+    pub fn casts(&self, s: &Stage) -> Casts {
+        let mut flat: BTreeMap<usize, Vec<_>> = BTreeMap::new();
+        for (t, k) in s.trees.data.iter().zip(&s.trees.kind) {
+            let tr = &self.trees[*k as usize];
+            if !tr.sap {
+                let v = flat_inst(t, tr, &self.species, 0.0);
+                flat.entry(tr.species).or_default().push((Vec3::new(t[0], t[1], t[2]), v[6] * t[3] / 2.0, v));
+            }
+        }
+        // Small things are not even drawn where these shadows begin.
+        let large = self.groups.iter().filter(|g| g.cast && g.range[2] > 200.0);
+        Casts { flat, solid: large.map(|g| (g.levels[1.min(g.levels.len() - 1)].clone(), g.list.clone())).collect() }
+    }
+}
+
 /// How much each tree is hidden from the road by others: 0 for the first row and those alone in a field,
 /// 1 for those with two or more before them.
 fn behind(s: &Stage, tall: impl Fn(usize) -> bool) -> Vec<f32> {

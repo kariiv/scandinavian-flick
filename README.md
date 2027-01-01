@@ -185,7 +185,7 @@ The game does not need this; the finished files are in `assets/roads`.
 2. Save two answers of the [Overpass API](https://overpass-turbo.eu) as JSON in a folder, here `map`. `S,W,N,E` is a box reaching at least 1 km beyond the road:
    - `map/all_NAME.json`: `[out:json];(way(S,W,N,E)[highway];way(S,W,N,E)[natural];way(S,W,N,E)[landuse];way(S,W,N,E)[building];);out tags geom(S,W,N,E);`
    - `map/rel_NAME.json`: `[out:json];relation(S,W,N,E)[~"^(natural|landuse)$"~"."];out tags geom;`
-   - Only for real mountains around it, one or more files `map/wide_NAME_1.json`, ... with a box reaching 15 km beyond the road: `[out:json];(way(S,W,N,E)[natural];relation(S,W,N,E)[natural];way(S,W,N,E)[landuse];relation(S,W,N,E)[landuse];);out geom;`
+   - For the real land around it, one or more files `map/wide_NAME_1.json`, ... with a box reaching 15 km beyond the road: `[out:json];(way(S,W,N,E)[natural];relation(S,W,N,E)[natural];way(S,W,N,E)[landuse];relation(S,W,N,E)[landuse];);out geom;`
 3. Run `python3 -I tools/roads.py map assets/roads NAME`. It fetches the heights itself and writes `assets/roads/NAME/land.road`, and `hills.road` if there are such files.
 4. Describe the road in `assets/roads/NAME/road.json`; copy that of a similar road (open it first, see below) and change it (`Road` in `src/stage/roads.rs` explains the values). To use it in a rally, add it to a file in `assets/rallies` (open that folder first, too).
 5. Run `cargo run --release --example homes -- NAME`. It chooses a building for each one on the map, in the style of the country, and writes `things.json`: the same buildings for both directions. The game only reads that file, so you can change it by hand; running the tool again overwrites it. For a country the tool does not know, add it to `examples/homes/farms.rs` or write the file by hand.
@@ -217,7 +217,7 @@ All that belongs to a car or road lies in one folder. The game finds the folders
 | `road.json` | Name, country, weather to choose from, place and date for the sun, and how the road is built |
 | `times.json` | The rivals' times |
 | `land.road.br` | Line, heights, woods, lakes and the houses of the map |
-| `hills.road.br` | Only if there is one: the real mountains, woods and towns up to 40 km beyond the edge, just to look at. Without it the game draws plain hills |
+| `hills.road.br` | The real hills, woods, lakes and towns up to 40 km beyond the edge, just to look at. The two invented roads have none, and there the game draws plain hills |
 | `things.json` | What stands beside the road and where, the same in both directions: houses, barns, wells, walls, bales. Empty for Forest and Snow |
 
 | `assets/buildings/NAME` | |
@@ -275,6 +275,8 @@ Every bundle carries a checksum, and only the files named above can be in it. Th
 **Plants far away:** undergrowth is seen up to 230 m. Close by all of it is there; farther away ever fewer plants, a little larger, and each has its own distance at which it shrinks away, so no edge moves along with the car. Only what is in the picture, and not hidden by fog, is drawn. A blade of grass is never drawn thinner than a pixel, which would be a row of dots; instead it is see-through by as much, in whole steps for each blade (`blades` in `plants.rs`). Trees too change from one model to the next each at its own distance (`src/render/plants.rs`, `place` in `scene.wgsl`).
 
 **Trees far away** are flat pictures. They are not stored: while a stage loads, `src/render/snap.rs` takes them of the trees' own light models from 16 sides, with colour, the way each spot faces, its shade, how near it is and whether it is leaf or bark. So the flat tree is lit by the same rules as the model and can take its place early. How early depends on how well a tree is seen (`Sight::away` in `world.rs`): the first row by the road and trees alone in a field keep the detailed model up to some 37 m and become flat at 75 to 90 m; those with two others between them and the road change at 13 m and are flat from 36 to 45 m. The light model is cut from the detailed one while loading (`thin.rs`): every leaf card and branch stays where it is, with about half the triangles. A tree that was knocked over always stays a model.
+
+**Shadows far away.** Two shadow maps follow the car and reach some 170 m ahead. Beyond that the ground takes the shadows of trees and houses from one map of the whole stage, a point for every 1.25 m, which `src/render/shade.rs` draws once while loading: the sun stands still during a drive. A tree that is knocked over keeps its shadow on that map.
 
 **What is hidden is not drawn.** For every picture `src/render/veil.rs` looks from the camera over the land in some 400 directions and leaves out trees, ground, road and rocks that stand behind a hill. Shaders that never leave out pixels are kept apart from those that do (`fs_car` and `fs_car_depth`, `fs_mesh_whole` and `fs_mesh`): only with the first can the graphics card skip the inside of the car or a trunk behind a house. Undergrowth more than 24 m away has light models, made like those of the trees.
 

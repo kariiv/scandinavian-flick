@@ -153,6 +153,7 @@ pub fn land(k: &Hills, s: &Stage, sun: Vec3) -> Land {
             .collect()
     };
     let steep = slope(&h);
+    let dry = s.dry();
     // What is there: wood, rock, grass, water, houses, snow.
     let mix: Vec<[f32; 6]> = (0..all)
         .map(|q| {
@@ -167,10 +168,13 @@ pub fn land(k: &Hills, s: &Stage, sun: Vec3) -> Land {
             let mut m = match k.kind[q] {
                 FOREST => [1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                 OPEN => [0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+                SCRUB if dry => [0.0, 0.0, 0.35, 0.0, 0.0, 0.0],
                 SCRUB => [0.25, 0.1, 0.35, 0.0, 0.0, 0.0],
                 SEA => return [0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
                 ROCK => [0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
-                TOWN => [0.25, 0.0, 0.3, 0.0, 1.0, 0.0],
+                TOWN => [if dry { 0.0 } else { 0.25 }, 0.0, 0.3, 0.0, 1.0, 0.0],
+                // Bare earth, with bushes here and there.
+                _ if dry => [0.0, 0.0, 0.15 + 0.3 * patch.max(0.0), 0.0, 0.0, 0.0],
                 _ => {
                     // Woods up to the tree line, then meadows, then rock.
                     let line = step(2050.0, 1750.0, up + patch * 300.0);
@@ -242,7 +246,8 @@ pub fn land(k: &Hills, s: &Stage, sun: Vec3) -> Land {
             / 6.0;
         [(k.clamp(0.0, 1.0) * 255.0) as u8, (open.clamp(0.0, 1.0) * 255.0) as u8]
     };
-    let trees = plant(k, s, &h, &ground, &mix);
+    // What grows by a road through a desert is no wood.
+    let trees = if dry { vec![] } else { plant(k, s, &h, &ground, &mix) };
     let threads = std::thread::available_parallelism().map_or(4, |v| v.get()).min(16);
     let mut lit = vec![[0u8; 2]; all];
     std::thread::scope(|sc| {
@@ -451,6 +456,13 @@ mod tests {
         assert!(k.at(&k.h, 10.0, 10.0).is_none());
         for cut in [0, 7, 19, 20, b.len() - 1] {
             assert!(Hills::parse(&b[..cut], size).is_none());
+        }
+        // Around every road that has one it goes on where the land of the stage ends.
+        for (id, p) in crate::rally::PLACES.iter() {
+            if let Some(k) = p.road.beyond().unwrap() {
+                let off: f64 = (0..k.n).map(|i| (k.h[i] as f64 - p.road.data().natural(k.place(i, 0).0[0], k.place(i, 0).0[1], false)).abs()).sum::<f64>() / k.n as f64;
+                assert!(off < 12.0, "{id}: {off} m");
+            }
         }
         for (at, v) in [(0, b'X'), (8, 1), (11, 255), (15, 255), (19, 0)] {
             let mut c = b.clone();

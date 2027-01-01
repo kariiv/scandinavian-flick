@@ -457,7 +457,7 @@ def pack(b):
     return bytes(out)
 
 
-AROUND, OUT, WIDE = 768, 256, 40000.0      # points of the land beyond the edge, and how far it goes
+AROUND, OUT, ROUND = 768, 256, 40000.0      # points of the land beyond the edge, and how far it goes
 SEA, ROCK, TOWN = 3, 4, 5
 WIDES = {'wood': FOREST, 'forest': FOREST, 'scrub': SCRUB, 'heath': SCRUB, 'bare_rock': ROCK, 'scree': ROCK, 'quarry': ROCK, 'shingle': ROCK,
          'water': SEA, 'residential': TOWN, 'industrial': TOWN, 'commercial': TOWN}
@@ -485,7 +485,7 @@ def hills(files, cache, size, here, back, base):
             a = i / AROUND * math.tau
             c, s = math.cos(a), math.sin(a)
             edge = min((size[0] / 2 - 6) / max(abs(c), 1e-9), (size[1] / 2 - 6) / max(abs(s), 1e-9))
-            g = edge * (WIDE / edge) ** (y / (OUT - 1))
+            g = edge * (ROUND / edge) ** (y / (OUT - 1))
             spots.append((c * g, s * g, g))
     where = lambda t, few: [t.spot(*back(x, z)) for x, z, g in spots if few(g)]
     fine.ready(where(fine, lambda g: g < 16500))
@@ -506,7 +506,7 @@ def hills(files, cache, size, here, back, base):
         for v in high[y * AROUND:(y + 1) * AROUND]:
             rows += struct.pack('<H', (v - last) & 0xffff)
             last = v
-    return b'HILL1\0\0\0' + struct.pack('<2If', AROUND, OUT, WIDE) + bytes(rows[::2] + rows[1::2]) + bytes(land)
+    return b'HILL1\0\0\0' + struct.pack('<2If', AROUND, OUT, ROUND) + bytes(rows[::2] + rows[1::2]) + bytes(land)
 
 
 def make(job):

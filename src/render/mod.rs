@@ -8,6 +8,7 @@ pub mod grade;
 pub mod land;
 pub mod cliffs;
 pub mod hills;
+mod shade;
 pub mod homes;
 pub mod light;
 pub mod plants;
@@ -295,6 +296,9 @@ pub struct Renderer {
     lists: Lists,
     frame: wgpu::Buffer,
     shade: Shade,
+    /// Shadows far away; the light map of the woods, and how shadow maps are drawn.
+    shades: shade::Shades,
+    cover: (wgpu::TextureView, wgpu::BindGroupLayout),
     make_shade: Box<dyn Fn() -> Shade>,
     /// For drawing the shadow maps, for each entry of `SLANT`.
     bind_sh: [[wgpu::BindGroup; 2]; 4],
@@ -549,11 +553,15 @@ impl Renderer {
                 (7, SMP),
                 (9, SMP),
                 (10, D2),
+                (11, D2),
             ],
         );
+        let shades = shade::Shades::new(&d, s);
+        let t_shades = shades.view();
         let fine = SLANT.map(|n| sampler(&d, true, n));
         let fine2 = fine.clone();
         let (d2, l02, frame2, linear2, repeat2) = (d.clone(), l0.clone(), frame.clone(), linear.clone(), repeat.clone());
+        let cover2 = t_canopy.clone();
         let make_shade: Box<dyn Fn() -> Shade> = Box::new(move || {
             let (d, l0, frame, linear, repeat, fine) = (&d2, &l02, &frame2, &linear2, &repeat2, &fine2);
             let shadow_tex = d.create_texture(&wgpu::TextureDescriptor {
@@ -587,7 +595,7 @@ impl Renderer {
                 vec![
                     (0, frame.as_entire_binding()),
                     (1, Rt(&t_sky)),
-                    (2, Rt(&t_canopy)),
+                    (2, Rt(&cover2)),
                     (3, Rt(&t_noise)),
                     (4, Rt(&shadow_all)),
                     (5, Rs(&cmp)),
@@ -595,6 +603,7 @@ impl Renderer {
                     (7, Rs(linear)),
                     (9, Rs(&fine[i])),
                     (10, Rt(&trod)),
+                    (11, Rt(&t_shades)),
                 ],
             ));
             Shade { maps: shadow, bind: bind0, sheet }
@@ -768,6 +777,7 @@ impl Renderer {
                 let (d, lay) = (d.clone(), lay.clone());
                 let (p, f) = ([&post_layout, &lens_layout, &haze_layout].map(Clone::clone), [&fx_layout, &fx_small].map(Clone::clone));
                 let (mixed, dry, plain) = (!s.soil.map.is_empty(), s.dry(), gpu.plain);
+                let ls = ls.clone();
                 Box::new(move |samples| pipelines(&d, out, &l0, &ls, &lay, [&lg, &lr], p.each_ref(), f.each_ref(), samples, plain, mixed, dry))
             },
             plain: gpu.plain,
@@ -787,6 +797,8 @@ impl Renderer {
             lay,
             look: paint.clone(),
             lists: Lists::default(),
+            shades,
+            cover: (t_canopy, ls),
             shade: make_shade(),
             make_shade,
             bind_sh,
@@ -1174,6 +1186,15 @@ impl Renderer {
                 self.pipes.last().unwrap().1.clone()
             }
         };
+        self.shades.fill(&self.dev, &self.q, s, self.cond.sun_dir(), &shade::Scene {
+            world: &self.world,
+            cover: &self.cover.0,
+            cover_size: [1.0 / self.map[2], 1.0 / self.map[3]],
+            lay: &self.cover.1,
+            solid: &pipes.sh_solid,
+            leaf: &pipes.sh_leaf,
+            flat: &pipes.sh_imp,
+        });
         let slant = shot.detail.slant as usize;
         self.target(w, h, samples);
         self.time += shot.dt;
