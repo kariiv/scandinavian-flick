@@ -48,6 +48,8 @@ const MORE: usize = 29;
 pub const REACH: f64 = 230.0;
 /// From here on their light models are drawn, metres.
 pub const LIGHT: f64 = 24.0;
+/// The same in half a window.
+pub const SOON: f64 = 14.0;
 /// How far a plant is seen: all of them close by, ever fewer farther away. `v`: 0 to 1, its own.
 fn reach(k: usize, v: f64) -> f32 {
     let large = matches!(k, JUN_A | JUN_B | FIRE | LOG_A | LOG_B | STUMP | STONE2 | BUSH..=AGAVE) || k > MORE + 1;

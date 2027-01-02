@@ -5,6 +5,8 @@ use glam::Vec3;
 
 /// How far parts of a tree may move, metres. About a pixel where its light model comes in.
 pub const OFF: f32 = 0.05;
+/// The same for the trees close by in half a window.
+pub const FAIR: f32 = 0.02;
 
 /// All cards and branches are grids whose points lie in the file row by row.
 struct Grid {

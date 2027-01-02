@@ -1237,6 +1237,7 @@ impl Renderer {
             zoom,
             rush: self.rush * world::HASTE,
             low: zoom.clamp(0.5, 4.0),
+            half: shot.part.is_some(),
             fog: self.cond.fog,
             // Over mountains clear air is clearer, but rain and mist stay as they are.
             haze: if self.range.is_none() { 0.0 } else { 1.0 - 0.4 * (1.0 - (self.cond.fog[3] - 2e-4) / 3e-4).clamp(0.0, 1.0) },
@@ -1292,8 +1293,18 @@ impl Renderer {
             let on = body::Lights { on: shot.lamps, night: self.cond.night, exposure: self.cond.exposure, inside: v.inside, dirt: shot.dirt };
             self.world.car.update(&self.q, car, &on, self.snow, shot.dt);
         }
-        let ghosts: Vec<_> = shot.ghosts.iter().filter(|g| g.strength > 0.01).take(body::GHOSTS).collect();
-        for (i, g) in ghosts.iter().enumerate() {
+        let ghosts: Vec<_> = shot
+            .ghosts
+            .iter()
+            .filter(|g| g.strength > 0.01)
+            .filter_map(|g| {
+                let p = Vec3::from(g.pos.map(|x| x as f32));
+                let d = p.distance(v.pos) * zoom;
+                sight.shows(p - 3.0, p + 3.0).then_some((g, if d < 14.0 { None } else { Some((d > 45.0) as usize) }))
+            })
+            .take(body::GHOSTS)
+            .collect();
+        for (i, (g, _)) in ghosts.iter().enumerate() {
             self.world.car.haunt(&self.q, i, g, self.cond.exposure);
         }
 
@@ -1472,7 +1483,7 @@ impl Renderer {
                 }
             }
             if i == 0 {
-                body(&mut rp, Pass::Solid, &p.sh_car, less.then_some(1));
+                body(&mut rp, Pass::Solid, &p.sh_car, (less || sight.half).then_some(1));
             }
             rp.set_pipeline(&p.sh_imp);
             rp.set_vertex_buffer(0, self.flat.slice(..));
@@ -1607,7 +1618,7 @@ impl Renderer {
             }
             models(&mut rp, Pass::Glass, &p.glass, true);
             body(&mut rp, Pass::Glass, &p.car_glass, None);
-            for i in 0..ghosts.len() {
+            for (i, (_, rough)) in ghosts.iter().enumerate() {
                 let c = &wd.car;
                 rp.set_vertex_buffer(0, c.vb.slice(..));
                 rp.set_index_buffer(c.ib.slice(..), wgpu::IndexFormat::Uint32);
@@ -1616,7 +1627,7 @@ impl Renderer {
                     rp.set_pipeline(pipe);
                     for g in c.geos.iter().filter(|g| wd.mats[g.mat].pass == Pass::Solid) {
                         rp.set_bind_group(1, &wd.mats[g.mat].bind, &[]);
-                        for (ix, at) in c.draws(g, None, true) {
+                        for (ix, at) in c.draws(g, *rough, true) {
                             rp.draw_indexed(ix, 0, at..at + 1);
                         }
                     }

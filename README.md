@@ -88,6 +88,7 @@ When copying the project from another computer, leave out `target`. It is severa
 
 - **"The assets folder is missing"**: `assets` must lie beside the `.exe`.
 - **It stops or closes by itself**: the game writes `game-log.txt` beside the `.exe`. It names the graphics card, the free memory at each step, how fast it draws, and the last thing that worked.
+- **The bar at the left** shows the way along the road. The yellow arrow is you, with the distance left; the pale, slightly transparent one is the ghost of your best drive. At a rally the blue one is the fastest rival, and online each player has one in their colour, yours being white.
 - **Achievements** in the main menu are just for fun: six so far, one of them secret. They do not change the drive. The computer cannot earn them for you, and two players at one computer do not collect any. The list is in `src/feats.rs`; a new one is one more line there.
 - On old graphics cards that only offer OpenGL the game draws without edge smoothing and at first at half the resolution. The first time, it also turns off **Shade in corners** and **Sunbeams** and sets **Scenery** to Light in Settings → Graphics; you can turn them on again.
 - To see the full error, start the game from PowerShell and set `$env:RUST_BACKTRACE = "1"` first.
@@ -146,6 +147,8 @@ Up to eight players, each on their own computer, or two at one computer. The oth
 
 **Split screen** is for two players at one computer: **Multiplayer**, then **Split screen**. There you also choose what each of them drives with, and whether the pictures are one above the other or side by side. In the pause menu one can give up while the other drives on. Only the first player's best times are kept.
 
+The bar between the pictures shows the way along the road for both: each has a pointer on their own side and their distance left at one end. Once both have passed a split, its number takes the colour of whoever was faster there.
+
 | Two on one keyboard | Left | Right |
 | --- | --- | --- |
 | Drive | W A S D | Arrows |
@@ -154,7 +157,7 @@ Up to eight players, each on their own computer, or two at one computer. The oth
 | Camera, look back | C, B | /, N |
 | Back to the road (hold) | R | Enter |
 
-It draws the stage twice, so it runs slower than one player. `--bench 10 --split over` or `--split beside` measures it.
+It draws the stage twice, so it runs slower than one player. Trees and plants close by have fewer triangles there than in a whole window; these models are made while a stage loads. `--bench 10 --split over` or `--split beside` measures it.
 
 **Over the Internet** there is no server and no relay. Host and guest each leave an encrypted note with their address in BitTorrent's public table, at a place that follows from the code. Then both send to each other at the same moment, so that both routers let the answers in. This means:
 

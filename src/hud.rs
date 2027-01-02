@@ -75,12 +75,16 @@ pub struct Scene<'a> {
     pub versus: Option<(&'a str, Option<f64>)>,
     /// Station of the fastest rival after the same time.
     pub rival: Option<f64>,
+    /// Station of the ghost, your own best drive.
+    pub ghost: Option<f64>,
     /// Other players on the stage.
     pub mates: &'a [Mate],
     /// Seconds to our start, if others start before.
     pub wait: Option<f64>,
     /// What the handbrake is called on what the driver holds.
     pub hand: &'a str,
+    /// Half a window. The way along the road is shown between the two: see `between`.
+    pub half: bool,
 }
 /// Names over the cars of the others: where on the page, name and colour, how clear.
 pub fn names(ui: &mut Ui, list: &[([f32; 2], &str, u32, f32)]) {
@@ -134,6 +138,101 @@ fn panel(ui: &mut Ui, r: [f32; 4]) {
 fn plate(ui: &mut Ui, r: [f32; 4], radius: f32, c: Color) {
     ui.fill([r[0] - 3.0, r[1] - 3.0, r[2] + 6.0, r[3] + 6.0], radius + 3.0, PANEL);
     ui.framed(r, radius, c, 3.0, LINE);
+}
+
+/// What is left of the stage, and in which unit.
+fn to_go(st: &Stage, s: f64) -> [String; 2] {
+    let left = (st.finish_s as f64 - s.max(st.start_s as f64)).max(0.0);
+    if left >= 1000.0 {
+        [format!("{:.1}", left / 1000.0), "km".into()]
+    } else {
+        [format!("{:.0}", (left / 10.0).round() * 10.0), "m".into()]
+    }
+}
+/// The finish on the line of the road, around this point.
+fn flag(ui: &mut Ui, x: f32, y: f32, size: f32) {
+    let (x, y, k) = (x - size / 2.0, y - size / 2.0, size / 4.0);
+    ui.fill([x - 3.0, y - 3.0, size + 6.0, size + 6.0], 8.0, Color(0x101518, 1.0));
+    ui.fill([x, y, size, size], 5.0, WHITE);
+    for i in 0..8 {
+        let (a, b) = (i % 4, i / 4);
+        let row = b * 2 + (a + 1) % 2;
+        ui.fill([x + a as f32 * k, y + row as f32 * k, k, k], 0.0, INK);
+    }
+}
+/// Where a pointer points.
+#[derive(Clone, Copy)]
+enum Way {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+/// Shows a place on the line of the road. `c` may let some of what is behind through.
+fn pointer(ui: &mut Ui, [x, y]: [f32; 2], size: f32, way: Way, c: Color) {
+    let d = match way {
+        Way::Down => "M2 3h20L12 21z",
+        Way::Up => "M2 21h20L12 3z",
+        Way::Right => "M3 2v20L21 12z",
+        Way::Left => "M21 2v20L3 12z",
+    };
+    let edge = format!(r#"<path d="{d}" fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>"#);
+    let (r, view) = ([x - size / 2.0, y - size / 2.0, size, size], [-2.0, -2.0, 28.0, 28.0]);
+    ui.icon(&edge, view, r, Color(0x101518, c.1));
+    ui.icon(&format!(r#"<path d="{d}" fill="currentColor"/>"#), view, r, c);
+}
+/// The way along the road for two players, on the line between their halves of the page: each points at it from
+/// their own side. `beside`: the halves are side by side, and the line goes up. `who`: their colours and where
+/// they are; `first`: who was faster to each split, once both have been there.
+pub fn between(ui: &mut Ui, page: [f32; 2], beside: bool, stage: &Stage, race: &Race, who: [(u32, f64); 2], first: [Option<usize>; 3]) {
+    const THICK: f32 = 40.0;
+    // Room for what each has left: the first player's at the left or upper end.
+    let end = if beside { 76.0 } else { 118.0 };
+    let (long, mid) = if beside { (page[1], page[0] / 2.0) } else { (page[0], page[1] / 2.0) };
+    let all = (long * 0.64).min(1300.0);
+    let from = (long - all) / 2.0;
+    // A place along the bar and across it.
+    let at = |a: f32, b: f32| if beside { [mid + b, a] } else { [a, mid + b] };
+    let area = |a: f32, b: f32, la: f32, lb: f32| {
+        let [x, y] = at(a, b);
+        if beside { [x, y, lb, la] } else { [x, y, la, lb] }
+    };
+    ui.fill(area(from, -THICK / 2.0, all, THICK), 12.0, Color(0x101518, 1.0));
+    let (a, len) = (from + end + 8.0, all - 2.0 * end - 16.0);
+    let along = |s: f64| {
+        let p = race.progress(s) as f32;
+        a + len * if beside { 1.0 - p } else { p }
+    };
+    ui.fill(area(a, -3.0, len, 6.0), 3.0, Color(0x6d7774, 1.0));
+    for (i, (colour, s)) in who.iter().enumerate() {
+        // Each side of the line fills up with the colour of whoever drives there.
+        let (p, zero) = (along(*s), along(stage.start_s as f64));
+        ui.fill(area(p.min(zero), i as f32 * 3.0 - 3.0, (p - zero).abs(), 3.0), 0.0, Color(*colour, 1.0));
+    }
+    let [x, y] = at(along(stage.finish_s as f64), 0.0);
+    flag(ui, x, y, 24.0);
+    for (i, s) in stage.splits.iter().enumerate() {
+        let [x, y] = at(along(*s as f64), 0.0);
+        let c = first[i].map_or(Color(0xe7ebe8, 1.0), |k| Color(who[k].0, 1.0));
+        ui.fill([x - 13.0, y - 13.0, 26.0, 26.0], 7.0, Color(0x101518, 1.0));
+        ui.fill([x - 11.0, y - 11.0, 22.0, 22.0], 5.0, c);
+        ui.text(&(i + 1).to_string(), x, y - 11.0, 22.0, style(18.0, 850.0), Center, INK);
+    }
+    for (i, (colour, s)) in who.iter().enumerate() {
+        let way = [[Way::Down, Way::Up], [Way::Right, Way::Left]][beside as usize][i];
+        let [x, y] = at(along(*s), if i == 0 { -9.5 } else { 9.5 });
+        pointer(ui, [x, y], 21.0, way, Color(*colour, 1.0));
+        let (n, unit) = (to_go(stage, *s), style(20.0, 750.0));
+        let m = if i == 0 { from + end / 2.0 } else { from + all - end / 2.0 };
+        let [x, y] = at(m, 0.0);
+        let c = Color(*colour, 1.0);
+        if beside {
+            ui.text(&n[0], x, y - 25.0, 26.0, unit, Center, c);
+            ui.text(&n[1], x, y - 2.0, 24.0, style(18.0, 650.0), Center, c);
+        } else {
+            ui.text(&n.join(" "), x, y - 16.0, 32.0, style(22.0, 750.0), Center, c);
+        }
+    }
 }
 
 impl Hud {
@@ -191,7 +290,9 @@ impl Hud {
         let l = f32::max(0.0, w / 2.0 - 1080.0);
         let r = w - l;
         self.clock(ui, l + 48.0, 44.0, c);
-        self.strip(ui, l + 48.0, 408.0, h - 292.0 - 408.0, c);
+        if !c.half {
+            self.strip(ui, l + 48.0, 408.0, h - 292.0 - 408.0, c);
+        }
         self.notes(ui, w / 2.0, 40.0, c, dt as f32);
         self.middle(ui, w / 2.0, 396.0, c);
         if !c.subtitle.is_empty() {
@@ -201,6 +302,8 @@ impl Hud {
             ui.text(&c.subtitle, w / 2.0, h - 116.0, 40.0, s, Center, PAPER);
         }
         if c.parked {
+            // Not under what is between two halves.
+            let h = if c.half { h - 30.0 } else { h };
             let s = style(23.0, 550.0);
             let t = "You can abandon the stage from the pause menu";
             let (kw, tw) = (52.0, ui.width(t, &s));
@@ -375,17 +478,11 @@ impl Hud {
         let p = c.race.progress(c.s);
         ui.fill([x + 29.0, top, 6.0, len], 3.0, Color(0x6d7774, 1.0));
         ui.fill([x + 29.0, at(p), 6.0, top + len - at(p)], 3.0, PAPER);
-        ui.fill([x + 15.0, top - 17.0, 34.0, 34.0], 8.0, dark);
-        ui.fill([x + 18.0, top - 14.0, 28.0, 28.0], 5.0, WHITE);
-        for i in 0..8 {
-            let (a, b) = (i % 4, i / 4);
-            let row = b * 2 + (a + 1) % 2;
-            ui.fill([x + 18.0 + a as f32 * 7.0, top - 14.0 + row as f32 * 7.0, 7.0, 7.0], 0.0, INK);
-        }
+        flag(ui, x + 32.0, top, 28.0);
         for (i, s) in c.stage.splits.iter().enumerate() {
             let y = at(c.race.progress(*s as f64)) - 14.0;
             let (bg, fg) = match self.marks[i] {
-                None => (YELLOW, INK),
+                None => (Color(0xe7ebe8, 1.0), INK),
                 Some(true) => (Color(0x1fa964, 1.0), WHITE),
                 Some(false) => (Color(0xd93a3f, 1.0), WHITE),
             };
@@ -393,31 +490,22 @@ impl Hud {
             ui.fill([x + 18.0, y, 28.0, 28.0], 5.0, bg);
             ui.text(&(i + 1).to_string(), x + 32.0, y, 28.0, style(21.0, 850.0), Center, fg);
         }
-        let left = (c.stage.finish_s as f64 - c.s.max(c.stage.start_s as f64)).max(0.0);
-        let left = if left >= 1000.0 {
-            format!("{:.1} km", left / 1000.0)
-        } else {
-            format!("{:.0} m", (left / 10.0).round() * 10.0)
-        };
-        if let Some(s) = c.rival {
-            let y = at(c.race.progress(s));
-            ui.fill([x + 18.0, y - 14.0, 28.0, 28.0], 14.0, dark);
-            ui.framed([x + 21.0, y - 11.0, 22.0, 22.0], 11.0, WHITE, 6.0, Color(0x2c6fb3, 1.0));
+        let left = to_go(c.stage, c.s).join(" ");
+        // The others point at the line from the left and you from the right.
+        let (mut others, side) = (vec![], x + 32.0);
+        others.extend(c.ghost.map(|s| (s, Color(0xb4e2ff, 0.72))));
+        others.extend(c.rival.map(|s| (s, Color(0x4f9fe8, 1.0))));
+        others.extend(c.mates.iter().filter_map(|m| Some((m.s?, Color(m.colour, 1.0)))));
+        for (s, colour) in others {
+            pointer(ui, [side - 16.5, at(c.race.progress(s))], 24.0, Way::Right, colour);
         }
-        for m in c.mates {
-            let Some(s) = m.s else { continue };
-            let y = at(c.race.progress(s));
-            ui.fill([x + 18.0, y - 14.0, 28.0, 28.0], 14.0, dark);
-            ui.fill([x + 21.0, y - 11.0, 22.0, 22.0], 11.0, Color(m.colour, 1.0));
-        }
-        let s = style(23.0, 750.0);
-        let (tw, y) = (ui.width(&left, &s) + 22.0, at(p));
-        ui.fill([x + 67.0, y - 22.0, tw + 4.0, 44.0], 9.0, Color(0xffffff, 0.9));
-        let tip = r#"<path d="M23 0L0 15L23 30z" fill="currentColor"/>"#;
-        ui.icon(tip, [0.0, 0.0, 22.0, 30.0], [x + 45.0, y - 19.0, 28.0, 38.0], WHITE);
-        ui.icon(tip, [0.0, 0.0, 22.0, 30.0], [x + 49.0, y - 15.0, 22.0, 30.0], RED);
-        ui.fill([x + 69.0, y - 20.0, tw, 40.0], 7.0, RED);
-        ui.text(&left, x + 69.0 + 11.0, y - 20.0, 40.0, s, Left, WHITE);
+        // Yellow may be the colour of another player.
+        let own = if c.mates.is_empty() { YELLOW } else { WHITE };
+        let (s, y) = (style(23.0, 750.0), at(p));
+        pointer(ui, [side + 16.5, y], 24.0, Way::Left, own);
+        let tw = ui.width(&left, &s) + 24.0;
+        ui.fill([x + 70.0, y - 20.0, tw, 40.0], 8.0, PANEL);
+        ui.text(&left, x + 82.0, y - 20.0, 40.0, s, Left, own);
     }
 
     fn notes(&mut self, ui: &mut Ui, x: f32, y: f32, c: &Scene, dt: f32) {

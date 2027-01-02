@@ -888,8 +888,8 @@ impl Game {
         }
     }
 
-    fn show(&mut self, ui: &mut Ui, view: &View, [w, h]: [u32; 2], zoom: f32, s: &store::Settings, dt: f64) {
-        let page = ui.begin(w, h, zoom * s.ui_scale as f32 / 100.0);
+    fn show(&mut self, ui: &mut Ui, view: &View, [w, h]: [u32; 2], half: Option<f32>, s: &store::Settings, dt: f64) {
+        let page = ui.begin(w, h, half.unwrap_or(1.0) * s.ui_scale as f32 / 100.0);
         let mut names = vec![];
         for m in &self.mates {
             let Some(g) = &m.ghost else { continue };
@@ -924,6 +924,11 @@ impl Game {
             mates: &self.mates,
             wait: self.wait,
             hand: self.hand,
+            half: half.is_some(),
+            ghost: self.ghost.as_ref().filter(|_| s.ghost && self.mates.is_empty() && self.race.phase == Phase::Running).and_then(|g| {
+                let [x, _, z] = g.place(self.race.clock)?;
+                Some(self.stage.project(x as f64, z as f64, None).0)
+            }),
             rival: self.leader.as_ref().filter(|_| self.race.phase == Phase::Running).map(|l| l.station(self.race.clock)),
         };
         self.hud.draw(ui, page, &scene, dt);
@@ -1125,7 +1130,7 @@ fn picture(o: &Options, path: &str) {
                 m.draw(&mut ui, page, &store::Saved::default(), &Atlas::default());
                 ui.draw(&view);
             } else if o.orbit.is_none() && !o.photo {
-                g.show(&mut ui, &v, [w, h], 1.0, &prefs, 1.0 / 60.0);
+                g.show(&mut ui, &v, [w, h], None, &prefs, 1.0 / 60.0);
                 ui.draw(&view);
             }
             gpu.dev.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -2492,7 +2497,7 @@ impl App {
         match &mut self.state {
             State::Drive => {
                 if self.store.data.settings.hud {
-                    g.show(&mut sc.ui, &view, [w, h], 1.0, &self.store.data.settings, dt);
+                    g.show(&mut sc.ui, &view, [w, h], None, &self.store.data.settings, dt);
                 } else {
                     g.hud.tick(dt);
                     sc.ui.begin(w, h, 1.0);

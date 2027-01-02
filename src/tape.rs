@@ -246,6 +246,10 @@ impl Track {
     pub fn seconds(&self) -> f64 {
         (self.pos.len().max(1) - 1) as f64 / RATE
     }
+    /// About where the car was at this time, quickly.
+    pub fn place(&self, clock: f64) -> Option<[f32; 3]> {
+        self.pos.get((clock >= 0.05).then_some((clock * RATE) as usize)?).copied()
+    }
     /// Where the car was at this time; `radius` is that of its wheels.
     pub fn at(&self, clock: f64, radius: f64) -> Option<Ghost> {
         if clock < 0.05 || clock >= self.seconds() {

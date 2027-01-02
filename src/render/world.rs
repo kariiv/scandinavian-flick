@@ -97,6 +97,8 @@ pub struct Sight<'a> {
     pub rush: Vec2,
     /// How much farther away undergrowth looks than with a normal lens.
     pub low: f32,
+    /// Half a window, for one of two players: models close by have fewer triangles.
+    pub half: bool,
     /// Fog as the shaders have it, and with real land around how much of the haze there is.
     pub fog: [f32; 4],
     pub haze: f32,
@@ -197,6 +199,8 @@ struct Falling {
 }
 struct Tree {
     levels: [Mesh; 2],
+    /// What is drawn close by in half a window.
+    fair: Mesh,
     sap: bool,
     species: usize,
     row: usize,
@@ -456,13 +460,13 @@ impl Build<'_> {
         )
     }
 
-    /// The light model of a grown tree.
-    fn light(&mut self, m: &Model, name: &str, mats: usize) -> Mesh {
+    /// A lighter model of a grown tree, whose parts may move by `off`.
+    fn light(&mut self, m: &Model, name: &str, mats: usize, off: f32) -> Mesh {
         let n = &m.nodes[m.find(&format!("{name}_LOD0")).unwrap()];
         m.meshes[n.mesh.unwrap()]
             .iter()
             .map(|p| {
-                let (v, i) = super::thin::thin(&transform(&p.verts, &n.world), &p.idx, super::thin::OFF);
+                let (v, i) = super::thin::thin(&transform(&p.verts, &n.world), &p.idx, off);
                 self.push(&v, &i, mats + p.mat)
             })
             .collect()
@@ -545,8 +549,9 @@ impl World {
             let mut l = b.levels(&models[f], n, bases[f]);
             assert!(l.len() >= 2, "tree model {n}");
             if !sap {
-                l[1] = b.light(&models[f], n, bases[f]);
+                l[1] = b.light(&models[f], n, bases[f], super::thin::OFF);
             }
+            let fair = if sap { l[0].clone() } else { b.light(&models[f], n, bases[f], super::thin::FAIR) };
             let (mut sp, mut row) = (0, 0);
             if !sap {
                 let fam = family(n);
@@ -561,7 +566,7 @@ impl World {
                 row = species[sp].rows[*n];
             }
             let l1 = l.swap_remove(1);
-            trees.push(Tree { levels: [l.swap_remove(0), l1], sap, species: sp, row });
+            trees.push(Tree { levels: [l.swap_remove(0), l1], fair, sap, species: sp, row });
         }
 
         // Undergrowth, stones and wood.
@@ -1110,7 +1115,7 @@ impl World {
                 let mode = if l == 1 && self.trees[k].sap { 4.0 } else { l as f32 + 1.0 };
                 out.inst.extend(lv[l][k].iter().map(|i| Inst { m: self.tree(s, *i as usize), ex: [mode, self.deep[*i as usize], 0., 0.] }));
                 let r = a..out.inst.len() as u32;
-                for g in &self.trees[k].levels[l] {
+                for g in if l == 0 && eye.half { &self.trees[k].fair } else { &self.trees[k].levels[l] } {
                     if self.mats[g.mat].pass == Pass::Solid && !self.trees[k].sap {
                         out.draws.push(Draw { geo: *g, inst: r.start..r.start + still, fades: false });
                         out.draws.push(Draw { geo: *g, inst: r.start + still..r.end, fades: true });
@@ -1265,7 +1270,7 @@ impl World {
                 return;
             }
             // The whole part of `ex.x` says how it fades, the rest how many kilometres it is seen.
-            grow[(v.near * k > plants::LIGHT) as usize][kind].extend(l.iter().map(|(far, m)| {
+            grow[(v.near * k > if eye.half { plants::SOON } else { plants::LIGHT }) as usize][kind].extend(l.iter().map(|(far, m)| {
                 let [x, z, up] = if lie { tread.bent(m[0][3], m[2][3]) } else { [0.0; 3] };
                 Inst { m: *m, ex: [3.0 + far / 1000.0, x, z, up] }
             }));

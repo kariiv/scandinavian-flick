@@ -328,7 +328,7 @@ impl App {
             let g = &mut *gs[i];
             let [x, y, a, b] = parts[i];
             if driving && set.hud {
-                g.show(&mut sc.ui, &views[i], [a, b], zoom, set, dt);
+                g.show(&mut sc.ui, &views[i], [a, b], Some(zoom), set, dt);
             } else {
                 g.hud.tick(run);
                 sc.ui.begin(a, b, zoom);
@@ -340,10 +340,17 @@ impl App {
             }
             sc.ui.draw(&to);
         }
-        let page = sc.ui.begin(w, h, 1.0);
+        let page = sc.ui.begin(w, h, set.ui_scale as f32 / 100.0);
         let [x, y, ..] = parts[1].map(|v| v as f32 / sc.ui.u);
         let line = if split.beside { [x - 2.0, 0.0, 4.0, page[1]] } else { [0.0, y - 2.0, page[0], 4.0] };
         sc.ui.fill(line, 0.0, flick::render::ui::INK);
+        if driving && set.hud {
+            let first = [0, 1, 2].map(|k| Some((gs[0].times[k]? > gs[1].times[k]?) as usize));
+            let who = [0, 1].map(|i| (COLOURS[i], gs[i].s));
+            flick::hud::between(&mut sc.ui, page, split.beside, &gs[0].stage, &gs[0].race, who, first);
+        }
+        sc.ui.draw(&to);
+        let page = sc.ui.begin(w, h, 1.0);
         if let State::Menu(m) = &mut self.state {
             m.driving = on;
             m.draw(&mut sc.ui, page, &self.store.data, &self.atlas);
